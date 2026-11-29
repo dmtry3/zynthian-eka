@@ -1280,7 +1280,7 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
             # неподвижная часть строки: перерисовывается, только когда меняются её данные
             d = self._read_peaks(i) if (has_loop or state == ST_REC) else None
             ratio = (tr["speed"] / tr["espeed"]) if (tr["espeed"] > 1e-3 and tr["speed"] > 1e-3) else 1.0
-            key = (x0, y0, x1, y1, n, state, color, has_loop, recorded, current, pending,
+            key = (x0, y0, x1, y1, n, active, state, color, has_loop, recorded, current, pending,
                    blink if pending else None, round(tr["speed"], 2), round(tr["pitch"], 2), round(ratio, 3),
                    round(tr["trim_a"], 4), round(tr["trim_b"], 4),
                    round(tr["trim_fi"], 3), round(tr["trim_fo"], 3),
@@ -1305,14 +1305,15 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
                 label = "%.2f×" % sp if abs(pt) < 1e-3 else "%.2f× %s" % (sp, pitch_label(pt))
                 self._text(pcx, cy + u * 0.37, label, u * 0.8, u * 0.22, ORANGE if changed else DIM, bold=changed)
                 self.hits.append((x0 + part_w, cy + u * 0.22, x0 + part_w + u * 0.85, cy + u * 0.5, "speed", i))
-                # быстрый Mute: тап по кругу позиции на уже активной играющей дорожке;
-                # быстрый Rec: тап по кругу позиции на уже активной пустой дорожке
-                if active and has_loop:
-                    self.hits.append((pcx - pie_r * 1.25, pcy - pie_r * 1.25,
-                                      pcx + pie_r * 1.25, pcy + pie_r * 1.25, "mute", i + 1))
-                elif active and state == ST_EMPTY:
+                # быстрый Rec / Stop: тап по кругу позиции на активной пустой, взведённой,
+                # записывающейся или пишущей овердаб дорожке;
+                # быстрый Mute: тап по кругу позиции на уже активной играющей дорожке
+                if active and state in (ST_EMPTY, ST_ARMED, ST_REC, ST_DUB):
                     self.hits.append((pcx - pie_r * 1.25, pcy - pie_r * 1.25,
                                       pcx + pie_r * 1.25, pcy + pie_r * 1.25, "rec", i + 1))
+                elif active and has_loop:
+                    self.hits.append((pcx - pie_r * 1.25, pcy - pie_r * 1.25,
+                                      pcx + pie_r * 1.25, pcy + pie_r * 1.25, "mute", i + 1))
                 # касание (этап 7б): точка — переход в парт i, остальная строка — выбор (долгий тап — Trim)
                 # (метка скорости и круг выше в списке: они проверяются первыми)
                 self.hits.append((x0, ry0, x0 + part_w, ry1, "psel", i + 1))
