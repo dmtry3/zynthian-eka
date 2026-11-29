@@ -26,7 +26,8 @@ MSGS = {1: "Saved", 2: "Loaded", 3: "Slot deleted", 4: "Slot empty", 5: "Save fa
         17: "No layers selected", 18: "Nothing to apply", 19: "Exporting...",
         20: "Undo: overdub", 21: "Layer shifted", 22: "Layer shifted + transposed", 23: "Note deleted",
         24: "Cleared", 25: "Nothing to undo", 26: "Nothing to redo", 27: "Max 8 layers",
-        28: "CC cleared"}
+        28: "CC cleared", 29: "Note added", 69: "Layer reversed",
+        70: "Undo: Note add", 71: "Undo: Reverse", 80: "Redo: Note add", 81: "Redo: Reverse"}
 for _i, _e in enumerate(("Quantize", "Half", "Double", "Transpose", "CC", "Shift", "Note delete",
                          "Layer delete", "Clear", "Clear CC")):
     MSGS[30 + _i] = "Undo: " + _e
@@ -42,9 +43,10 @@ EV = struct.Struct("<IIBBBB")
 CCENT = struct.Struct("<IBBBB")                        # seq, ch, cc, val, used
 VIZ_CC_OFF = HDR.size + (8 * 4000 + 16384) * EV.size   # table of CC played by the loop
 # Values the widget writes for the engine (UiIn in eka_roll.c): magic, seq, qmask, zbeat, redo, ccm[8],
-# shift (ticks), ndel_layer, ndel_tick, ndel_pitch, ndel (counter), lmute_layer, lmute (counter), cc_sel, qswing.
+# shift (ticks), ndel_layer, ndel_tick, ndel_pitch, ndel (counter), lmute_layer, lmute (counter), cc_sel, qswing,
+# nadd_layer, nadd_tick, nadd_dur, nadd_pitch, nadd (counter), lrev_layer, lrev (counter).
 # Zynthian's jalv ignores commands for notOnGUI ports, so these can't go through the controllers.
-UIIN = struct.Struct("<IIiiI8IiIIIIIIIi")
+UIIN = struct.Struct("<IIiiI8IiIIIIIIIi7I")
 UIIN_OFF = VIZ_CC_OFF + 4 + 32 * CCENT.size
 UIIN_MAGIC = 0x55494E31
 MAGIC = 0x4D4C5A31
@@ -298,8 +300,8 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
             self.mmw = None
             return None
 
-    def _ui_put(self, redo=False, ndel=None, lmute=None):
-        """Write qmask / zbeat / ccm / shift (and +1 redo, a note to delete, layer mute) for the engine.
+    def _ui_put(self, redo=False, ndel=None, lmute=None, nadd=None, lrev=None):
+        """Write qmask / zbeat / ccm / shift (and +1 redo, note del/add, layer mute/reverse) for the engine.
         False if the block isn't there."""
         mm = self._open_mmw()
         if mm is None:
@@ -307,7 +309,7 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
         try:
             cur = UIIN.unpack_from(mm, UIIN_OFF)
             if cur[0] != UIIN_MAGIC:
-                cur = (UIIN_MAGIC, 0, 255, -1, 0) + (0,) * 8 + (0,) * 8 + (50,)
+                cur = (UIIN_MAGIC, 0, 255, -1, 0) + (0,) * 8 + (0,) * 8 + (50,) + (0,) * 7
             qmask = int(round(self._zval("qmask", 255)))
             zb = self._zb if self._zb is not None else -1
             ccm = self._ccm if self._ccm is not None else list(cur[5:13])
@@ -320,8 +322,17 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
             if lmute is not None:
                 ml = int(lmute)
                 mc = (mc + 1) & 0xFFFFFFFF
+            al, at, ad, ap, ac = cur[22:27]
+            if nadd is not None:
+                al, at, ad, ap = nadd
+                ac = (ac + 1) & 0xFFFFFFFF
+            rl, rc = cur[27:29]
+            if lrev is not None:
+                rl = int(lrev)
+                rc = (rc + 1) & 0xFFFFFFFF
             UIIN.pack_into(mm, UIIN_OFF, UIIN_MAGIC, (cur[1] + 1) & 0xFFFFFFFF, qmask, zb, rcount, *ccm,
-                           int(self.shift_ticks), nl, nt, np_, nc, ml, mc, 1 if self.cc_sel else 0, int(self.qswing))
+                           int(self.shift_ticks), nl, nt, np_, nc, ml, mc, 1 if self.cc_sel else 0, int(self.qswing),
+                           al, at, ad, ap, ac, rl, rc)
             return True
         except Exception as e:
             dbg("ui put: %r", e)
@@ -494,6 +505,8 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
                         self._zval("qmask", None))
                 elif kind == "s":
                     self._zset("sslot", i + 1)
+                elif kind == "rev":
+                    self._ui_put(lrev=self.edit_sel)
                 elif kind == "cc":
                     if self.cc_sel:
                         self._ui_put(lmute=8)
@@ -531,6 +544,11 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
             if note is not None:
                 self.last_click = now
                 self._ui_put(ndel=note)
+            else:
+                cell = self._cell_at(event.x, event.y)
+                if cell is not None:
+                    self.last_click = now
+                    self._ui_put(nadd=cell)
 
     def _on_drag(self, event):
         if self.shift_drag and self.shift_geo:
@@ -576,6 +594,23 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
                 if dist < best_d:
                     best, best_d = (sel, t, p), dist
         return best
+
+    def _cell_at(self, x, y):
+        """Edit page: tap on an empty piano roll cell -> (layer, tick, dur, pitch) quantized to Grid (or 1/16)."""
+        d, geo, sel = self.data, self._geo, self.edit_sel
+        if not d or not geo or d.get("loop_len", 0) <= 0 or not (0 <= sel < len(d["layers"])):
+            return None
+        x0, y0, ny1, w, L, lo, hi, rh = geo
+        if not (x0 <= x <= x0 + w and y0 <= y <= ny1):
+            return None
+        g = max(0, min(len(QGRID_TICKS) - 1, int(round(self._zval("qgrid", 0)))))
+        step = QGRID_TICKS[g] if g > 0 else 240
+        raw_t = (x - x0) * L / float(max(1, w))
+        tick = (int(raw_t // step) * step) % L
+        dur = min(step, max(1, L - 1))
+        q = lo + int((ny1 - y) / max(0.5, rh))
+        pitch = max(0, min(127, q - d["transp"][sel]))
+        return (sel, int(tick), int(dur), int(pitch))
 
     # ---------- Shift (Edit page) ----------
     def _shift_follow(self):
@@ -1375,6 +1410,12 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
                 pend = int(round(self._zval("transp", 0)))
                 c.create_text(w // 2, 2, anchor="n", tags="dyn", fill=LAYER_COLORS[max(sel, 0) % 8],
                               text="Layer %d" % (sel + 1), font=fh)
+                if nl > 0:
+                    rx0, ry0, rx1, ry1 = int(w * 0.67), 2, int(w * 0.79), int(h * 0.12)
+                    c.create_rectangle(rx0, ry0, rx1, ry1, outline="#9a9a9a", fill="#252525", tags="dyn")
+                    c.create_text((rx0 + rx1) // 2, (ry0 + ry1) // 2, text="Rev", fill="#ffffff",
+                                  tags="dyn", font=self._font(h, 20, 7))
+                    self.hits.append((rx0 - 4, ry0, rx1 + 4, ry1 + 4, "rev", 0))
                 c.create_text(w - 8, 3, anchor="ne", tags="dyn", fill=zynthian_gui_config.color_tx,
                               text=info, font=self._font(h, 15, 8))
                 if self.shift_show:
@@ -1515,7 +1556,7 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
             text = "waiting for zynseq (press Play)"
         elif mode == "roll" and nl > 0:
             c.create_text(w // 2, int(h * 0.99), anchor="s", tags="dyn", fill="#808080",
-                          text="Tap a note of layer %d to delete it" % (self.edit_sel + 1),
+                          text="Tap empty to add, tap note to delete (layer %d)" % (self.edit_sel + 1),
                           font=self._font(h, 22, 7))
         if text:
             c.create_text(w // 2, int(h * 0.99), anchor="s", text=text, fill=tcol, tags="dyn",

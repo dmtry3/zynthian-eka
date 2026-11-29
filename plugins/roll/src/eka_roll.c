@@ -64,7 +64,8 @@ typedef struct {
 } Snap;
 /* history entry: an overdub layer (undo = hide it) or an edit with a snapshot of the other state */
 enum { H_LAYER = 1, H_EDIT = 2 };
-enum { E_QUANT = 0, E_HALF, E_DOUBLE, E_TRANSP, E_CC, E_SHIFT, E_NDEL, E_LDEL, E_CLEAR, E_CC_CLEAR };   /* E_CC: an overdub pass with only CC */
+enum { E_QUANT = 0, E_HALF, E_DOUBLE, E_TRANSP, E_CC, E_SHIFT, E_NDEL, E_LDEL, E_CLEAR, E_CC_CLEAR,
+       E_NADD, E_REV };   /* E_CC: an overdub pass with only CC */
 typedef struct { uint8_t kind, edit; int8_t snap; } HEnt;
 #define HIST 32
 #define NSNAP 8
@@ -101,6 +102,8 @@ typedef struct {
   uint32_t lmute;           /* counter: +1 = toggle mute on lmute_layer */
   uint32_t cc_sel;          /* 1 = CC lane selected on strip (L Mute / L Delete act on CC) */
   int32_t qswing;           /* Quantize swing 50..75 % (0 or 50 = straight) */
+  uint32_t nadd_layer, nadd_tick, nadd_dur, nadd_pitch, nadd;   /* Edit: tap empty grid to add note */
+  uint32_t lrev_layer, lrev;                                    /* Edit: reverse selected layer */
 } UiIn;
 #define UIIN_MAGIC 0x55494E31u
 #define UIIN_OFF (VIZ_CC_OFF + sizeof(VizCc))
@@ -155,6 +158,8 @@ typedef struct {
   uint32_t ui_redo; int ui_redo_seen;
   uint32_t ui_ndel; int ui_ndel_seen;
   uint32_t ui_lmute; int ui_lmute_seen;
+  uint32_t ui_nadd; int ui_nadd_seen;
+  uint32_t ui_lrev; int ui_lrev_seen;
   int sel_slot;                       /* slot tapped on the Slots page (LV2 parameter sslot, kept in snapshots) */
   int autoloaded; uint64_t autoload_until;
   uint64_t cc_out_t[16][128];
@@ -874,6 +879,9 @@ static void shift_layer(Looper* L, int s, int sh) {
   }
 }
 
+static int undo_msg(int edit) { return edit < 10 ? 30 + edit : 70 + (edit - 10); }
+static int redo_msg(int edit) { return edit < 10 ? 40 + edit : 80 + (edit - 10); }
+
 /* A note tapped on the widget: layer, start tick and pitch (without transposition) as the widget saw them. */
 static void delete_note(Looper* L, int layer, uint32_t tick, int pitch) {
   if (!editable(L) || layer < 0 || layer >= L->nlayers) { post_msg(L, 10); return; }
@@ -889,6 +897,45 @@ static void delete_note(Looper* L, int layer, uint32_t tick, int pitch) {
     return;
   }
   post_msg(L, 10);
+}
+
+static void add_note(Looper* L, int layer, uint32_t tick, uint32_t dur, int pitch) {
+  if (!editable(L) || layer < 0 || layer >= L->nlayers || L->loop_len == 0) { post_msg(L, 10); return; }
+  Layer* ly = &L->layers[layer];
+  if (ly->n >= MAX_EVENTS) { post_msg(L, 10); return; }
+  uint8_t ch = 0;
+  for (uint32_t j = 0; j < ly->n; j++) {
+    if ((ly->ev[j].st & 0xF0) == 0x90) { ch = ly->ev[j].st & 0x0F; break; }
+  }
+  tick %= L->loop_len;
+  if (dur < 1) dur = 1;
+  if (L->loop_len > 1 && dur >= L->loop_len) dur = L->loop_len - 1;
+  pitch = clampi(pitch, 0, 127);
+  hist_edit(L, E_NADD);
+  Ev* e = &ly->ev[ly->n++];
+  e->tick = tick; e->dur = dur; e->st = (uint8_t)(0x90 | ch); e->d1 = (uint8_t)pitch; e->d2 = 100; e->pad = 0;
+  L->viz_dirty = 1;
+  post_msg(L, 29);
+}
+
+static void reverse_layer(Looper* L, int layer) {
+  if (!editable(L) || layer < 0 || layer >= L->nlayers || L->loop_len == 0) { post_msg(L, 10); return; }
+  Layer* ly = &L->layers[layer];
+  if (ly->n == 0) { post_msg(L, 10); return; }
+  hist_edit(L, E_REV);
+  silence_loop(L); drop_all_open(L);
+  const uint32_t len = L->loop_len;
+  for (uint32_t j = 0; j < ly->n; j++) {
+    Ev* e = &ly->ev[j];
+    if ((e->st & 0xF0) == 0x90 && e->dur > 0) {
+      uint32_t end_mod = (e->tick + e->dur) % len;
+      e->tick = (len - end_mod) % len;
+    } else {
+      e->tick = (len - (e->tick % len)) % len;
+    }
+  }
+  L->viz_dirty = 1;
+  post_msg(L, 69);
 }
 
 /* Snapshot restore: load the slot it selected (once, while the loop is still empty). */
@@ -1001,7 +1048,7 @@ static void do_undo(Looper* L) {
     L->pool_used[(int)e.snap] = 0;
     if (L->state == ST_EMPTY && L->nlayers > 0 && L->loop_len > 0) L->state = ST_PLAY;
     if (after >= 0) push(L, L->red, &L->nred, (HEnt){ H_EDIT, e.edit, (int8_t)after });
-    post_msg(L, 30 + e.edit);
+    post_msg(L, undo_msg(e.edit));
   }
 }
 static void do_redo(Looper* L) {
@@ -1028,7 +1075,7 @@ static void do_redo(Looper* L) {
     if (L->nlayers == 0 || L->loop_len == 0) { L->state = ST_EMPTY; L->arm_clk = -1; L->auto_clk = -1; }
     else if (L->state == ST_EMPTY) L->state = ST_PLAY;
     if (before >= 0) push(L, L->und, &L->nund, (HEnt){ H_EDIT, e.edit, (int8_t)before });
-    post_msg(L, 40 + e.edit);
+    post_msg(L, redo_msg(e.edit));
   }
 }
 
@@ -1719,6 +1766,14 @@ static void run(LV2_Handle h, uint32_t n) {
       }
     }
     L->ui_lmute = lm; L->ui_lmute_seen = 1;
+    const uint32_t na = L->uiin->nadd;                   /* Edit: tap empty piano roll cell -> add note */
+    if (L->ui_nadd_seen && na != L->ui_nadd)
+      add_note(L, (int)L->uiin->nadd_layer, L->uiin->nadd_tick, L->uiin->nadd_dur, (int)L->uiin->nadd_pitch);
+    L->ui_nadd = na; L->ui_nadd_seen = 1;
+    const uint32_t lr = L->uiin->lrev;                   /* Edit: Rev button -> reverse selected layer */
+    if (L->ui_lrev_seen && lr != L->ui_lrev)
+      reverse_layer(L, (int)L->uiin->lrev_layer);
+    L->ui_lrev = lr; L->ui_lrev_seen = 1;
   }
   zynseq_sync(L);
 
