@@ -99,6 +99,7 @@ typedef struct {
   uint32_t lmute_layer;     /* layer tapped on the strip to toggle mute (0-7, 8 = CC lane) */
   uint32_t lmute;           /* counter: +1 = toggle mute on lmute_layer */
   uint32_t cc_sel;          /* 1 = CC lane selected on strip (L Mute / L Delete act on CC) */
+  int32_t qswing;           /* Quantize swing 50..75 % (0 or 50 = straight) */
 } UiIn;
 #define UIIN_MAGIC 0x55494E31u
 #define UIIN_OFF (VIZ_CC_OFF + sizeof(VizCc))
@@ -191,6 +192,10 @@ static const int bars_tbl[6] = { 0, 1, 2, 4, 8, 16 };
 static double pmod(double a, double b) { double r = fmod(a, b); return r < 0 ? r + b : r; }
 static int ui_ok(const Looper* L) { return L->uiin && L->uiin->magic == UIIN_MAGIC; }
 static int qmask_of(const Looper* L) { return ui_ok(L) ? (int)L->uiin->qmask : (int)(*L->ctl[I_QMASK] + 0.5f); }
+static int qswing_of(const Looper* L) {
+  int sw = ui_ok(L) ? (int)L->uiin->qswing : 50;
+  return (sw >= 50 && sw <= 75) ? sw : 50;
+}
 static int zbeat_of(const Looper* L) { return ui_ok(L) ? (int)L->uiin->zbeat : -1; }
 static int ccm_of(const Looper* L, int k) {
   return ui_ok(L) ? (int)L->uiin->ccm[k & 7] : (int)(*L->ctl[I_CCM0 + (k & 7)] + 0.5f);
@@ -458,6 +463,44 @@ static Ev* push_ev(Looper* L, uint8_t st, uint8_t d1, uint8_t d2, uint32_t* idx)
   L->viz_dirty = 1;
   return e;
 }
+static const double qgrid_units[7] = { 0, 960, 480, 240, 120, 320, 160 };
+
+static double nearest_grid(double x, double u, double sw_off) {
+  long base = (long)floor(x / u);
+  double best = base * u + ((base & 1) ? sw_off : 0.0);
+  double best_d = fabs(x - best);
+  for (long k = base - 1; k <= base + 2; k++) {
+    double g = k * u + ((k & 1) ? sw_off : 0.0);
+    double d = fabs(x - g);
+    if (d < best_d) { best = g; best_d = d; }
+  }
+  return best;
+}
+
+static void quantize_ev(Ev* e, double len, double u, double k, int tg, double sw_off) {
+  if ((e->st & 0xF0) != 0x90 || e->dur == 0 || len <= 0) return;
+  double s = e->tick, en = s + e->dur, s2 = s, e2;
+  if (tg == 0 || tg == 2) { double nr = nearest_grid(s, u, sw_off); s2 = s + (nr - s) * k; }
+  if (tg == 0) e2 = s2 + e->dur;
+  else { double nr = nearest_grid(en, u, sw_off); e2 = en + (nr - en) * k; }
+  double d = e2 - s2;
+  if (d < 1) d = (tg == 0) ? 1 : u;
+  if (len > 1 && d >= len) d = len - 1;
+  double ns = floor(s2 + 0.5);
+  if (ns >= len) ns -= len;
+  if (ns < 0) ns = 0;
+  e->tick = (uint32_t)ns; e->dur = (uint32_t)(d + 0.5);
+}
+
+static void auto_quantize_ev(const Looper* L, Ev* e) {
+  int g = (int)(*L->ctl[I_QGRID] + 0.5f), str = (int)(*L->ctl[I_QSTR] + 0.5f);
+  int tg = (int)(*L->ctl[I_QTARGET] + 0.5f);
+  if (g < 1 || g > 6 || str <= 0 || L->loop_len == 0) return;
+  double u = qgrid_units[g], k = str / 100.0;
+  double sw_off = ((qswing_of(L) - 50) / 50.0) * u;
+  quantize_ev(e, (double)L->loop_len, u, k, tg, sw_off);
+}
+
 static void close_note(Looper* L, int ch, int p) {
   Layer* ly = L->open_L[ch][p];
   if (!ly) return;
@@ -472,6 +515,7 @@ static void close_note(Looper* L, int ch, int p) {
   if (dur < 1) dur = 1;
   if (L->loop_len > 1 && dur >= L->loop_len) dur = L->loop_len - 1;
   e->dur = dur;
+  if (L->state == ST_OVERDUB && L->loop_len > 0) auto_quantize_ev(L, e);
   L->open_L[ch][p] = NULL;
   L->viz_dirty = 1;
 }
@@ -663,6 +707,7 @@ static void finish_rec(Looper* L, double at) {
     if (ly->ev[j].tick >= len) ly->ev[j].tick = len - 1;
   for (uint32_t j = 0; j < L->ncc; j++) if (L->cc[j].tick >= len) L->cc[j].tick = len - 1;
   close_all_open_at_end(L);
+  for (uint32_t j = 0; j < ly->n; j++) auto_quantize_ev(L, &ly->ev[j]);
   L->state = ST_PLAY;
 }
 
@@ -746,34 +791,21 @@ static void edit_double(Looper* L) {
 }
 
 static void edit_quantize(Looper* L) {
-  static const double units[5] = { 0, 960, 480, 240, 120 };
   int g = (int)(*L->ctl[I_QGRID] + 0.5f), str = (int)(*L->ctl[I_QSTR] + 0.5f);
   int tg = (int)(*L->ctl[I_QTARGET] + 0.5f);
-  if (g < 1 || g > 4 || str <= 0) { post_msg(L, 14); return; }
+  if (g < 1 || g > 6 || str <= 0) { post_msg(L, 14); return; }
   if (!editable(L)) { post_msg(L, 6); return; }
   int qmask = qmask_of(L), qany = 0;
   for (int i = 0; i < L->nlayers; i++) if ((qmask >> i) & 1) qany = 1;
   if (!qany) { post_msg(L, 17); return; }
   hist_edit(L, E_QUANT); silence_loop(L); drop_all_open(L);
-  const double u = units[g], k = str / 100.0, len = (double)L->loop_len;
+  const double u = qgrid_units[g], k = str / 100.0, len = (double)L->loop_len;
+  const double sw_off = ((qswing_of(L) - 50) / 50.0) * u;
   for (int i = 0; i < L->nlayers; i++) {
+    if (!((qmask >> i) & 1)) continue;
     Layer* ly = &L->layers[i];
-    for (uint32_t j = 0; j < ly->n; j++) {
-      if (!((qmask >> i) & 1)) continue;
-      Ev* e = &ly->ev[j];
-      if ((e->st & 0xF0) != 0x90 || e->dur == 0) continue;
-      double s = e->tick, en = s + e->dur, s2 = s, e2;
-      if (tg == 0 || tg == 2) { double nr = floor(s / u + 0.5) * u; s2 = s + (nr - s) * k; }
-      if (tg == 0) e2 = s2 + e->dur;
-      else { double nr = floor(en / u + 0.5) * u; e2 = en + (nr - en) * k; }
-      double d = e2 - s2;
-      if (d < 1) d = (tg == 0) ? 1 : u;
-      if (len > 1 && d >= len) d = len - 1;
-      double ns = floor(s2 + 0.5);
-      if (ns >= len) ns -= len;
-      if (ns < 0) ns = 0;
-      e->tick = (uint32_t)ns; e->dur = (uint32_t)(d + 0.5);
-    }
+    for (uint32_t j = 0; j < ly->n; j++)
+      quantize_ev(&ly->ev[j], len, u, k, tg, sw_off);
   }
   post_msg(L, 7);
 }

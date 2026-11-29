@@ -42,9 +42,9 @@ EV = struct.Struct("<IIBBBB")
 CCENT = struct.Struct("<IBBBB")                        # seq, ch, cc, val, used
 VIZ_CC_OFF = HDR.size + (8 * 4000 + 16384) * EV.size   # table of CC played by the loop
 # Values the widget writes for the engine (UiIn in eka_roll.c): magic, seq, qmask, zbeat, redo, ccm[8],
-# shift (ticks), ndel_layer, ndel_tick, ndel_pitch, ndel (counter), lmute_layer, lmute (counter), pad[1].
+# shift (ticks), ndel_layer, ndel_tick, ndel_pitch, ndel (counter), lmute_layer, lmute (counter), cc_sel, qswing.
 # Zynthian's jalv ignores commands for notOnGUI ports, so these can't go through the controllers.
-UIIN = struct.Struct("<IIiiI8IiIIIIIII")
+UIIN = struct.Struct("<IIiiI8IiIIIIIIIi")
 UIIN_OFF = VIZ_CC_OFF + 4 + 32 * CCENT.size
 UIIN_MAGIC = 0x55494E31
 MAGIC = 0x4D4C5A31
@@ -56,7 +56,8 @@ except Exception:
 EXPORT_STEPS_PER_BEAT = 4          # steps per beat in the exported pattern
 EXPORT_USE_OFFSET = True           # keep exact note timing via an offset inside the step
 CC_LANE = 0.74                      # fraction of the height kept for notes (the rest is the CC lane)
-QGRID_TICKS = (0, 960, 480, 240, 120)  # Quantize grid: Off, 1/4, 1/8, 1/16, 1/32 (same as the engine)
+QGRID_TICKS = (0, 960, 480, 240, 120, 320, 160)   # Off, 1/4, 1/8, 1/16, 1/32, 1/8T, 1/16T
+QGRID_NAMES = ("", "1/4", "1/8", "1/16", "1/32", "1/8T", "1/16T")
 GRID_COLOR = "#3a8fd8"
 # Edit page, Shift: each step of the knob moves the layer by the step picked on the slider
 SHIFT_STEPS = ((960, "1/4"), (480, "1/8"), (240, "1/16"), (120, "1/32"), (60, "1/64"))
@@ -241,6 +242,10 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
         self.ndel = None                  # note delete counter (UiIn)
         self.shift_geo = None             # slider: (x of the first step, spacing, y top, y bottom)
         self.shift_drag = False           # a finger is sliding on the slider
+        self.qswing = 50                  # Quantize swing 50..75 %
+        self.swing_geo = None             # slider on Quantize page: (xa, xb, ya, yb)
+        self.swing_drag = False
+        self.swing_tap_t = 0.0
         self.after(300, self._follow_tick)
 
     def set_processor(self, processor):
@@ -302,7 +307,7 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
         try:
             cur = UIIN.unpack_from(mm, UIIN_OFF)
             if cur[0] != UIIN_MAGIC:
-                cur = (UIIN_MAGIC, 0, 255, -1, 0) + (0,) * 8 + (0,) * 8
+                cur = (UIIN_MAGIC, 0, 255, -1, 0) + (0,) * 8 + (0,) * 8 + (50,)
             qmask = int(round(self._zval("qmask", 255)))
             zb = self._zb if self._zb is not None else -1
             ccm = self._ccm if self._ccm is not None else list(cur[5:13])
@@ -316,7 +321,7 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
                 ml = int(lmute)
                 mc = (mc + 1) & 0xFFFFFFFF
             UIIN.pack_into(mm, UIIN_OFF, UIIN_MAGIC, (cur[1] + 1) & 0xFFFFFFFF, qmask, zb, rcount, *ccm,
-                           int(self.shift_ticks), nl, nt, np_, nc, ml, mc, 1 if self.cc_sel else 0)
+                           int(self.shift_ticks), nl, nt, np_, nc, ml, mc, 1 if self.cc_sel else 0, int(self.qswing))
             return True
         except Exception as e:
             dbg("ui put: %r", e)
@@ -450,11 +455,30 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
         xa, sp, _, _ = self.shift_geo
         self.shift_i = max(0, min(len(SHIFT_STEPS) - 1, int(round((x - xa) / sp))))
 
+    def _swing_pick(self, x):
+        xa, xb, _, _ = self.swing_geo
+        f = max(0.0, min(1.0, (x - xa) / float(max(1, xb - xa))))
+        self.qswing = 50 + int(round(f * 25))
+        self._ui_put()
+
     def _on_click(self, event):
         g = self.shift_geo if self.shift_show and self.mode == "roll" else None
         if g and g[2] <= event.y <= g[3] and g[0] - g[1] / 2 <= event.x <= g[0] + g[1] * (len(SHIFT_STEPS) - 0.5):
             self.shift_drag = True               # the slider: the step follows the finger
             self._shift_pick(event.x)
+            self.refresh_gui()
+            return
+        sg = self.swing_geo if self.mode == "quant" else None
+        if sg and sg[2] <= event.y <= sg[3] and sg[0] - 12 <= event.x <= sg[1] + 12:
+            now = time.monotonic()
+            if now - self.swing_tap_t < 0.35:
+                self.qswing = 50
+                self._ui_put()
+                self.swing_tap_t = 0.0
+            else:
+                self.swing_tap_t = now
+                self.swing_drag = True
+                self._swing_pick(event.x)
             self.refresh_gui()
             return
         now = time.monotonic()
@@ -514,9 +538,15 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
             self._shift_pick(event.x)
             if i != self.shift_i:
                 self.refresh_gui()
+        elif self.swing_drag and self.swing_geo:
+            old = self.qswing
+            self._swing_pick(event.x)
+            if old != self.qswing:
+                self.refresh_gui()
 
     def _on_release(self, event):
         self.shift_drag = False
+        self.swing_drag = False
 
     def _note_at(self, x, y, tol=14):
         """Edit page: the note of the selected layer nearest to a tap (layer, tick, pitch), or None."""
@@ -679,7 +709,24 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
         return False
 
     # ---------- piano roll + CC ----------
-    def _draw_roll(self, x0, y0, x1, y1, sel, pend, h, L, recording, hl=None, grid=0, grid_hot=False, psh=0):
+    def _draw_swing(self, w, h, fh):
+        """Swing slider at the bottom of the Quantize page (50..75 %, double-tap = 50 %)."""
+        c = self.widget_canvas
+        xa, xb = int(w * 0.22), int(w * 0.78)
+        yc = int(h * 0.90)
+        r = max(4, int(h * 0.028))
+        small = self._font(h, 20, 7)
+        c.create_line(xa, yc, xb, yc, fill="#707070", width=2, tags="dyn")
+        x = xa + (xb - xa) * (self.qswing - 50) / 25.0
+        col = GRID_COLOR if self.qswing > 50 else "#9a9a9a"
+        c.create_line(xa, yc, x, yc, fill=col, width=3, tags="dyn")
+        c.create_oval(x - r, yc - r, x + r, yc + r, fill=col, outline="#ffffff", tags="dyn")
+        self.swing_geo = (xa, xb, int(h * 0.84), int(h * 0.96))
+        c.create_text(8, yc, anchor="w", text="Swing", fill="#9a9a9a", tags="dyn", font=small)
+        c.create_text(w - 8, yc, anchor="e", text="%d%%" % self.qswing,
+                      fill=("#ffffff" if self.qswing > 50 else "#9a9a9a"), tags="dyn", font=fh)
+
+    def _draw_roll(self, x0, y0, x1, y1, sel, pend, h, L, recording, hl=None, grid=0, grid_hot=False, psh=0, swing=50):
         """hl: bit mask of the layers drawn bright (default: the selected one); grid: Quantize grid in ticks"""
         c = self.widget_canvas
         c.delete("roll")
@@ -727,14 +774,16 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
                               font=(fam, 7))
                 bar_no += 1
             tick += PPQN
-        if grid and w * grid / float(L) >= 3:                       # Quantize grid
+        if grid and w * grid / float(L) >= 3:                       # Quantize grid (with swing on odd steps)
             gcol = GRID_COLOR if grid_hot else dim(GRID_COLOR, 0.6)
-            tick = 0
-            while tick < L:
-                if tick % PPQN:
-                    x = x0 + w * tick / L
+            sw_off = ((swing - 50) / 50.0) * grid
+            idx = 0
+            while idx * grid < L:
+                tk = idx * grid + (sw_off if (idx & 1) else 0.0)
+                if 0 < tk < L and (tk % PPQN or (idx & 1 and sw_off)):
+                    x = x0 + w * tk / L
                     c.create_line(x, y0, x, ny1, fill=gcol, tags="roll")
-                tick += grid
+                idx += 1
             tick = 0
             while tick < L:                                            # beats on the grid also get its colour
                 x = x0 + w * tick / L
@@ -1310,7 +1359,11 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
                 self._lvel_ver = self.cache_ver
             bpb = (self.data or {}).get("bpb", 4) or 4
             fh = self._font(h, 11, 9)
-            c.create_text(8, 2, anchor="nw", tags="dyn", fill=col, text=STATES[st], font=fh)
+            qg_idx = max(0, min(len(QGRID_TICKS) - 1, int(round(self._zval("qgrid", 0)))))
+            st_text = STATES[st]
+            if qg_idx > 0 and mode != "quant":
+                st_text = "%s  Q:%s" % (STATES[st], QGRID_NAMES[qg_idx])
+            c.create_text(8, 2, anchor="nw", tags="dyn", fill=col, text=st_text, font=fh)
             psh = 0
             if mode == "roll":
                 sel = int(self._zval("elayer", 1)) - 1
@@ -1335,7 +1388,7 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
                 pend = 0
                 if quant:
                     hl = qmask & ((1 << nl) - 1)
-                    g = max(0, min(4, int(round(self._zval("qgrid", 0)))))
+                    g = qg_idx
                     if self.qgrid_last is not None and g != self.qgrid_last:
                         self.qgrid_t = now + 1.5                       # grid just changed: brighter for a moment
                     self.qgrid_last = g
@@ -1357,7 +1410,9 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
                                        fill=("#e0e0e0" if on and i == 0 else ("#808080" if on else "")))
                 self._draw_strip(w, h, nl, mask, sel, quant=quant, qmask=qmask)
                 y0 = int(h * 0.25)
-            x0, x1, y1 = 8, w - 8, int(h * (0.90 if mode == "roll" else 0.95))
+            x0, x1, y1 = 8, w - 8, int(h * (0.90 if mode == "roll" else (0.84 if mode == "quant" else 0.95)))
+            if mode == "quant":
+                self._draw_swing(w, h, self._font(h, 15, 8))
             d = self.data
             bar_t = int(bpb) * PPQN
             recording = st in (2, 3, 5)
@@ -1385,10 +1440,11 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
                 hl, grid, grid_hot = None, 0, False
             if Ld > 0:
                 psh %= Ld
-            key = (mode, self.cache_ver, sel, pend, w, h, ok, Ld, recording, hl, grid, grid_hot, psh)
+            sw = self.qswing if mode == "quant" else 50
+            key = (mode, self.cache_ver, sel, pend, w, h, ok, Ld, recording, hl, grid, grid_hot, psh, sw)
             if key != self.roll_key:
                 self.roll_key = key
-                self._draw_roll(x0, y0, x1, y1, sel, pend, h, Ld, recording, hl, grid, grid_hot, psh)
+                self._draw_roll(x0, y0, x1, y1, sel, pend, h, Ld, recording, hl, grid, grid_hot, psh, sw)
             if self._geo and recording and now_t is not None and d.get("opens"):
                 # notes still held: grow up to the playhead
                 gx0, gy0, gny1, gw, gL, glo, ghi, grh = self._geo

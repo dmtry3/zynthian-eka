@@ -107,12 +107,13 @@
     ] , [
         a lv2:InputPort , lv2:ControlPort ;
         lv2:index 14 ; lv2:symbol "qgrid" ; lv2:name "Grid" ;
-        lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 4 ;
+        lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 6 ;
         lv2:portProperty lv2:integer , lv2:enumeration ;
         lv2:displayPriority 40 ; pg:group <http://dmtry3.github.io/zynthian-eka/roll#g_quant> ;
         lv2:scalePoint [ rdfs:label "Off" ; rdf:value 0 ] , [ rdfs:label "1/4" ; rdf:value 1 ] ,
                        [ rdfs:label "1/8" ; rdf:value 2 ] , [ rdfs:label "1/16" ; rdf:value 3 ] ,
-                       [ rdfs:label "1/32" ; rdf:value 4 ] ;
+                       [ rdfs:label "1/32" ; rdf:value 4 ] , [ rdfs:label "1/8T" ; rdf:value 5 ] ,
+                       [ rdfs:label "1/16T" ; rdf:value 6 ] ;
     ] , [
         a lv2:InputPort , lv2:ControlPort ;
         lv2:index 15 ; lv2:symbol "qstr" ; lv2:name "Strength" ;
