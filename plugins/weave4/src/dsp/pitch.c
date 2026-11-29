@@ -78,8 +78,8 @@ void eka_pitch_reset(EkaPitch *p) {
 }
 static void update_pitch(EkaPitch *p) {
     double shift = p->base_pitch + p->character.cents / 100.0;
-    if (shift < -12) shift = -12;
-    if (shift > 21) shift = 21;
+    if (shift < -24) shift = -24;
+    if (shift > 24) shift = 24;
     double ratio = pow(2, shift / 12.0);
     if (ratio != p->ratio) {
         eka_backend_pitch(p->shifter, ratio);
@@ -96,23 +96,23 @@ float eka_pitch_fine_actual(const EkaPitch *p) {
     /* While asleep the library ratio may deliberately remain unchanged. Report
      * the bounded current setting that will be applied before the next shift. */
     double shift = p->base_pitch + p->character.cents / 100.0;
-    if (shift < -12) shift = -12;
-    if (shift > 21) shift = 21;
+    if (shift < -24) shift = -24;
+    if (shift > 24) shift = 24;
     return (float)((shift - p->base_pitch) * 100);
 }
 float eka_pitch_time_actual(const EkaPitch *p) {
     return (float)(p->human_delay * 1000 / p->rate);
 }
 void eka_pitch_set(EkaPitch *p, float pitch, float dry, float wet) {
-    p->target_pitch = control(pitch, 0, -12, 21);
+    p->target_pitch = control(pitch, 0, -24, 24);
     float level = gain(control(wet, -60, -60, 6));
     if (!p->started || p->glide_ms < .5f || (p->target_wet == 0 && level > 0))
         p->base_pitch = p->target_pitch;
     /* Alignment follows the steady fine-tuned note, not every random pitch
      * excursion. Otherwise host block boundaries modulate the alignment itself. */
     double reference = p->target_pitch + p->character.target_fine / 100.0;
-    if (reference < -12) reference = -12;
-    if (reference > 21) reference = 21;
+    if (reference < -24) reference = -24;
+    if (reference > 24) reference = 24;
     if (reference != p->latency_pitch) {
         double scale = pow(2, reference / 12.0);
         eka_backend_pitch(p->shifter, scale);

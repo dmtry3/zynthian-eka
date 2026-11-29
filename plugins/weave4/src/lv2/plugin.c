@@ -183,8 +183,8 @@ static void tracking_update(Plugin *p) {
         float sounding = target + (scale_mode ? 0 : 12 * p->midi_octave[v]);
         float shift = sounding - p->input_note;
         /* Never fold unreachable targets. Allow vocal/scale intonation margin at range edges. */
-        if (tracked && target >= 0 && shift >= -12.65f && shift <= 21.65f) {
-            p->tracked_pitch[v] = fminf(21, fmaxf(-12, shift)); p->tracked_valid |= 1u << v;
+        if (tracked && target >= 0 && shift >= -24.65f && shift <= 24.65f) {
+            p->tracked_pitch[v] = fminf(24, fmaxf(-24, shift)); p->tracked_valid |= 1u << v;
         }
         if (p->ports[EKA_MIDI_NOTE + v]) *p->ports[EKA_MIDI_NOTE + v] = scale_mode ? -1 : target;
         if (p->ports[EKA_TARGET_NOTE + v]) *p->ports[EKA_TARGET_NOTE + v] = target < 0 ? -1 : sounding;
@@ -225,7 +225,7 @@ static void run_span(Plugin *p, uint32_t base, uint32_t n) {
     } else {
         eka_leading_reset(&p->leading);
         for (unsigned v = 0; v < VOICES; ++v)
-            pitch[v] = value(p, pitch_ports[v], pitch_defaults[v], -12, 12);
+            pitch[v] = value(p, pitch_ports[v], pitch_defaults[v], -24, 24);
     }
     if (mode < 2) available_mask = (1u << note_count) - 1;
     unsigned latency = 0, enabled_mask = 0;

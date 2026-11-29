@@ -569,7 +569,7 @@ class zynthian_widget_eka_weave4(zynthian_widget_base.zynthian_widget_base):
         x0, y0, x1, y1 = self.plot
         canvas.create_rectangle(x0 - 18, y0 - 18, x1 + 18, y1 + 18, outline=DIM)
         if self.view == "stereo":
-            for pitch in (-12, 0, 12, 24):
+            for pitch in (-24, -12, 0, 12, 24):
                 y = self._y(pitch)
                 canvas.create_line(x0, y, x1, y, fill=GRID, dash=() if pitch == 0 else (2, 4))
                 canvas.create_text(x0 - 7, y, text="%+d" % pitch, anchor="e", font=self.small, fill=self.dim)
@@ -638,7 +638,7 @@ class zynthian_widget_eka_weave4(zynthian_widget_base.zynthian_widget_base):
 
     def _y(self, pitch):
         _, y0, _, y1 = self.plot
-        return y1 - (max(-12, min(24, pitch)) + 12) / 36 * (y1 - y0)
+        return y1 - (max(-24, min(24, pitch)) + 24) / 48 * (y1 - y0)
 
     @staticmethod
     def _hz_label(hz):

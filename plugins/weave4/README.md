@@ -13,7 +13,7 @@ Powered by the **Bungee Basic** pitch-shifting engine (standard quality, granula
 
 - **Four harmony voices + dry signal.** Mono input, stereo output, per-voice level, pan, On/Off (preserving delay tails) and Solo.
 - **Four harmony modes:**
-  - **Interval:** independent semitone shifts (`-12..+12 st`) per voice.
+  - **Interval:** independent semitone shifts (`-24..+24 st`) per voice.
   - **Chord:** 14 chord types (`Major`, `Minor`, `7`, `maj7`, `m7`, `maj9`, `m9`, `6/9`, `9`, `13`, `7#9`, `sus2`, `sus4`, `dim7`) and 5 voicings (`Close`, `Open`, `Low`, `Drop 2`, `Lead` smooth voice leading) with per-voice octave offsets and automatic activation of all chord notes.
   - **MIDI:** hold notes on a MIDI keyboard or sequencer (e.g. `Eka Roll` / `zynseq`) to set absolute target pitches while the embedded pitch tracker follows your live instrument or voice (`Auto`, `Guitar`, `Flute`, `Voice` input profiles).
   - **Scale:** diatonic harmony across 12 keys and 9 seven-note scales (`Major`, `Minor`, `Dorian`, `Phrygian`, `Lydian`, `Mixolydian`, `Locrian`, `Harm Minor`, `Mel Minor`) with signed per-voice degrees (`-8ve..+8ve`); no MIDI keyboard needed.
@@ -81,7 +81,7 @@ Controls are grouped into 7 shared pages (4 controllers per page, matching the 4
 | | Pitch / Chord / MIDI Ch / Key | Selected voice pitch (Interval), chord type (Chord), MIDI input channel (MIDI), or Root Key `C..B` (Scale) |
 | | Level / Voicing / Profile / Scale | Selected voice level (Interval), `Close`/`Open`/`Low`/`Drop 2`/`Lead` (Chord), `Auto`/`Guitar`/`Flute`/`Voice` input profile (MIDI), or 9 seven-note scales (Scale) |
 | | Dry | Dry input level (`-60..+6 dB`) |
-| **Voice** | Pitch / Octave / Degree | Semitones `-12..+12` (Interval), Octave `-1..+1` (Chord/MIDI), or signed scale degree `-8ve..+8ve` (Scale) |
+| **Voice** | Pitch / Octave / Degree | Semitones `-24..+24` (Interval), Octave `-1..+1` (Chord/MIDI), or signed scale degree `-8ve..+8ve` (Scale) |
 | | Level | Selected voice level (`-60..+6 dB`; `-60 dB` mutes) |
 | | Pan | Selected voice stereo balance (`-1..+1`) |
 | | On | Enable / disable selected voice without losing its level (delay tails keep ringing) |
