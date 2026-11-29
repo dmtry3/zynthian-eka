@@ -85,7 +85,11 @@ bool Looper::init(double sample_rate, size_t pool_bytes) {
   if (xf_ < 16) xf_ = 16;
   for (auto& t : tr_) t.seam_t = kNoSeam;
   default_locks();
-  for (int k = 0; k < kTracks; ++k) mix_matrix(mix_[k], mcur_[k]);
+  for (int k = 0; k < kTracks; ++k) {
+    mix_matrix(mix_[k], mcur_[k]);
+    fstate_[k] = FilterState();
+    filter_update_targets(k);
+  }
   mix_matrix(mix_[0], dcur_);
   // Stretch для сдвига высоты: не вышло — дорожки просто звучат без сдвига
   if (!pb_) {
@@ -760,9 +764,106 @@ void Looper::reset_all_now(bool full) {
 
 void Looper::reset_mixer() {
   for (auto& m : mix_) m = Mix();
+  for (int k = 0; k < kTracks; ++k) {
+    flt_[k] = TrackFilter();
+    fstate_[k] = FilterState();
+    filter_update_targets(k);
+  }
   master_db_ = 0.0f;
   lim_on_ = true;
   ++mix_epoch_;
+}
+
+static inline float clamp_f(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
+
+void Looper::filter_update_targets(int k) {
+  constexpr float kPi = 3.14159265358979323846f;
+  const float max_fc = (float)(sr_ * 0.45);
+  const TrackFilter& f = flt_[k];
+  FilterState& s = fstate_[k];
+  const float hp_fc = clamp_f(f.hp_hz, 20.0f, max_fc < 8000.0f ? max_fc : 8000.0f);
+  const float lp_fc = clamp_f(f.lp_hz, 120.0f, max_fc < 20000.0f ? max_fc : 20000.0f);
+  const float bp_fc = clamp_f(f.bp_hz, 80.0f, max_fc < 12000.0f ? max_fc : 12000.0f);
+  s.hp.tg = std::tan(kPi * hp_fc / (float)sr_);
+  s.hp.tk = 1.0f / clamp_f(f.hp_q, 0.5f, 10.0f);
+  s.lp.tg = std::tan(kPi * lp_fc / (float)sr_);
+  s.lp.tk = 1.0f / clamp_f(f.lp_q, 0.5f, 10.0f);
+  s.bp.tg = std::tan(kPi * bp_fc / (float)sr_);
+  s.bp.tk = 1.0f / clamp_f(f.bp_q, 0.5f, 10.0f);
+}
+
+void Looper::set_filter(int k, const TrackFilter& f) {
+  if (k < 0 || k >= kTracks) return;
+  TrackFilter c = f;
+  c.mask &= (kFltHp | kFltLp | kFltBp);
+  c.hp_hz = clamp_f(c.hp_hz, 20.0f, 8000.0f);
+  c.hp_q = clamp_f(c.hp_q, 0.5f, 10.0f);
+  c.lp_hz = clamp_f(c.lp_hz, 120.0f, 20000.0f);
+  c.lp_q = clamp_f(c.lp_q, 0.5f, 10.0f);
+  c.bp_hz = clamp_f(c.bp_hz, 80.0f, 12000.0f);
+  c.bp_q = clamp_f(c.bp_q, 0.5f, 10.0f);
+  c.bp_mix = clamp_f(c.bp_mix, 0.0f, 1.0f);
+  flt_[k] = c;
+  filter_update_targets(k);
+}
+
+void Looper::reset_filter(int k) {
+  if (k < 0 || k >= kTracks) return;
+  flt_[k] = TrackFilter();
+  filter_update_targets(k);
+  ++mix_epoch_;
+}
+
+void Looper::filter_sample(int k, float& l, float& r) {
+  const TrackFilter& f = flt_[k];
+  FilterState& s = fstate_[k];
+  if (f.mask == 0 && s.hp.wet <= 0.0f && s.lp.wet <= 0.0f && s.bp.wet <= 0.0f) return;
+  const float wstep = 1.0f / (0.010f * (float)sr_);  // 10 мс плавного байпаса
+  const float alpha = 1.0f / (0.008f * (float)sr_ + 1.0f);  // ~8 мс сглаживания g/k/mix
+
+  auto run_band = [wstep, alpha](SvfBand& b, bool on, int mode, float mix_tgt, float& xl, float& xr) {
+    if (!on && b.wet <= 0.0f) return;
+    if (!b.init) {
+      b.g = b.tg;
+      b.k = b.tk;
+      b.mix = mix_tgt;
+      b.ic1[0] = b.ic1[1] = b.ic2[0] = b.ic2[1] = 0.0f;
+      b.init = true;
+    } else {
+      b.g += (b.tg - b.g) * alpha;
+      b.k += (b.tk - b.k) * alpha;
+      b.mix += (mix_tgt - b.mix) * alpha;
+    }
+    b.wet = on ? std::fmin(1.0f, b.wet + wstep) : std::fmax(0.0f, b.wet - wstep);
+    const float g = b.g;
+    const float kk = b.k;
+    const float a1 = 1.0f / (1.0f + g * (g + kk));
+    const float a2 = g * a1;
+    const float a3 = g * a2;
+    const float w = mode == 2 ? (b.wet * b.mix) : b.wet;
+    float* ch[2] = {&xl, &xr};
+    for (int c = 0; c < 2; ++c) {
+      const float v0 = *ch[c];
+      const float v3 = v0 - b.ic2[c];
+      const float v1 = a1 * b.ic1[c] + a2 * v3;
+      const float v2 = b.ic2[c] + a2 * b.ic1[c] + a3 * v3;
+      float n1 = 2.0f * v1 - b.ic1[c];
+      float n2 = 2.0f * v2 - b.ic2[c];
+      // защита от денормалов
+      b.ic1[c] = std::fabs(n1) < 1e-20f ? 0.0f : n1;
+      b.ic2[c] = std::fabs(n2) < 1e-20f ? 0.0f : n2;
+      float y = mode == 0 ? (v0 - kk * v1 - v2) : (mode == 1 ? v2 : (v1 * kk));
+      *ch[c] = v0 + (y - v0) * w;
+    }
+    if (!on && b.wet <= 0.0f) {
+      b.ic1[0] = b.ic1[1] = b.ic2[0] = b.ic2[1] = 0.0f;
+      b.init = false;
+    }
+  };
+
+  run_band(s.hp, (f.mask & kFltHp) != 0, 0, 1.0f, l, r);
+  run_band(s.lp, (f.mask & kFltLp) != 0, 1, 1.0f, l, r);
+  run_band(s.bp, (f.mask & kFltBp) != 0, 2, f.bp_mix, l, r);
 }
 
 // Матрица дорожки: выход L = in L * LL + in R * RL, выход R = in L * LR + in R * RR.
@@ -1800,6 +1901,7 @@ void Looper::track_sample(int ti, uint32_t i, float il, float ir, float& ol, flo
     l = l * (1.0f - t.pw) + wl * t.pw;
     r = r * (1.0f - t.pw) + wr * t.pw;
   }
+  filter_sample(ti, l, r);
   // mute, solo и fade-to-clear: плавно по fade out / fade in
   const bool eff_muted = t.muted || t.fade_clear || (part_solo_ && in_cur(ti) && !t.solo);
   const float target = eff_muted ? 0.0f : 1.0f;
@@ -2417,6 +2519,8 @@ void Looper::clone_into(int from, int to) {
   o.eng = -1;
   mix_[to] = mix_[from];
   for (int j = 0; j < 4; ++j) mcur_[to][j] = mcur_[from][j];
+  flt_[to] = flt_[from];
+  fstate_[to] = fstate_[from];
   ++mix_epoch_;
   o.sgain = 0.0f;  // звук продолжает копия
   o.rev_wait = -1;

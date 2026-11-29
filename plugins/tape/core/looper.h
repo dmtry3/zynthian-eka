@@ -59,6 +59,22 @@ struct Mix {
   int mode = 0;           // 0 стерео, 1 только L, 2 только R
 };
 
+// Фильтр дорожки: независимые HP, LP и BP (все три могут быть включены одновременно).
+// Порядок в сигнале: HP -> LP -> BP (с Mix 0..1).
+constexpr uint8_t kFltHp = 1u << 0;
+constexpr uint8_t kFltLp = 1u << 1;
+constexpr uint8_t kFltBp = 1u << 2;
+struct TrackFilter {
+  uint8_t mask = 0;       // биты: 0 HP, 1 LP, 2 BP
+  float hp_hz = 20.0f;    // 20..8000 Гц
+  float hp_q = 0.707f;    // 0.5..10.0
+  float lp_hz = 20000.0f; // 120..20000 Гц
+  float lp_q = 0.707f;    // 0.5..10.0
+  float bp_hz = 1000.0f;  // 80..12000 Гц
+  float bp_q = 1.5f;      // 0.5..10.0
+  float bp_mix = 1.0f;    // 0..1 (1 = чистый BP, <1 = подмешивание к HP/LP)
+};
+
 // Время блока: доли считаются от начала (абсолютные), растут на beats_per_frame за кадр.
 struct TimeInfo {
   double beats = 0.0;
@@ -194,6 +210,10 @@ class Looper {
   int pitch_latency() const;  // задержка Stretch, кадров (0 — Stretch недоступен)
   void set_pitch_budget(float frac) { pitch_budget_ = frac; }  // доля блока на сдвиг (тесты)
   const Mix& mix(int k) const { return mix_[k]; }
+  // Фильтр дорожки k (0..n×n−1): HP, LP, BP (все три независимы и могут быть включены вместе).
+  void set_filter(int k, const TrackFilter& f);
+  const TrackFilter& filter(int k) const { return flt_[k]; }
+  void reset_filter(int k);
   void set_master_db(float db) { master_db_ = db; }
   float master_db() const { return master_db_; }
   // сухой вход: всегда через уровень, панораму и режим канала активной дорожки (отдельного Dry нет,
@@ -466,6 +486,23 @@ class Looper {
   PeakShm* peaks_ = nullptr;
   // микшер: целевые значения, коэффициенты LL RL LR RR в начале блока и шаг за кадр
   Mix mix_[kTracks];
+  // фильтр дорожки: Cytomic TPT SVF 12 дБ/окт (HP -> LP -> BP с Mix), плавный байпас и сглаживание
+  struct SvfBand {
+    float ic1[2] = {};
+    float ic2[2] = {};
+    float wet = 0.0f;
+    float g = 0.0f, tg = 0.0f;
+    float k = 1.4142136f, tk = 1.4142136f;
+    float mix = 1.0f;
+    bool init = false;
+  };
+  struct FilterState {
+    SvfBand hp, lp, bp;
+  };
+  TrackFilter flt_[kTracks];
+  FilterState fstate_[kTracks];
+  void filter_update_targets(int k);
+  void filter_sample(int k, float& l, float& r);
   float mcur_[kTracks][4] = {};
   float mstep_[kTracks][4] = {};
   float bmax_[kTracks] = {};

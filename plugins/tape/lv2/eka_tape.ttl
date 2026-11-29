@@ -389,7 +389,296 @@
         <http://dmtry3.github.io/zynthian-eka/tape#tfo33> ,
         <http://dmtry3.github.io/zynthian-eka/tape#tfo34> ,
         <http://dmtry3.github.io/zynthian-eka/tape#tfo35> ,
-        <http://dmtry3.github.io/zynthian-eka/tape#tfo36> ;
+        <http://dmtry3.github.io/zynthian-eka/tape#tfo36> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fltm1> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fltm2> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fltm3> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fltm4> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fltm5> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fltm6> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fltm7> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fltm8> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fltm9> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fltm10> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fltm11> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fltm12> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fltm13> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fltm14> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fltm15> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fltm16> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fltm17> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fltm18> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fltm19> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fltm20> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fltm21> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fltm22> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fltm23> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fltm24> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fltm25> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fltm26> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fltm27> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fltm28> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fltm29> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fltm30> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fltm31> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fltm32> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fltm33> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fltm34> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fltm35> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fltm36> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpf1> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpf2> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpf3> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpf4> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpf5> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpf6> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpf7> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpf8> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpf9> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpf10> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpf11> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpf12> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpf13> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpf14> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpf15> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpf16> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpf17> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpf18> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpf19> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpf20> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpf21> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpf22> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpf23> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpf24> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpf25> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpf26> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpf27> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpf28> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpf29> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpf30> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpf31> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpf32> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpf33> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpf34> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpf35> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpf36> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpq1> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpq2> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpq3> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpq4> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpq5> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpq6> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpq7> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpq8> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpq9> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpq10> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpq11> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpq12> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpq13> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpq14> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpq15> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpq16> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpq17> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpq18> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpq19> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpq20> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpq21> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpq22> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpq23> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpq24> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpq25> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpq26> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpq27> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpq28> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpq29> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpq30> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpq31> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpq32> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpq33> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpq34> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpq35> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fhpq36> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpf1> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpf2> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpf3> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpf4> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpf5> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpf6> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpf7> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpf8> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpf9> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpf10> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpf11> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpf12> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpf13> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpf14> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpf15> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpf16> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpf17> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpf18> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpf19> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpf20> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpf21> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpf22> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpf23> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpf24> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpf25> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpf26> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpf27> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpf28> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpf29> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpf30> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpf31> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpf32> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpf33> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpf34> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpf35> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpf36> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpq1> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpq2> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpq3> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpq4> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpq5> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpq6> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpq7> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpq8> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpq9> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpq10> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpq11> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpq12> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpq13> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpq14> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpq15> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpq16> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpq17> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpq18> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpq19> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpq20> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpq21> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpq22> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpq23> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpq24> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpq25> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpq26> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpq27> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpq28> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpq29> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpq30> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpq31> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpq32> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpq33> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpq34> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpq35> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#flpq36> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpf1> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpf2> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpf3> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpf4> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpf5> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpf6> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpf7> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpf8> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpf9> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpf10> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpf11> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpf12> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpf13> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpf14> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpf15> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpf16> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpf17> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpf18> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpf19> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpf20> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpf21> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpf22> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpf23> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpf24> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpf25> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpf26> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpf27> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpf28> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpf29> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpf30> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpf31> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpf32> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpf33> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpf34> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpf35> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpf36> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpq1> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpq2> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpq3> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpq4> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpq5> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpq6> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpq7> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpq8> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpq9> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpq10> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpq11> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpq12> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpq13> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpq14> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpq15> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpq16> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpq17> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpq18> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpq19> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpq20> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpq21> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpq22> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpq23> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpq24> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpq25> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpq26> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpq27> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpq28> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpq29> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpq30> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpq31> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpq32> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpq33> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpq34> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpq35> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpq36> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpm1> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpm2> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpm3> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpm4> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpm5> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpm6> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpm7> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpm8> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpm9> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpm10> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpm11> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpm12> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpm13> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpm14> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpm15> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpm16> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpm17> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpm18> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpm19> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpm20> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpm21> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpm22> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpm23> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpm24> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpm25> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpm26> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpm27> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpm28> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpm29> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpm30> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpm31> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpm32> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpm33> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpm34> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpm35> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#fbpm36> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#freset> ;
     lv2:port
     [
         a lv2:InputPort , lv2:AudioPort ; lv2:index 20 ; lv2:symbol "in_l" ; lv2:name "In L" ;
@@ -4039,5 +4328,2607 @@
     rdfs:label "Trim Fade Out 36" ;
     rdfs:range atom:Float ;
     lv2:default 0.0 ; lv2:minimum 0.0 ; lv2:maximum 0.5 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+# Фильтры дорожек: маска вкл (HP/LP/BP), частоты, Q, BP mix, сброс.
+<http://dmtry3.github.io/zynthian-eka/tape#fltm1>
+    a lv2:Parameter ;
+    lv2:symbol "fltm1" ;
+    rdfs:label "Filter Mask 1" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 7 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fltm2>
+    a lv2:Parameter ;
+    lv2:symbol "fltm2" ;
+    rdfs:label "Filter Mask 2" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 7 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fltm3>
+    a lv2:Parameter ;
+    lv2:symbol "fltm3" ;
+    rdfs:label "Filter Mask 3" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 7 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fltm4>
+    a lv2:Parameter ;
+    lv2:symbol "fltm4" ;
+    rdfs:label "Filter Mask 4" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 7 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fltm5>
+    a lv2:Parameter ;
+    lv2:symbol "fltm5" ;
+    rdfs:label "Filter Mask 5" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 7 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fltm6>
+    a lv2:Parameter ;
+    lv2:symbol "fltm6" ;
+    rdfs:label "Filter Mask 6" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 7 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fltm7>
+    a lv2:Parameter ;
+    lv2:symbol "fltm7" ;
+    rdfs:label "Filter Mask 7" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 7 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fltm8>
+    a lv2:Parameter ;
+    lv2:symbol "fltm8" ;
+    rdfs:label "Filter Mask 8" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 7 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fltm9>
+    a lv2:Parameter ;
+    lv2:symbol "fltm9" ;
+    rdfs:label "Filter Mask 9" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 7 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fltm10>
+    a lv2:Parameter ;
+    lv2:symbol "fltm10" ;
+    rdfs:label "Filter Mask 10" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 7 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fltm11>
+    a lv2:Parameter ;
+    lv2:symbol "fltm11" ;
+    rdfs:label "Filter Mask 11" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 7 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fltm12>
+    a lv2:Parameter ;
+    lv2:symbol "fltm12" ;
+    rdfs:label "Filter Mask 12" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 7 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fltm13>
+    a lv2:Parameter ;
+    lv2:symbol "fltm13" ;
+    rdfs:label "Filter Mask 13" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 7 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fltm14>
+    a lv2:Parameter ;
+    lv2:symbol "fltm14" ;
+    rdfs:label "Filter Mask 14" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 7 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fltm15>
+    a lv2:Parameter ;
+    lv2:symbol "fltm15" ;
+    rdfs:label "Filter Mask 15" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 7 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fltm16>
+    a lv2:Parameter ;
+    lv2:symbol "fltm16" ;
+    rdfs:label "Filter Mask 16" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 7 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fltm17>
+    a lv2:Parameter ;
+    lv2:symbol "fltm17" ;
+    rdfs:label "Filter Mask 17" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 7 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fltm18>
+    a lv2:Parameter ;
+    lv2:symbol "fltm18" ;
+    rdfs:label "Filter Mask 18" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 7 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fltm19>
+    a lv2:Parameter ;
+    lv2:symbol "fltm19" ;
+    rdfs:label "Filter Mask 19" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 7 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fltm20>
+    a lv2:Parameter ;
+    lv2:symbol "fltm20" ;
+    rdfs:label "Filter Mask 20" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 7 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fltm21>
+    a lv2:Parameter ;
+    lv2:symbol "fltm21" ;
+    rdfs:label "Filter Mask 21" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 7 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fltm22>
+    a lv2:Parameter ;
+    lv2:symbol "fltm22" ;
+    rdfs:label "Filter Mask 22" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 7 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fltm23>
+    a lv2:Parameter ;
+    lv2:symbol "fltm23" ;
+    rdfs:label "Filter Mask 23" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 7 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fltm24>
+    a lv2:Parameter ;
+    lv2:symbol "fltm24" ;
+    rdfs:label "Filter Mask 24" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 7 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fltm25>
+    a lv2:Parameter ;
+    lv2:symbol "fltm25" ;
+    rdfs:label "Filter Mask 25" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 7 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fltm26>
+    a lv2:Parameter ;
+    lv2:symbol "fltm26" ;
+    rdfs:label "Filter Mask 26" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 7 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fltm27>
+    a lv2:Parameter ;
+    lv2:symbol "fltm27" ;
+    rdfs:label "Filter Mask 27" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 7 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fltm28>
+    a lv2:Parameter ;
+    lv2:symbol "fltm28" ;
+    rdfs:label "Filter Mask 28" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 7 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fltm29>
+    a lv2:Parameter ;
+    lv2:symbol "fltm29" ;
+    rdfs:label "Filter Mask 29" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 7 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fltm30>
+    a lv2:Parameter ;
+    lv2:symbol "fltm30" ;
+    rdfs:label "Filter Mask 30" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 7 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fltm31>
+    a lv2:Parameter ;
+    lv2:symbol "fltm31" ;
+    rdfs:label "Filter Mask 31" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 7 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fltm32>
+    a lv2:Parameter ;
+    lv2:symbol "fltm32" ;
+    rdfs:label "Filter Mask 32" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 7 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fltm33>
+    a lv2:Parameter ;
+    lv2:symbol "fltm33" ;
+    rdfs:label "Filter Mask 33" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 7 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fltm34>
+    a lv2:Parameter ;
+    lv2:symbol "fltm34" ;
+    rdfs:label "Filter Mask 34" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 7 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fltm35>
+    a lv2:Parameter ;
+    lv2:symbol "fltm35" ;
+    rdfs:label "Filter Mask 35" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 7 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fltm36>
+    a lv2:Parameter ;
+    lv2:symbol "fltm36" ;
+    rdfs:label "Filter Mask 36" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 7 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpf1>
+    a lv2:Parameter ;
+    lv2:symbol "fhpf1" ;
+    rdfs:label "HP Freq 1" ;
+    rdfs:range atom:Float ;
+    lv2:default 20.0 ; lv2:minimum 20.0 ; lv2:maximum 8000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpf2>
+    a lv2:Parameter ;
+    lv2:symbol "fhpf2" ;
+    rdfs:label "HP Freq 2" ;
+    rdfs:range atom:Float ;
+    lv2:default 20.0 ; lv2:minimum 20.0 ; lv2:maximum 8000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpf3>
+    a lv2:Parameter ;
+    lv2:symbol "fhpf3" ;
+    rdfs:label "HP Freq 3" ;
+    rdfs:range atom:Float ;
+    lv2:default 20.0 ; lv2:minimum 20.0 ; lv2:maximum 8000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpf4>
+    a lv2:Parameter ;
+    lv2:symbol "fhpf4" ;
+    rdfs:label "HP Freq 4" ;
+    rdfs:range atom:Float ;
+    lv2:default 20.0 ; lv2:minimum 20.0 ; lv2:maximum 8000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpf5>
+    a lv2:Parameter ;
+    lv2:symbol "fhpf5" ;
+    rdfs:label "HP Freq 5" ;
+    rdfs:range atom:Float ;
+    lv2:default 20.0 ; lv2:minimum 20.0 ; lv2:maximum 8000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpf6>
+    a lv2:Parameter ;
+    lv2:symbol "fhpf6" ;
+    rdfs:label "HP Freq 6" ;
+    rdfs:range atom:Float ;
+    lv2:default 20.0 ; lv2:minimum 20.0 ; lv2:maximum 8000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpf7>
+    a lv2:Parameter ;
+    lv2:symbol "fhpf7" ;
+    rdfs:label "HP Freq 7" ;
+    rdfs:range atom:Float ;
+    lv2:default 20.0 ; lv2:minimum 20.0 ; lv2:maximum 8000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpf8>
+    a lv2:Parameter ;
+    lv2:symbol "fhpf8" ;
+    rdfs:label "HP Freq 8" ;
+    rdfs:range atom:Float ;
+    lv2:default 20.0 ; lv2:minimum 20.0 ; lv2:maximum 8000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpf9>
+    a lv2:Parameter ;
+    lv2:symbol "fhpf9" ;
+    rdfs:label "HP Freq 9" ;
+    rdfs:range atom:Float ;
+    lv2:default 20.0 ; lv2:minimum 20.0 ; lv2:maximum 8000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpf10>
+    a lv2:Parameter ;
+    lv2:symbol "fhpf10" ;
+    rdfs:label "HP Freq 10" ;
+    rdfs:range atom:Float ;
+    lv2:default 20.0 ; lv2:minimum 20.0 ; lv2:maximum 8000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpf11>
+    a lv2:Parameter ;
+    lv2:symbol "fhpf11" ;
+    rdfs:label "HP Freq 11" ;
+    rdfs:range atom:Float ;
+    lv2:default 20.0 ; lv2:minimum 20.0 ; lv2:maximum 8000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpf12>
+    a lv2:Parameter ;
+    lv2:symbol "fhpf12" ;
+    rdfs:label "HP Freq 12" ;
+    rdfs:range atom:Float ;
+    lv2:default 20.0 ; lv2:minimum 20.0 ; lv2:maximum 8000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpf13>
+    a lv2:Parameter ;
+    lv2:symbol "fhpf13" ;
+    rdfs:label "HP Freq 13" ;
+    rdfs:range atom:Float ;
+    lv2:default 20.0 ; lv2:minimum 20.0 ; lv2:maximum 8000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpf14>
+    a lv2:Parameter ;
+    lv2:symbol "fhpf14" ;
+    rdfs:label "HP Freq 14" ;
+    rdfs:range atom:Float ;
+    lv2:default 20.0 ; lv2:minimum 20.0 ; lv2:maximum 8000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpf15>
+    a lv2:Parameter ;
+    lv2:symbol "fhpf15" ;
+    rdfs:label "HP Freq 15" ;
+    rdfs:range atom:Float ;
+    lv2:default 20.0 ; lv2:minimum 20.0 ; lv2:maximum 8000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpf16>
+    a lv2:Parameter ;
+    lv2:symbol "fhpf16" ;
+    rdfs:label "HP Freq 16" ;
+    rdfs:range atom:Float ;
+    lv2:default 20.0 ; lv2:minimum 20.0 ; lv2:maximum 8000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpf17>
+    a lv2:Parameter ;
+    lv2:symbol "fhpf17" ;
+    rdfs:label "HP Freq 17" ;
+    rdfs:range atom:Float ;
+    lv2:default 20.0 ; lv2:minimum 20.0 ; lv2:maximum 8000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpf18>
+    a lv2:Parameter ;
+    lv2:symbol "fhpf18" ;
+    rdfs:label "HP Freq 18" ;
+    rdfs:range atom:Float ;
+    lv2:default 20.0 ; lv2:minimum 20.0 ; lv2:maximum 8000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpf19>
+    a lv2:Parameter ;
+    lv2:symbol "fhpf19" ;
+    rdfs:label "HP Freq 19" ;
+    rdfs:range atom:Float ;
+    lv2:default 20.0 ; lv2:minimum 20.0 ; lv2:maximum 8000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpf20>
+    a lv2:Parameter ;
+    lv2:symbol "fhpf20" ;
+    rdfs:label "HP Freq 20" ;
+    rdfs:range atom:Float ;
+    lv2:default 20.0 ; lv2:minimum 20.0 ; lv2:maximum 8000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpf21>
+    a lv2:Parameter ;
+    lv2:symbol "fhpf21" ;
+    rdfs:label "HP Freq 21" ;
+    rdfs:range atom:Float ;
+    lv2:default 20.0 ; lv2:minimum 20.0 ; lv2:maximum 8000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpf22>
+    a lv2:Parameter ;
+    lv2:symbol "fhpf22" ;
+    rdfs:label "HP Freq 22" ;
+    rdfs:range atom:Float ;
+    lv2:default 20.0 ; lv2:minimum 20.0 ; lv2:maximum 8000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpf23>
+    a lv2:Parameter ;
+    lv2:symbol "fhpf23" ;
+    rdfs:label "HP Freq 23" ;
+    rdfs:range atom:Float ;
+    lv2:default 20.0 ; lv2:minimum 20.0 ; lv2:maximum 8000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpf24>
+    a lv2:Parameter ;
+    lv2:symbol "fhpf24" ;
+    rdfs:label "HP Freq 24" ;
+    rdfs:range atom:Float ;
+    lv2:default 20.0 ; lv2:minimum 20.0 ; lv2:maximum 8000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpf25>
+    a lv2:Parameter ;
+    lv2:symbol "fhpf25" ;
+    rdfs:label "HP Freq 25" ;
+    rdfs:range atom:Float ;
+    lv2:default 20.0 ; lv2:minimum 20.0 ; lv2:maximum 8000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpf26>
+    a lv2:Parameter ;
+    lv2:symbol "fhpf26" ;
+    rdfs:label "HP Freq 26" ;
+    rdfs:range atom:Float ;
+    lv2:default 20.0 ; lv2:minimum 20.0 ; lv2:maximum 8000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpf27>
+    a lv2:Parameter ;
+    lv2:symbol "fhpf27" ;
+    rdfs:label "HP Freq 27" ;
+    rdfs:range atom:Float ;
+    lv2:default 20.0 ; lv2:minimum 20.0 ; lv2:maximum 8000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpf28>
+    a lv2:Parameter ;
+    lv2:symbol "fhpf28" ;
+    rdfs:label "HP Freq 28" ;
+    rdfs:range atom:Float ;
+    lv2:default 20.0 ; lv2:minimum 20.0 ; lv2:maximum 8000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpf29>
+    a lv2:Parameter ;
+    lv2:symbol "fhpf29" ;
+    rdfs:label "HP Freq 29" ;
+    rdfs:range atom:Float ;
+    lv2:default 20.0 ; lv2:minimum 20.0 ; lv2:maximum 8000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpf30>
+    a lv2:Parameter ;
+    lv2:symbol "fhpf30" ;
+    rdfs:label "HP Freq 30" ;
+    rdfs:range atom:Float ;
+    lv2:default 20.0 ; lv2:minimum 20.0 ; lv2:maximum 8000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpf31>
+    a lv2:Parameter ;
+    lv2:symbol "fhpf31" ;
+    rdfs:label "HP Freq 31" ;
+    rdfs:range atom:Float ;
+    lv2:default 20.0 ; lv2:minimum 20.0 ; lv2:maximum 8000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpf32>
+    a lv2:Parameter ;
+    lv2:symbol "fhpf32" ;
+    rdfs:label "HP Freq 32" ;
+    rdfs:range atom:Float ;
+    lv2:default 20.0 ; lv2:minimum 20.0 ; lv2:maximum 8000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpf33>
+    a lv2:Parameter ;
+    lv2:symbol "fhpf33" ;
+    rdfs:label "HP Freq 33" ;
+    rdfs:range atom:Float ;
+    lv2:default 20.0 ; lv2:minimum 20.0 ; lv2:maximum 8000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpf34>
+    a lv2:Parameter ;
+    lv2:symbol "fhpf34" ;
+    rdfs:label "HP Freq 34" ;
+    rdfs:range atom:Float ;
+    lv2:default 20.0 ; lv2:minimum 20.0 ; lv2:maximum 8000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpf35>
+    a lv2:Parameter ;
+    lv2:symbol "fhpf35" ;
+    rdfs:label "HP Freq 35" ;
+    rdfs:range atom:Float ;
+    lv2:default 20.0 ; lv2:minimum 20.0 ; lv2:maximum 8000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpf36>
+    a lv2:Parameter ;
+    lv2:symbol "fhpf36" ;
+    rdfs:label "HP Freq 36" ;
+    rdfs:range atom:Float ;
+    lv2:default 20.0 ; lv2:minimum 20.0 ; lv2:maximum 8000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpq1>
+    a lv2:Parameter ;
+    lv2:symbol "fhpq1" ;
+    rdfs:label "HP Q 1" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpq2>
+    a lv2:Parameter ;
+    lv2:symbol "fhpq2" ;
+    rdfs:label "HP Q 2" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpq3>
+    a lv2:Parameter ;
+    lv2:symbol "fhpq3" ;
+    rdfs:label "HP Q 3" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpq4>
+    a lv2:Parameter ;
+    lv2:symbol "fhpq4" ;
+    rdfs:label "HP Q 4" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpq5>
+    a lv2:Parameter ;
+    lv2:symbol "fhpq5" ;
+    rdfs:label "HP Q 5" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpq6>
+    a lv2:Parameter ;
+    lv2:symbol "fhpq6" ;
+    rdfs:label "HP Q 6" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpq7>
+    a lv2:Parameter ;
+    lv2:symbol "fhpq7" ;
+    rdfs:label "HP Q 7" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpq8>
+    a lv2:Parameter ;
+    lv2:symbol "fhpq8" ;
+    rdfs:label "HP Q 8" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpq9>
+    a lv2:Parameter ;
+    lv2:symbol "fhpq9" ;
+    rdfs:label "HP Q 9" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpq10>
+    a lv2:Parameter ;
+    lv2:symbol "fhpq10" ;
+    rdfs:label "HP Q 10" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpq11>
+    a lv2:Parameter ;
+    lv2:symbol "fhpq11" ;
+    rdfs:label "HP Q 11" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpq12>
+    a lv2:Parameter ;
+    lv2:symbol "fhpq12" ;
+    rdfs:label "HP Q 12" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpq13>
+    a lv2:Parameter ;
+    lv2:symbol "fhpq13" ;
+    rdfs:label "HP Q 13" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpq14>
+    a lv2:Parameter ;
+    lv2:symbol "fhpq14" ;
+    rdfs:label "HP Q 14" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpq15>
+    a lv2:Parameter ;
+    lv2:symbol "fhpq15" ;
+    rdfs:label "HP Q 15" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpq16>
+    a lv2:Parameter ;
+    lv2:symbol "fhpq16" ;
+    rdfs:label "HP Q 16" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpq17>
+    a lv2:Parameter ;
+    lv2:symbol "fhpq17" ;
+    rdfs:label "HP Q 17" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpq18>
+    a lv2:Parameter ;
+    lv2:symbol "fhpq18" ;
+    rdfs:label "HP Q 18" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpq19>
+    a lv2:Parameter ;
+    lv2:symbol "fhpq19" ;
+    rdfs:label "HP Q 19" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpq20>
+    a lv2:Parameter ;
+    lv2:symbol "fhpq20" ;
+    rdfs:label "HP Q 20" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpq21>
+    a lv2:Parameter ;
+    lv2:symbol "fhpq21" ;
+    rdfs:label "HP Q 21" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpq22>
+    a lv2:Parameter ;
+    lv2:symbol "fhpq22" ;
+    rdfs:label "HP Q 22" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpq23>
+    a lv2:Parameter ;
+    lv2:symbol "fhpq23" ;
+    rdfs:label "HP Q 23" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpq24>
+    a lv2:Parameter ;
+    lv2:symbol "fhpq24" ;
+    rdfs:label "HP Q 24" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpq25>
+    a lv2:Parameter ;
+    lv2:symbol "fhpq25" ;
+    rdfs:label "HP Q 25" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpq26>
+    a lv2:Parameter ;
+    lv2:symbol "fhpq26" ;
+    rdfs:label "HP Q 26" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpq27>
+    a lv2:Parameter ;
+    lv2:symbol "fhpq27" ;
+    rdfs:label "HP Q 27" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpq28>
+    a lv2:Parameter ;
+    lv2:symbol "fhpq28" ;
+    rdfs:label "HP Q 28" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpq29>
+    a lv2:Parameter ;
+    lv2:symbol "fhpq29" ;
+    rdfs:label "HP Q 29" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpq30>
+    a lv2:Parameter ;
+    lv2:symbol "fhpq30" ;
+    rdfs:label "HP Q 30" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpq31>
+    a lv2:Parameter ;
+    lv2:symbol "fhpq31" ;
+    rdfs:label "HP Q 31" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpq32>
+    a lv2:Parameter ;
+    lv2:symbol "fhpq32" ;
+    rdfs:label "HP Q 32" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpq33>
+    a lv2:Parameter ;
+    lv2:symbol "fhpq33" ;
+    rdfs:label "HP Q 33" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpq34>
+    a lv2:Parameter ;
+    lv2:symbol "fhpq34" ;
+    rdfs:label "HP Q 34" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpq35>
+    a lv2:Parameter ;
+    lv2:symbol "fhpq35" ;
+    rdfs:label "HP Q 35" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fhpq36>
+    a lv2:Parameter ;
+    lv2:symbol "fhpq36" ;
+    rdfs:label "HP Q 36" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpf1>
+    a lv2:Parameter ;
+    lv2:symbol "flpf1" ;
+    rdfs:label "LP Freq 1" ;
+    rdfs:range atom:Float ;
+    lv2:default 20000.0 ; lv2:minimum 120.0 ; lv2:maximum 20000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpf2>
+    a lv2:Parameter ;
+    lv2:symbol "flpf2" ;
+    rdfs:label "LP Freq 2" ;
+    rdfs:range atom:Float ;
+    lv2:default 20000.0 ; lv2:minimum 120.0 ; lv2:maximum 20000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpf3>
+    a lv2:Parameter ;
+    lv2:symbol "flpf3" ;
+    rdfs:label "LP Freq 3" ;
+    rdfs:range atom:Float ;
+    lv2:default 20000.0 ; lv2:minimum 120.0 ; lv2:maximum 20000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpf4>
+    a lv2:Parameter ;
+    lv2:symbol "flpf4" ;
+    rdfs:label "LP Freq 4" ;
+    rdfs:range atom:Float ;
+    lv2:default 20000.0 ; lv2:minimum 120.0 ; lv2:maximum 20000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpf5>
+    a lv2:Parameter ;
+    lv2:symbol "flpf5" ;
+    rdfs:label "LP Freq 5" ;
+    rdfs:range atom:Float ;
+    lv2:default 20000.0 ; lv2:minimum 120.0 ; lv2:maximum 20000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpf6>
+    a lv2:Parameter ;
+    lv2:symbol "flpf6" ;
+    rdfs:label "LP Freq 6" ;
+    rdfs:range atom:Float ;
+    lv2:default 20000.0 ; lv2:minimum 120.0 ; lv2:maximum 20000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpf7>
+    a lv2:Parameter ;
+    lv2:symbol "flpf7" ;
+    rdfs:label "LP Freq 7" ;
+    rdfs:range atom:Float ;
+    lv2:default 20000.0 ; lv2:minimum 120.0 ; lv2:maximum 20000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpf8>
+    a lv2:Parameter ;
+    lv2:symbol "flpf8" ;
+    rdfs:label "LP Freq 8" ;
+    rdfs:range atom:Float ;
+    lv2:default 20000.0 ; lv2:minimum 120.0 ; lv2:maximum 20000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpf9>
+    a lv2:Parameter ;
+    lv2:symbol "flpf9" ;
+    rdfs:label "LP Freq 9" ;
+    rdfs:range atom:Float ;
+    lv2:default 20000.0 ; lv2:minimum 120.0 ; lv2:maximum 20000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpf10>
+    a lv2:Parameter ;
+    lv2:symbol "flpf10" ;
+    rdfs:label "LP Freq 10" ;
+    rdfs:range atom:Float ;
+    lv2:default 20000.0 ; lv2:minimum 120.0 ; lv2:maximum 20000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpf11>
+    a lv2:Parameter ;
+    lv2:symbol "flpf11" ;
+    rdfs:label "LP Freq 11" ;
+    rdfs:range atom:Float ;
+    lv2:default 20000.0 ; lv2:minimum 120.0 ; lv2:maximum 20000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpf12>
+    a lv2:Parameter ;
+    lv2:symbol "flpf12" ;
+    rdfs:label "LP Freq 12" ;
+    rdfs:range atom:Float ;
+    lv2:default 20000.0 ; lv2:minimum 120.0 ; lv2:maximum 20000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpf13>
+    a lv2:Parameter ;
+    lv2:symbol "flpf13" ;
+    rdfs:label "LP Freq 13" ;
+    rdfs:range atom:Float ;
+    lv2:default 20000.0 ; lv2:minimum 120.0 ; lv2:maximum 20000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpf14>
+    a lv2:Parameter ;
+    lv2:symbol "flpf14" ;
+    rdfs:label "LP Freq 14" ;
+    rdfs:range atom:Float ;
+    lv2:default 20000.0 ; lv2:minimum 120.0 ; lv2:maximum 20000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpf15>
+    a lv2:Parameter ;
+    lv2:symbol "flpf15" ;
+    rdfs:label "LP Freq 15" ;
+    rdfs:range atom:Float ;
+    lv2:default 20000.0 ; lv2:minimum 120.0 ; lv2:maximum 20000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpf16>
+    a lv2:Parameter ;
+    lv2:symbol "flpf16" ;
+    rdfs:label "LP Freq 16" ;
+    rdfs:range atom:Float ;
+    lv2:default 20000.0 ; lv2:minimum 120.0 ; lv2:maximum 20000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpf17>
+    a lv2:Parameter ;
+    lv2:symbol "flpf17" ;
+    rdfs:label "LP Freq 17" ;
+    rdfs:range atom:Float ;
+    lv2:default 20000.0 ; lv2:minimum 120.0 ; lv2:maximum 20000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpf18>
+    a lv2:Parameter ;
+    lv2:symbol "flpf18" ;
+    rdfs:label "LP Freq 18" ;
+    rdfs:range atom:Float ;
+    lv2:default 20000.0 ; lv2:minimum 120.0 ; lv2:maximum 20000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpf19>
+    a lv2:Parameter ;
+    lv2:symbol "flpf19" ;
+    rdfs:label "LP Freq 19" ;
+    rdfs:range atom:Float ;
+    lv2:default 20000.0 ; lv2:minimum 120.0 ; lv2:maximum 20000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpf20>
+    a lv2:Parameter ;
+    lv2:symbol "flpf20" ;
+    rdfs:label "LP Freq 20" ;
+    rdfs:range atom:Float ;
+    lv2:default 20000.0 ; lv2:minimum 120.0 ; lv2:maximum 20000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpf21>
+    a lv2:Parameter ;
+    lv2:symbol "flpf21" ;
+    rdfs:label "LP Freq 21" ;
+    rdfs:range atom:Float ;
+    lv2:default 20000.0 ; lv2:minimum 120.0 ; lv2:maximum 20000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpf22>
+    a lv2:Parameter ;
+    lv2:symbol "flpf22" ;
+    rdfs:label "LP Freq 22" ;
+    rdfs:range atom:Float ;
+    lv2:default 20000.0 ; lv2:minimum 120.0 ; lv2:maximum 20000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpf23>
+    a lv2:Parameter ;
+    lv2:symbol "flpf23" ;
+    rdfs:label "LP Freq 23" ;
+    rdfs:range atom:Float ;
+    lv2:default 20000.0 ; lv2:minimum 120.0 ; lv2:maximum 20000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpf24>
+    a lv2:Parameter ;
+    lv2:symbol "flpf24" ;
+    rdfs:label "LP Freq 24" ;
+    rdfs:range atom:Float ;
+    lv2:default 20000.0 ; lv2:minimum 120.0 ; lv2:maximum 20000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpf25>
+    a lv2:Parameter ;
+    lv2:symbol "flpf25" ;
+    rdfs:label "LP Freq 25" ;
+    rdfs:range atom:Float ;
+    lv2:default 20000.0 ; lv2:minimum 120.0 ; lv2:maximum 20000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpf26>
+    a lv2:Parameter ;
+    lv2:symbol "flpf26" ;
+    rdfs:label "LP Freq 26" ;
+    rdfs:range atom:Float ;
+    lv2:default 20000.0 ; lv2:minimum 120.0 ; lv2:maximum 20000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpf27>
+    a lv2:Parameter ;
+    lv2:symbol "flpf27" ;
+    rdfs:label "LP Freq 27" ;
+    rdfs:range atom:Float ;
+    lv2:default 20000.0 ; lv2:minimum 120.0 ; lv2:maximum 20000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpf28>
+    a lv2:Parameter ;
+    lv2:symbol "flpf28" ;
+    rdfs:label "LP Freq 28" ;
+    rdfs:range atom:Float ;
+    lv2:default 20000.0 ; lv2:minimum 120.0 ; lv2:maximum 20000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpf29>
+    a lv2:Parameter ;
+    lv2:symbol "flpf29" ;
+    rdfs:label "LP Freq 29" ;
+    rdfs:range atom:Float ;
+    lv2:default 20000.0 ; lv2:minimum 120.0 ; lv2:maximum 20000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpf30>
+    a lv2:Parameter ;
+    lv2:symbol "flpf30" ;
+    rdfs:label "LP Freq 30" ;
+    rdfs:range atom:Float ;
+    lv2:default 20000.0 ; lv2:minimum 120.0 ; lv2:maximum 20000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpf31>
+    a lv2:Parameter ;
+    lv2:symbol "flpf31" ;
+    rdfs:label "LP Freq 31" ;
+    rdfs:range atom:Float ;
+    lv2:default 20000.0 ; lv2:minimum 120.0 ; lv2:maximum 20000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpf32>
+    a lv2:Parameter ;
+    lv2:symbol "flpf32" ;
+    rdfs:label "LP Freq 32" ;
+    rdfs:range atom:Float ;
+    lv2:default 20000.0 ; lv2:minimum 120.0 ; lv2:maximum 20000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpf33>
+    a lv2:Parameter ;
+    lv2:symbol "flpf33" ;
+    rdfs:label "LP Freq 33" ;
+    rdfs:range atom:Float ;
+    lv2:default 20000.0 ; lv2:minimum 120.0 ; lv2:maximum 20000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpf34>
+    a lv2:Parameter ;
+    lv2:symbol "flpf34" ;
+    rdfs:label "LP Freq 34" ;
+    rdfs:range atom:Float ;
+    lv2:default 20000.0 ; lv2:minimum 120.0 ; lv2:maximum 20000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpf35>
+    a lv2:Parameter ;
+    lv2:symbol "flpf35" ;
+    rdfs:label "LP Freq 35" ;
+    rdfs:range atom:Float ;
+    lv2:default 20000.0 ; lv2:minimum 120.0 ; lv2:maximum 20000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpf36>
+    a lv2:Parameter ;
+    lv2:symbol "flpf36" ;
+    rdfs:label "LP Freq 36" ;
+    rdfs:range atom:Float ;
+    lv2:default 20000.0 ; lv2:minimum 120.0 ; lv2:maximum 20000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpq1>
+    a lv2:Parameter ;
+    lv2:symbol "flpq1" ;
+    rdfs:label "LP Q 1" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpq2>
+    a lv2:Parameter ;
+    lv2:symbol "flpq2" ;
+    rdfs:label "LP Q 2" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpq3>
+    a lv2:Parameter ;
+    lv2:symbol "flpq3" ;
+    rdfs:label "LP Q 3" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpq4>
+    a lv2:Parameter ;
+    lv2:symbol "flpq4" ;
+    rdfs:label "LP Q 4" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpq5>
+    a lv2:Parameter ;
+    lv2:symbol "flpq5" ;
+    rdfs:label "LP Q 5" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpq6>
+    a lv2:Parameter ;
+    lv2:symbol "flpq6" ;
+    rdfs:label "LP Q 6" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpq7>
+    a lv2:Parameter ;
+    lv2:symbol "flpq7" ;
+    rdfs:label "LP Q 7" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpq8>
+    a lv2:Parameter ;
+    lv2:symbol "flpq8" ;
+    rdfs:label "LP Q 8" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpq9>
+    a lv2:Parameter ;
+    lv2:symbol "flpq9" ;
+    rdfs:label "LP Q 9" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpq10>
+    a lv2:Parameter ;
+    lv2:symbol "flpq10" ;
+    rdfs:label "LP Q 10" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpq11>
+    a lv2:Parameter ;
+    lv2:symbol "flpq11" ;
+    rdfs:label "LP Q 11" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpq12>
+    a lv2:Parameter ;
+    lv2:symbol "flpq12" ;
+    rdfs:label "LP Q 12" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpq13>
+    a lv2:Parameter ;
+    lv2:symbol "flpq13" ;
+    rdfs:label "LP Q 13" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpq14>
+    a lv2:Parameter ;
+    lv2:symbol "flpq14" ;
+    rdfs:label "LP Q 14" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpq15>
+    a lv2:Parameter ;
+    lv2:symbol "flpq15" ;
+    rdfs:label "LP Q 15" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpq16>
+    a lv2:Parameter ;
+    lv2:symbol "flpq16" ;
+    rdfs:label "LP Q 16" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpq17>
+    a lv2:Parameter ;
+    lv2:symbol "flpq17" ;
+    rdfs:label "LP Q 17" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpq18>
+    a lv2:Parameter ;
+    lv2:symbol "flpq18" ;
+    rdfs:label "LP Q 18" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpq19>
+    a lv2:Parameter ;
+    lv2:symbol "flpq19" ;
+    rdfs:label "LP Q 19" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpq20>
+    a lv2:Parameter ;
+    lv2:symbol "flpq20" ;
+    rdfs:label "LP Q 20" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpq21>
+    a lv2:Parameter ;
+    lv2:symbol "flpq21" ;
+    rdfs:label "LP Q 21" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpq22>
+    a lv2:Parameter ;
+    lv2:symbol "flpq22" ;
+    rdfs:label "LP Q 22" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpq23>
+    a lv2:Parameter ;
+    lv2:symbol "flpq23" ;
+    rdfs:label "LP Q 23" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpq24>
+    a lv2:Parameter ;
+    lv2:symbol "flpq24" ;
+    rdfs:label "LP Q 24" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpq25>
+    a lv2:Parameter ;
+    lv2:symbol "flpq25" ;
+    rdfs:label "LP Q 25" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpq26>
+    a lv2:Parameter ;
+    lv2:symbol "flpq26" ;
+    rdfs:label "LP Q 26" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpq27>
+    a lv2:Parameter ;
+    lv2:symbol "flpq27" ;
+    rdfs:label "LP Q 27" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpq28>
+    a lv2:Parameter ;
+    lv2:symbol "flpq28" ;
+    rdfs:label "LP Q 28" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpq29>
+    a lv2:Parameter ;
+    lv2:symbol "flpq29" ;
+    rdfs:label "LP Q 29" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpq30>
+    a lv2:Parameter ;
+    lv2:symbol "flpq30" ;
+    rdfs:label "LP Q 30" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpq31>
+    a lv2:Parameter ;
+    lv2:symbol "flpq31" ;
+    rdfs:label "LP Q 31" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpq32>
+    a lv2:Parameter ;
+    lv2:symbol "flpq32" ;
+    rdfs:label "LP Q 32" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpq33>
+    a lv2:Parameter ;
+    lv2:symbol "flpq33" ;
+    rdfs:label "LP Q 33" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpq34>
+    a lv2:Parameter ;
+    lv2:symbol "flpq34" ;
+    rdfs:label "LP Q 34" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpq35>
+    a lv2:Parameter ;
+    lv2:symbol "flpq35" ;
+    rdfs:label "LP Q 35" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#flpq36>
+    a lv2:Parameter ;
+    lv2:symbol "flpq36" ;
+    rdfs:label "LP Q 36" ;
+    rdfs:range atom:Float ;
+    lv2:default 0.707 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpf1>
+    a lv2:Parameter ;
+    lv2:symbol "fbpf1" ;
+    rdfs:label "BP Freq 1" ;
+    rdfs:range atom:Float ;
+    lv2:default 1000.0 ; lv2:minimum 80.0 ; lv2:maximum 12000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpf2>
+    a lv2:Parameter ;
+    lv2:symbol "fbpf2" ;
+    rdfs:label "BP Freq 2" ;
+    rdfs:range atom:Float ;
+    lv2:default 1000.0 ; lv2:minimum 80.0 ; lv2:maximum 12000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpf3>
+    a lv2:Parameter ;
+    lv2:symbol "fbpf3" ;
+    rdfs:label "BP Freq 3" ;
+    rdfs:range atom:Float ;
+    lv2:default 1000.0 ; lv2:minimum 80.0 ; lv2:maximum 12000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpf4>
+    a lv2:Parameter ;
+    lv2:symbol "fbpf4" ;
+    rdfs:label "BP Freq 4" ;
+    rdfs:range atom:Float ;
+    lv2:default 1000.0 ; lv2:minimum 80.0 ; lv2:maximum 12000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpf5>
+    a lv2:Parameter ;
+    lv2:symbol "fbpf5" ;
+    rdfs:label "BP Freq 5" ;
+    rdfs:range atom:Float ;
+    lv2:default 1000.0 ; lv2:minimum 80.0 ; lv2:maximum 12000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpf6>
+    a lv2:Parameter ;
+    lv2:symbol "fbpf6" ;
+    rdfs:label "BP Freq 6" ;
+    rdfs:range atom:Float ;
+    lv2:default 1000.0 ; lv2:minimum 80.0 ; lv2:maximum 12000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpf7>
+    a lv2:Parameter ;
+    lv2:symbol "fbpf7" ;
+    rdfs:label "BP Freq 7" ;
+    rdfs:range atom:Float ;
+    lv2:default 1000.0 ; lv2:minimum 80.0 ; lv2:maximum 12000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpf8>
+    a lv2:Parameter ;
+    lv2:symbol "fbpf8" ;
+    rdfs:label "BP Freq 8" ;
+    rdfs:range atom:Float ;
+    lv2:default 1000.0 ; lv2:minimum 80.0 ; lv2:maximum 12000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpf9>
+    a lv2:Parameter ;
+    lv2:symbol "fbpf9" ;
+    rdfs:label "BP Freq 9" ;
+    rdfs:range atom:Float ;
+    lv2:default 1000.0 ; lv2:minimum 80.0 ; lv2:maximum 12000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpf10>
+    a lv2:Parameter ;
+    lv2:symbol "fbpf10" ;
+    rdfs:label "BP Freq 10" ;
+    rdfs:range atom:Float ;
+    lv2:default 1000.0 ; lv2:minimum 80.0 ; lv2:maximum 12000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpf11>
+    a lv2:Parameter ;
+    lv2:symbol "fbpf11" ;
+    rdfs:label "BP Freq 11" ;
+    rdfs:range atom:Float ;
+    lv2:default 1000.0 ; lv2:minimum 80.0 ; lv2:maximum 12000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpf12>
+    a lv2:Parameter ;
+    lv2:symbol "fbpf12" ;
+    rdfs:label "BP Freq 12" ;
+    rdfs:range atom:Float ;
+    lv2:default 1000.0 ; lv2:minimum 80.0 ; lv2:maximum 12000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpf13>
+    a lv2:Parameter ;
+    lv2:symbol "fbpf13" ;
+    rdfs:label "BP Freq 13" ;
+    rdfs:range atom:Float ;
+    lv2:default 1000.0 ; lv2:minimum 80.0 ; lv2:maximum 12000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpf14>
+    a lv2:Parameter ;
+    lv2:symbol "fbpf14" ;
+    rdfs:label "BP Freq 14" ;
+    rdfs:range atom:Float ;
+    lv2:default 1000.0 ; lv2:minimum 80.0 ; lv2:maximum 12000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpf15>
+    a lv2:Parameter ;
+    lv2:symbol "fbpf15" ;
+    rdfs:label "BP Freq 15" ;
+    rdfs:range atom:Float ;
+    lv2:default 1000.0 ; lv2:minimum 80.0 ; lv2:maximum 12000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpf16>
+    a lv2:Parameter ;
+    lv2:symbol "fbpf16" ;
+    rdfs:label "BP Freq 16" ;
+    rdfs:range atom:Float ;
+    lv2:default 1000.0 ; lv2:minimum 80.0 ; lv2:maximum 12000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpf17>
+    a lv2:Parameter ;
+    lv2:symbol "fbpf17" ;
+    rdfs:label "BP Freq 17" ;
+    rdfs:range atom:Float ;
+    lv2:default 1000.0 ; lv2:minimum 80.0 ; lv2:maximum 12000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpf18>
+    a lv2:Parameter ;
+    lv2:symbol "fbpf18" ;
+    rdfs:label "BP Freq 18" ;
+    rdfs:range atom:Float ;
+    lv2:default 1000.0 ; lv2:minimum 80.0 ; lv2:maximum 12000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpf19>
+    a lv2:Parameter ;
+    lv2:symbol "fbpf19" ;
+    rdfs:label "BP Freq 19" ;
+    rdfs:range atom:Float ;
+    lv2:default 1000.0 ; lv2:minimum 80.0 ; lv2:maximum 12000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpf20>
+    a lv2:Parameter ;
+    lv2:symbol "fbpf20" ;
+    rdfs:label "BP Freq 20" ;
+    rdfs:range atom:Float ;
+    lv2:default 1000.0 ; lv2:minimum 80.0 ; lv2:maximum 12000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpf21>
+    a lv2:Parameter ;
+    lv2:symbol "fbpf21" ;
+    rdfs:label "BP Freq 21" ;
+    rdfs:range atom:Float ;
+    lv2:default 1000.0 ; lv2:minimum 80.0 ; lv2:maximum 12000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpf22>
+    a lv2:Parameter ;
+    lv2:symbol "fbpf22" ;
+    rdfs:label "BP Freq 22" ;
+    rdfs:range atom:Float ;
+    lv2:default 1000.0 ; lv2:minimum 80.0 ; lv2:maximum 12000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpf23>
+    a lv2:Parameter ;
+    lv2:symbol "fbpf23" ;
+    rdfs:label "BP Freq 23" ;
+    rdfs:range atom:Float ;
+    lv2:default 1000.0 ; lv2:minimum 80.0 ; lv2:maximum 12000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpf24>
+    a lv2:Parameter ;
+    lv2:symbol "fbpf24" ;
+    rdfs:label "BP Freq 24" ;
+    rdfs:range atom:Float ;
+    lv2:default 1000.0 ; lv2:minimum 80.0 ; lv2:maximum 12000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpf25>
+    a lv2:Parameter ;
+    lv2:symbol "fbpf25" ;
+    rdfs:label "BP Freq 25" ;
+    rdfs:range atom:Float ;
+    lv2:default 1000.0 ; lv2:minimum 80.0 ; lv2:maximum 12000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpf26>
+    a lv2:Parameter ;
+    lv2:symbol "fbpf26" ;
+    rdfs:label "BP Freq 26" ;
+    rdfs:range atom:Float ;
+    lv2:default 1000.0 ; lv2:minimum 80.0 ; lv2:maximum 12000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpf27>
+    a lv2:Parameter ;
+    lv2:symbol "fbpf27" ;
+    rdfs:label "BP Freq 27" ;
+    rdfs:range atom:Float ;
+    lv2:default 1000.0 ; lv2:minimum 80.0 ; lv2:maximum 12000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpf28>
+    a lv2:Parameter ;
+    lv2:symbol "fbpf28" ;
+    rdfs:label "BP Freq 28" ;
+    rdfs:range atom:Float ;
+    lv2:default 1000.0 ; lv2:minimum 80.0 ; lv2:maximum 12000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpf29>
+    a lv2:Parameter ;
+    lv2:symbol "fbpf29" ;
+    rdfs:label "BP Freq 29" ;
+    rdfs:range atom:Float ;
+    lv2:default 1000.0 ; lv2:minimum 80.0 ; lv2:maximum 12000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpf30>
+    a lv2:Parameter ;
+    lv2:symbol "fbpf30" ;
+    rdfs:label "BP Freq 30" ;
+    rdfs:range atom:Float ;
+    lv2:default 1000.0 ; lv2:minimum 80.0 ; lv2:maximum 12000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpf31>
+    a lv2:Parameter ;
+    lv2:symbol "fbpf31" ;
+    rdfs:label "BP Freq 31" ;
+    rdfs:range atom:Float ;
+    lv2:default 1000.0 ; lv2:minimum 80.0 ; lv2:maximum 12000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpf32>
+    a lv2:Parameter ;
+    lv2:symbol "fbpf32" ;
+    rdfs:label "BP Freq 32" ;
+    rdfs:range atom:Float ;
+    lv2:default 1000.0 ; lv2:minimum 80.0 ; lv2:maximum 12000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpf33>
+    a lv2:Parameter ;
+    lv2:symbol "fbpf33" ;
+    rdfs:label "BP Freq 33" ;
+    rdfs:range atom:Float ;
+    lv2:default 1000.0 ; lv2:minimum 80.0 ; lv2:maximum 12000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpf34>
+    a lv2:Parameter ;
+    lv2:symbol "fbpf34" ;
+    rdfs:label "BP Freq 34" ;
+    rdfs:range atom:Float ;
+    lv2:default 1000.0 ; lv2:minimum 80.0 ; lv2:maximum 12000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpf35>
+    a lv2:Parameter ;
+    lv2:symbol "fbpf35" ;
+    rdfs:label "BP Freq 35" ;
+    rdfs:range atom:Float ;
+    lv2:default 1000.0 ; lv2:minimum 80.0 ; lv2:maximum 12000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpf36>
+    a lv2:Parameter ;
+    lv2:symbol "fbpf36" ;
+    rdfs:label "BP Freq 36" ;
+    rdfs:range atom:Float ;
+    lv2:default 1000.0 ; lv2:minimum 80.0 ; lv2:maximum 12000.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpq1>
+    a lv2:Parameter ;
+    lv2:symbol "fbpq1" ;
+    rdfs:label "BP Q 1" ;
+    rdfs:range atom:Float ;
+    lv2:default 1.5 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpq2>
+    a lv2:Parameter ;
+    lv2:symbol "fbpq2" ;
+    rdfs:label "BP Q 2" ;
+    rdfs:range atom:Float ;
+    lv2:default 1.5 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpq3>
+    a lv2:Parameter ;
+    lv2:symbol "fbpq3" ;
+    rdfs:label "BP Q 3" ;
+    rdfs:range atom:Float ;
+    lv2:default 1.5 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpq4>
+    a lv2:Parameter ;
+    lv2:symbol "fbpq4" ;
+    rdfs:label "BP Q 4" ;
+    rdfs:range atom:Float ;
+    lv2:default 1.5 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpq5>
+    a lv2:Parameter ;
+    lv2:symbol "fbpq5" ;
+    rdfs:label "BP Q 5" ;
+    rdfs:range atom:Float ;
+    lv2:default 1.5 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpq6>
+    a lv2:Parameter ;
+    lv2:symbol "fbpq6" ;
+    rdfs:label "BP Q 6" ;
+    rdfs:range atom:Float ;
+    lv2:default 1.5 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpq7>
+    a lv2:Parameter ;
+    lv2:symbol "fbpq7" ;
+    rdfs:label "BP Q 7" ;
+    rdfs:range atom:Float ;
+    lv2:default 1.5 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpq8>
+    a lv2:Parameter ;
+    lv2:symbol "fbpq8" ;
+    rdfs:label "BP Q 8" ;
+    rdfs:range atom:Float ;
+    lv2:default 1.5 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpq9>
+    a lv2:Parameter ;
+    lv2:symbol "fbpq9" ;
+    rdfs:label "BP Q 9" ;
+    rdfs:range atom:Float ;
+    lv2:default 1.5 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpq10>
+    a lv2:Parameter ;
+    lv2:symbol "fbpq10" ;
+    rdfs:label "BP Q 10" ;
+    rdfs:range atom:Float ;
+    lv2:default 1.5 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpq11>
+    a lv2:Parameter ;
+    lv2:symbol "fbpq11" ;
+    rdfs:label "BP Q 11" ;
+    rdfs:range atom:Float ;
+    lv2:default 1.5 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpq12>
+    a lv2:Parameter ;
+    lv2:symbol "fbpq12" ;
+    rdfs:label "BP Q 12" ;
+    rdfs:range atom:Float ;
+    lv2:default 1.5 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpq13>
+    a lv2:Parameter ;
+    lv2:symbol "fbpq13" ;
+    rdfs:label "BP Q 13" ;
+    rdfs:range atom:Float ;
+    lv2:default 1.5 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpq14>
+    a lv2:Parameter ;
+    lv2:symbol "fbpq14" ;
+    rdfs:label "BP Q 14" ;
+    rdfs:range atom:Float ;
+    lv2:default 1.5 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpq15>
+    a lv2:Parameter ;
+    lv2:symbol "fbpq15" ;
+    rdfs:label "BP Q 15" ;
+    rdfs:range atom:Float ;
+    lv2:default 1.5 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpq16>
+    a lv2:Parameter ;
+    lv2:symbol "fbpq16" ;
+    rdfs:label "BP Q 16" ;
+    rdfs:range atom:Float ;
+    lv2:default 1.5 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpq17>
+    a lv2:Parameter ;
+    lv2:symbol "fbpq17" ;
+    rdfs:label "BP Q 17" ;
+    rdfs:range atom:Float ;
+    lv2:default 1.5 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpq18>
+    a lv2:Parameter ;
+    lv2:symbol "fbpq18" ;
+    rdfs:label "BP Q 18" ;
+    rdfs:range atom:Float ;
+    lv2:default 1.5 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpq19>
+    a lv2:Parameter ;
+    lv2:symbol "fbpq19" ;
+    rdfs:label "BP Q 19" ;
+    rdfs:range atom:Float ;
+    lv2:default 1.5 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpq20>
+    a lv2:Parameter ;
+    lv2:symbol "fbpq20" ;
+    rdfs:label "BP Q 20" ;
+    rdfs:range atom:Float ;
+    lv2:default 1.5 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpq21>
+    a lv2:Parameter ;
+    lv2:symbol "fbpq21" ;
+    rdfs:label "BP Q 21" ;
+    rdfs:range atom:Float ;
+    lv2:default 1.5 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpq22>
+    a lv2:Parameter ;
+    lv2:symbol "fbpq22" ;
+    rdfs:label "BP Q 22" ;
+    rdfs:range atom:Float ;
+    lv2:default 1.5 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpq23>
+    a lv2:Parameter ;
+    lv2:symbol "fbpq23" ;
+    rdfs:label "BP Q 23" ;
+    rdfs:range atom:Float ;
+    lv2:default 1.5 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpq24>
+    a lv2:Parameter ;
+    lv2:symbol "fbpq24" ;
+    rdfs:label "BP Q 24" ;
+    rdfs:range atom:Float ;
+    lv2:default 1.5 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpq25>
+    a lv2:Parameter ;
+    lv2:symbol "fbpq25" ;
+    rdfs:label "BP Q 25" ;
+    rdfs:range atom:Float ;
+    lv2:default 1.5 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpq26>
+    a lv2:Parameter ;
+    lv2:symbol "fbpq26" ;
+    rdfs:label "BP Q 26" ;
+    rdfs:range atom:Float ;
+    lv2:default 1.5 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpq27>
+    a lv2:Parameter ;
+    lv2:symbol "fbpq27" ;
+    rdfs:label "BP Q 27" ;
+    rdfs:range atom:Float ;
+    lv2:default 1.5 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpq28>
+    a lv2:Parameter ;
+    lv2:symbol "fbpq28" ;
+    rdfs:label "BP Q 28" ;
+    rdfs:range atom:Float ;
+    lv2:default 1.5 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpq29>
+    a lv2:Parameter ;
+    lv2:symbol "fbpq29" ;
+    rdfs:label "BP Q 29" ;
+    rdfs:range atom:Float ;
+    lv2:default 1.5 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpq30>
+    a lv2:Parameter ;
+    lv2:symbol "fbpq30" ;
+    rdfs:label "BP Q 30" ;
+    rdfs:range atom:Float ;
+    lv2:default 1.5 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpq31>
+    a lv2:Parameter ;
+    lv2:symbol "fbpq31" ;
+    rdfs:label "BP Q 31" ;
+    rdfs:range atom:Float ;
+    lv2:default 1.5 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpq32>
+    a lv2:Parameter ;
+    lv2:symbol "fbpq32" ;
+    rdfs:label "BP Q 32" ;
+    rdfs:range atom:Float ;
+    lv2:default 1.5 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpq33>
+    a lv2:Parameter ;
+    lv2:symbol "fbpq33" ;
+    rdfs:label "BP Q 33" ;
+    rdfs:range atom:Float ;
+    lv2:default 1.5 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpq34>
+    a lv2:Parameter ;
+    lv2:symbol "fbpq34" ;
+    rdfs:label "BP Q 34" ;
+    rdfs:range atom:Float ;
+    lv2:default 1.5 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpq35>
+    a lv2:Parameter ;
+    lv2:symbol "fbpq35" ;
+    rdfs:label "BP Q 35" ;
+    rdfs:range atom:Float ;
+    lv2:default 1.5 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpq36>
+    a lv2:Parameter ;
+    lv2:symbol "fbpq36" ;
+    rdfs:label "BP Q 36" ;
+    rdfs:range atom:Float ;
+    lv2:default 1.5 ; lv2:minimum 0.5 ; lv2:maximum 10.0 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpm1>
+    a lv2:Parameter ;
+    lv2:symbol "fbpm1" ;
+    rdfs:label "BP Mix 1" ;
+    rdfs:range atom:Int ;
+    lv2:default 100 ; lv2:minimum 0 ; lv2:maximum 100 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpm2>
+    a lv2:Parameter ;
+    lv2:symbol "fbpm2" ;
+    rdfs:label "BP Mix 2" ;
+    rdfs:range atom:Int ;
+    lv2:default 100 ; lv2:minimum 0 ; lv2:maximum 100 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpm3>
+    a lv2:Parameter ;
+    lv2:symbol "fbpm3" ;
+    rdfs:label "BP Mix 3" ;
+    rdfs:range atom:Int ;
+    lv2:default 100 ; lv2:minimum 0 ; lv2:maximum 100 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpm4>
+    a lv2:Parameter ;
+    lv2:symbol "fbpm4" ;
+    rdfs:label "BP Mix 4" ;
+    rdfs:range atom:Int ;
+    lv2:default 100 ; lv2:minimum 0 ; lv2:maximum 100 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpm5>
+    a lv2:Parameter ;
+    lv2:symbol "fbpm5" ;
+    rdfs:label "BP Mix 5" ;
+    rdfs:range atom:Int ;
+    lv2:default 100 ; lv2:minimum 0 ; lv2:maximum 100 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpm6>
+    a lv2:Parameter ;
+    lv2:symbol "fbpm6" ;
+    rdfs:label "BP Mix 6" ;
+    rdfs:range atom:Int ;
+    lv2:default 100 ; lv2:minimum 0 ; lv2:maximum 100 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpm7>
+    a lv2:Parameter ;
+    lv2:symbol "fbpm7" ;
+    rdfs:label "BP Mix 7" ;
+    rdfs:range atom:Int ;
+    lv2:default 100 ; lv2:minimum 0 ; lv2:maximum 100 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpm8>
+    a lv2:Parameter ;
+    lv2:symbol "fbpm8" ;
+    rdfs:label "BP Mix 8" ;
+    rdfs:range atom:Int ;
+    lv2:default 100 ; lv2:minimum 0 ; lv2:maximum 100 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpm9>
+    a lv2:Parameter ;
+    lv2:symbol "fbpm9" ;
+    rdfs:label "BP Mix 9" ;
+    rdfs:range atom:Int ;
+    lv2:default 100 ; lv2:minimum 0 ; lv2:maximum 100 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpm10>
+    a lv2:Parameter ;
+    lv2:symbol "fbpm10" ;
+    rdfs:label "BP Mix 10" ;
+    rdfs:range atom:Int ;
+    lv2:default 100 ; lv2:minimum 0 ; lv2:maximum 100 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpm11>
+    a lv2:Parameter ;
+    lv2:symbol "fbpm11" ;
+    rdfs:label "BP Mix 11" ;
+    rdfs:range atom:Int ;
+    lv2:default 100 ; lv2:minimum 0 ; lv2:maximum 100 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpm12>
+    a lv2:Parameter ;
+    lv2:symbol "fbpm12" ;
+    rdfs:label "BP Mix 12" ;
+    rdfs:range atom:Int ;
+    lv2:default 100 ; lv2:minimum 0 ; lv2:maximum 100 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpm13>
+    a lv2:Parameter ;
+    lv2:symbol "fbpm13" ;
+    rdfs:label "BP Mix 13" ;
+    rdfs:range atom:Int ;
+    lv2:default 100 ; lv2:minimum 0 ; lv2:maximum 100 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpm14>
+    a lv2:Parameter ;
+    lv2:symbol "fbpm14" ;
+    rdfs:label "BP Mix 14" ;
+    rdfs:range atom:Int ;
+    lv2:default 100 ; lv2:minimum 0 ; lv2:maximum 100 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpm15>
+    a lv2:Parameter ;
+    lv2:symbol "fbpm15" ;
+    rdfs:label "BP Mix 15" ;
+    rdfs:range atom:Int ;
+    lv2:default 100 ; lv2:minimum 0 ; lv2:maximum 100 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpm16>
+    a lv2:Parameter ;
+    lv2:symbol "fbpm16" ;
+    rdfs:label "BP Mix 16" ;
+    rdfs:range atom:Int ;
+    lv2:default 100 ; lv2:minimum 0 ; lv2:maximum 100 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpm17>
+    a lv2:Parameter ;
+    lv2:symbol "fbpm17" ;
+    rdfs:label "BP Mix 17" ;
+    rdfs:range atom:Int ;
+    lv2:default 100 ; lv2:minimum 0 ; lv2:maximum 100 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpm18>
+    a lv2:Parameter ;
+    lv2:symbol "fbpm18" ;
+    rdfs:label "BP Mix 18" ;
+    rdfs:range atom:Int ;
+    lv2:default 100 ; lv2:minimum 0 ; lv2:maximum 100 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpm19>
+    a lv2:Parameter ;
+    lv2:symbol "fbpm19" ;
+    rdfs:label "BP Mix 19" ;
+    rdfs:range atom:Int ;
+    lv2:default 100 ; lv2:minimum 0 ; lv2:maximum 100 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpm20>
+    a lv2:Parameter ;
+    lv2:symbol "fbpm20" ;
+    rdfs:label "BP Mix 20" ;
+    rdfs:range atom:Int ;
+    lv2:default 100 ; lv2:minimum 0 ; lv2:maximum 100 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpm21>
+    a lv2:Parameter ;
+    lv2:symbol "fbpm21" ;
+    rdfs:label "BP Mix 21" ;
+    rdfs:range atom:Int ;
+    lv2:default 100 ; lv2:minimum 0 ; lv2:maximum 100 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpm22>
+    a lv2:Parameter ;
+    lv2:symbol "fbpm22" ;
+    rdfs:label "BP Mix 22" ;
+    rdfs:range atom:Int ;
+    lv2:default 100 ; lv2:minimum 0 ; lv2:maximum 100 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpm23>
+    a lv2:Parameter ;
+    lv2:symbol "fbpm23" ;
+    rdfs:label "BP Mix 23" ;
+    rdfs:range atom:Int ;
+    lv2:default 100 ; lv2:minimum 0 ; lv2:maximum 100 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpm24>
+    a lv2:Parameter ;
+    lv2:symbol "fbpm24" ;
+    rdfs:label "BP Mix 24" ;
+    rdfs:range atom:Int ;
+    lv2:default 100 ; lv2:minimum 0 ; lv2:maximum 100 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpm25>
+    a lv2:Parameter ;
+    lv2:symbol "fbpm25" ;
+    rdfs:label "BP Mix 25" ;
+    rdfs:range atom:Int ;
+    lv2:default 100 ; lv2:minimum 0 ; lv2:maximum 100 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpm26>
+    a lv2:Parameter ;
+    lv2:symbol "fbpm26" ;
+    rdfs:label "BP Mix 26" ;
+    rdfs:range atom:Int ;
+    lv2:default 100 ; lv2:minimum 0 ; lv2:maximum 100 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpm27>
+    a lv2:Parameter ;
+    lv2:symbol "fbpm27" ;
+    rdfs:label "BP Mix 27" ;
+    rdfs:range atom:Int ;
+    lv2:default 100 ; lv2:minimum 0 ; lv2:maximum 100 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpm28>
+    a lv2:Parameter ;
+    lv2:symbol "fbpm28" ;
+    rdfs:label "BP Mix 28" ;
+    rdfs:range atom:Int ;
+    lv2:default 100 ; lv2:minimum 0 ; lv2:maximum 100 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpm29>
+    a lv2:Parameter ;
+    lv2:symbol "fbpm29" ;
+    rdfs:label "BP Mix 29" ;
+    rdfs:range atom:Int ;
+    lv2:default 100 ; lv2:minimum 0 ; lv2:maximum 100 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpm30>
+    a lv2:Parameter ;
+    lv2:symbol "fbpm30" ;
+    rdfs:label "BP Mix 30" ;
+    rdfs:range atom:Int ;
+    lv2:default 100 ; lv2:minimum 0 ; lv2:maximum 100 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpm31>
+    a lv2:Parameter ;
+    lv2:symbol "fbpm31" ;
+    rdfs:label "BP Mix 31" ;
+    rdfs:range atom:Int ;
+    lv2:default 100 ; lv2:minimum 0 ; lv2:maximum 100 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpm32>
+    a lv2:Parameter ;
+    lv2:symbol "fbpm32" ;
+    rdfs:label "BP Mix 32" ;
+    rdfs:range atom:Int ;
+    lv2:default 100 ; lv2:minimum 0 ; lv2:maximum 100 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpm33>
+    a lv2:Parameter ;
+    lv2:symbol "fbpm33" ;
+    rdfs:label "BP Mix 33" ;
+    rdfs:range atom:Int ;
+    lv2:default 100 ; lv2:minimum 0 ; lv2:maximum 100 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpm34>
+    a lv2:Parameter ;
+    lv2:symbol "fbpm34" ;
+    rdfs:label "BP Mix 34" ;
+    rdfs:range atom:Int ;
+    lv2:default 100 ; lv2:minimum 0 ; lv2:maximum 100 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpm35>
+    a lv2:Parameter ;
+    lv2:symbol "fbpm35" ;
+    rdfs:label "BP Mix 35" ;
+    rdfs:range atom:Int ;
+    lv2:default 100 ; lv2:minimum 0 ; lv2:maximum 100 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#fbpm36>
+    a lv2:Parameter ;
+    lv2:symbol "fbpm36" ;
+    rdfs:label "BP Mix 36" ;
+    rdfs:range atom:Int ;
+    lv2:default 100 ; lv2:minimum 0 ; lv2:maximum 100 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#freset>
+    a lv2:Parameter ;
+    lv2:symbol "freset" ;
+    rdfs:label "Filter Reset" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 6 ;
     pprops:notOnGUI true ;
     lv2:portProperty pprops:notOnGUI .

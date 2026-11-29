@@ -127,6 +127,24 @@ def lin_to_frac(v):
     """Пик (линейный) в положение на шкале фейдера."""
     return db_to_frac(20.0 * math.log10(v)) if v > 1e-4 else 0.0
 
+
+FLT_HP_BIT, FLT_LP_BIT, FLT_BP_BIT = 1, 2, 4
+FLT_CYAN = "#38a8ff"
+
+
+def log_to_frac(v, lo, hi):
+    v = max(lo, min(hi, float(v)))
+    return math.log(v / lo) / math.log(hi / lo)
+
+
+def frac_to_log(f, lo, hi):
+    f = max(0.0, min(1.0, float(f)))
+    return lo * ((hi / lo) ** f)
+
+
+def fmt_hz(hz):
+    return "%d Hz" % int(round(hz)) if hz < 1000.0 else ("%.2f kHz" % (hz / 1000.0) if hz < 10000.0 else "%.1f kHz" % (hz / 1000.0))
+
 # Состояния дорожки (порт o_stN, как TrackView::state в core/looper.h)
 ST_EMPTY, ST_ARMED, ST_REC, ST_PLAY, ST_DUB = range(5)
 ACTION_HOLD_S = 1.5     # сколько подпись последнего действия горит вместо подсказки
@@ -376,6 +394,7 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
         self._block_release = False  # гасить всплытие release в Zynthian после drag/sdrag
         self.speed_slot = None    # открыт экран Speed этой дорожки (0..5)
         self.trim_slot = None     # открыт экран Trim (начало/конец лупа) этой дорожки (0..5)
+        self.filter_slot = None   # открыт экран Filter (HP/LP/BP) этой дорожки (0..5)
         self.trim_snap = 0        # привязка маркеров Trim: 0 FREE, 1 BEAT, 2 BAR
         self.trim_zoom = False    # увеличение на обрезанный участок в окне Trim
         self.trim_geo = None      # картинка большой волны в окне Trim
@@ -470,6 +489,7 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
         if st in (ST_PLAY, ST_DUB) and ln > 0.0:
             self.trim_slot = slot
             self.speed_slot = None
+            self.filter_slot = None
             self.settings_open = False
         else:
             self._zcmd("tsel", slot + 1)
@@ -489,6 +509,14 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
                 if what == "speed":  # метка скорости у дорожки: экран Speed
                     self.speed_slot = arg
                     self.trim_slot = None
+                    self.filter_slot = None
+                    self.settings_open = False
+                    self.refresh_gui()
+                    return
+                if what == "flt_open":  # кнопка FLT в Mixer: экран Filter
+                    self.filter_slot = arg
+                    self.speed_slot = None
+                    self.trim_slot = None
                     self.settings_open = False
                     self.refresh_gui()
                     return
@@ -496,6 +524,7 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
                     self.settings_open = False
                     self.speed_slot = None
                     self.trim_slot = None
+                    self.filter_slot = None
                     self._zcmd("wsel", arg)
                     self.refresh_gui()
                     return
@@ -635,6 +664,64 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
                         self.last_tap = (("sval", arg), now)
                     self.refresh_gui()
                     return
+                if what == "fclose":
+                    self.filter_slot = None
+                    self.refresh_gui()
+                    return
+                if what == "fnext":  # вкладка TRACK N на экране Filter: переключить дорожку по кругу
+                    self.filter_slot = (self.filter_slot + 1) % getattr(self, "cur_n", 4)
+                    self.refresh_gui()
+                    return
+                if what == "mode_cycle":  # левая вкладка в подокнах: SPEED -> FILTER -> TRIM -> SPEED
+                    m = self.monitors or {}
+                    if self.speed_slot is not None:
+                        self.filter_slot, self.speed_slot = self.speed_slot, None
+                    elif self.filter_slot is not None:
+                        slot = self.filter_slot
+                        st_v = int(m.get("o_st%d" % (slot + 1), 0))
+                        ln_v = float(m.get("o_len%d" % (slot + 1), 0.0))
+                        self.filter_slot = None
+                        if st_v in (ST_PLAY, ST_DUB) and ln_v > 0.0:
+                            self.trim_slot = slot
+                        else:
+                            self.speed_slot = slot
+                    elif self.trim_slot is not None:
+                        self.speed_slot, self.trim_slot = self.trim_slot, None
+                        self.trim_zoom = False
+                    self.refresh_gui()
+                    return
+                if what == "flt_tog":
+                    msym, bit = arg
+                    self._zset(msym, self._zval(msym) ^ bit)
+                    self.refresh_gui()
+                    return
+                if what == "flt_bypass":
+                    self._zset(arg, 0)
+                    self.refresh_gui()
+                    return
+                if what == "flt_reset":
+                    self._zcmd("freset", arg)
+                    self.refresh_gui()
+                    return
+                if what == "flt_sl":
+                    # arg = (sym, msym, bit, kind, lo, hi, default)
+                    sym, msym, bit, kind, lo, hi, default = arg
+                    now = time.monotonic()
+                    key = ("flt_sl", sym)
+                    if self.last_tap[0] == key and now - self.last_tap[1] < DOUBLE_TAP_S:
+                        self._zset(sym, default)
+                        self.last_tap = (None, 0.0)
+                        self.drag = None
+                    else:
+                        self.last_tap = (key, now)
+                        cur_m = self._zval(msym)
+                        if not (cur_m & bit):
+                            self._zset(msym, cur_m | bit)  # потянули ползунок — секция включилась
+                        self.drag = ("flt_sl", arg, (x0, y0, x1, y1))
+                        self._drag_to(event)
+                    self._block_release = True
+                    self.refresh_gui()
+                    return "break"
                 if what in ("sslider", "pslider"):
                     self.drag = (what, arg, (x0, y0, x1, y1))
                     self._drag_to(event)
@@ -670,6 +757,7 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
                     if self.settings_open:
                         self.speed_slot = None
                         self.trim_slot = None
+                        self.filter_slot = None
                     self.s_scroll = 0.0
                 self.refresh_gui()
                 return
@@ -678,6 +766,18 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
         if not self.drag:
             return
         what, sym, (x0, y0, x1, y1) = self.drag
+        if what == "flt_sl":
+            psym, _msym, _bit, kind, lo, hi, _def = sym
+            f = max(0.0, min(1.0, (event.x - (x0 + 8)) / max(1.0, x1 - x0 - 16)))
+            if kind == "hz":
+                val = round(frac_to_log(f, lo, hi), 1)
+                self._zset(psym, float(val))
+            elif kind == "q":
+                val = round(frac_to_log(f, lo, hi), 3)
+                self._zset(psym, float(val))
+            else:  # mix 0..100
+                self._zset(psym, int(round(lo + f * (hi - lo))))
+            return
         if what == "sslider":
             f = (event.x - x0) / max(1.0, x1 - x0)
             st = SPEED_MIN_ST + max(0.0, min(1.0, f)) * (SPEED_MAX_ST - SPEED_MIN_ST)
@@ -1030,6 +1130,7 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
             self.settings_open = False
             self.speed_slot = None
             self.trim_slot = None
+            self.filter_slot = None
         self.last_widget = st["widget"]
 
         top_h = int(min(max(h * 0.12, 18), 46))
@@ -1039,6 +1140,8 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
         self.cur_n = st["n"]
         if self.speed_slot is not None and self.speed_slot >= st["n"]:
             self.speed_slot = None
+        if self.filter_slot is not None and self.filter_slot >= st["n"]:
+            self.filter_slot = None
         if self.trim_slot is not None:
             if self.trim_slot >= st["n"]:
                 self.trim_slot = None
@@ -1046,7 +1149,7 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
                 ttr = st["tracks"][self.trim_slot]
                 if ttr["state"] not in (ST_PLAY, ST_DUB) or ttr["len"] <= 0:
                     self.trim_slot = None
-        if self.trim_slot is None and self.speed_slot is None and self.settings_open:
+        if self.trim_slot is None and self.speed_slot is None and self.filter_slot is None and self.settings_open:
             # настройки прокручиваются: строки за краем закрываются полосой темпа и вкладками
             self._settings(*body)
             c.create_rectangle(0, 0, w, body[1], fill=BG, width=0)
@@ -1058,6 +1161,8 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
             self._trim_view(st, *body)
         elif self.speed_slot is not None:
             self._speed_view(st, *body)
+        elif self.filter_slot is not None:
+            self._filter_view(st, *body)
         elif self.settings_open:
             pass
         elif st["widget"] == 1:
@@ -1516,18 +1621,21 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
             r = min(ew * 0.16, hh * 0.075)
             pan = self._zval("pan%d" % n)
             chm = self._zval("chm%d" % n)  # 0 стерео, 1 только L, 2 только R
+            fltm = self._zval("fltm%d" % n)
             db = self._zfloat("lev%d" % n)
-            py0 = y0 + 2 * r + hh * 0.05
-            ph = max(10, hh * 0.07)
-            by0 = py0 + ph + hh * 0.04
-            bh = max(14, hh * 0.09)
-            fy0, fy1 = by0 + bh + hh * 0.05, y1 - lab_h - 4
+            py0 = y0 + 2 * r + hh * 0.04
+            ph = max(10, hh * 0.065)
+            by0 = py0 + ph + hh * 0.03
+            bh = max(13, hh * 0.075)
+            bgap = 3
+            by1 = by0 + bh + bgap
+            fy0, fy1 = by1 + bh + hh * 0.04, y1 - lab_h - 4
             blink = int(time.monotonic() * 3) % 2 == 0
             mpend = tr["mute_pending"]
             spend = tr["solo_pending"]
             if not c.section("mix%d" % i, (geo, i, n, col, tr["muted"], mpend, tr["solo"], spend,
                                            blink if (mpend or spend) else None,
-                                           pan, chm, round(db, 1))):
+                                           pan, chm, fltm, round(db, 1))):
                 if i:
                     c.create_line(cx0, y0, cx0, y1, fill="#1c1c1c", width=1)
                 # панорама: полоса, метка центра, бегунок
@@ -1537,25 +1645,28 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
                 kx = (px0 + px1) / 2 + (px1 - px0) / 2 * pan / 100.0
                 c.create_rectangle(kx - 3, py0 - 1, kx + 3, py0 + ph + 1, fill=TEXT, width=0)
                 self.hits.append((px0 - 4, py0 - 6, px1 + 4, py0 + ph + 6, "pan", "pan%d" % n))
-                # кнопки: режим канала (ST/L/R), M (Mute), S (Solo)
-                bw = (ew * 0.80 - 6) / 3.0
+                # кнопки 2×2: сверху ST/L/R и FLT, снизу M и S
+                bw = (ew * 0.80 - bgap) / 2.0
                 split = chm in (1, 2)
                 bx = ex0 + ew * 0.10
+                fx = bx + bw + bgap
                 c.create_rectangle(bx, by0, bx + bw, by0 + bh, fill="#3a2a5a" if split else "#262626", width=0)
-                self._text(bx + bw / 2, by0 + bh / 2, ("ST", "L", "R")[chm if split else 0], bw * 0.9, bh * 0.68,
+                self._text(bx + bw / 2, by0 + bh / 2, ("ST", "L", "R")[chm if split else 0], bw * 0.88, bh * 0.7,
                            PURPLE if split else "#b0b0b0")
                 self.hits.append((bx, by0, bx + bw, by0 + bh, "chm", "chm%d" % n))
-                mx = bx + bw + 3
+                flt_on = fltm != 0
+                c.create_rectangle(fx, by0, fx + bw, by0 + bh, fill="#1a3e54" if flt_on else "#262626", width=0)
+                self._text(fx + bw / 2, by0 + bh / 2, "FLT", bw * 0.88, bh * 0.7, FLT_CYAN if flt_on else "#b0b0b0")
+                self.hits.append((fx, by0, fx + bw, by0 + bh, "flt_open", i))
                 mfill = (GRAY if blink else mix(col, BG, 0.4)) if mpend else (GRAY if tr["muted"] else mix(col, BG, 0.4))
-                c.create_rectangle(mx, by0, mx + bw, by0 + bh, fill=mfill, width=0)
-                self._text(mx + bw / 2, by0 + bh / 2, "M", bw * 0.8, bh * 0.72, TEXT)
-                self.hits.append((mx, by0, mx + bw, by0 + bh, "mute", i + 1))
-                sx = mx + bw + 3
+                c.create_rectangle(bx, by1, bx + bw, by1 + bh, fill=mfill, width=0)
+                self._text(bx + bw / 2, by1 + bh / 2, "M", bw * 0.8, bh * 0.74, TEXT)
+                self.hits.append((bx, by1, bx + bw, by1 + bh, "mute", i + 1))
                 sfill = ("#ffd23a" if blink else "#262626") if spend else ("#ffd23a" if tr["solo"] else "#262626")
                 stcol = BG if (tr["solo"] or (spend and blink)) else "#b0b0b0"
-                c.create_rectangle(sx, by0, sx + bw, by0 + bh, fill=sfill, width=0)
-                self._text(sx + bw / 2, by0 + bh / 2, "S", bw * 0.8, bh * 0.72, stcol)
-                self.hits.append((sx, by0, sx + bw, by0 + bh, "solo", i + 1))
+                c.create_rectangle(fx, by1, fx + bw, by1 + bh, fill=sfill, width=0)
+                self._text(fx + bw / 2, by1 + bh / 2, "S", bw * 0.8, bh * 0.74, stcol)
+                self.hits.append((fx, by1, fx + bw, by1 + bh, "solo", i + 1))
                 self._text(mid, y1 - lab_h / 2 - 2, "-\u221e" if db <= MIN_DB else "%+.1f" % db, ew * 0.8, lab_h,
                            DIM, bold=False)
             # фейдер: индикатор пика и ручка уровня
@@ -1709,6 +1820,99 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
             self._text(bx + bw / 2, by0 + bh / 2, label, bw * 0.9, bh * 0.58, colr)
             if kind != "tpbake" or can_bake:
                 self.hits.append((bx, by0, bx + bw, by0 + bh, kind, arg))
+
+    def _filter_view(self, st, x0, y0, x1, y1):
+        """Окно фильтра дорожки: три независимые секции HP, LP и BP (все три могут быть включены
+        одновременно). Слева кнопка вкл/выкл секции, справа ползунки частоты, Q и (для BP) Mix.
+        Двойной тап по ползунку — сброс в значение по умолчанию; движение ползунка включает секцию."""
+        c = self.cv
+        c.section("filter")
+        slot = self.filter_slot
+        n = st["part"] * st["n"] + slot + 1
+        msym = "fltm%d" % n
+        mask = self._zval(msym)
+        hp_hz = self._zfloat("fhpf%d" % n, 20.0)
+        hp_q = self._zfloat("fhpq%d" % n, 0.707)
+        lp_hz = self._zfloat("flpf%d" % n, 20000.0)
+        lp_q = self._zfloat("flpq%d" % n, 0.707)
+        bp_hz = self._zfloat("fbpf%d" % n, 1000.0)
+        bp_q = self._zfloat("fbpq%d" % n, 1.5)
+        bp_mix = self._zval("fbpm%d" % n)
+        w, hh = x1 - x0, y1 - y0
+        pad = max(8, w * 0.025)
+        gap = max(6, hh * 0.03)
+        bot_h = max(26, hh * 0.16)
+        row_h = (hh - bot_h - gap * 4) / 3.0
+        btn_w = max(54, w * 0.14)
+        sl_x0 = x0 + pad + btn_w + gap
+        sl_w = x1 - pad - sl_x0
+
+        def draw_slider(sx0, sy0, sx1, sy1, label, frac, col, on, arg):
+            c.create_rectangle(sx0, sy0, sx1, sy1, fill="#1a1a1a", outline="#323232", width=1)
+            f = max(0.0, min(1.0, frac))
+            fx = sx0 + 8 + (sx1 - sx0 - 16) * f
+            fill_c = mix(col, BG, 0.65) if on else "#252525"
+            c.create_rectangle(sx0 + 1, sy0 + 1, fx, sy1 - 1, fill=fill_c, width=0)
+            c.create_rectangle(fx - 3, sy0 + 2, fx + 3, sy1 - 2, fill=col if on else "#6a6a6a", width=0)
+            self._text((sx0 + sx1) / 2, (sy0 + sy1) / 2, label, (sx1 - sx0) * 0.9, (sy1 - sy0) * 0.56,
+                       TEXT if on else DIM, bold=on)
+            self.hits.append((sx0, sy0, sx1, sy1, "flt_sl", arg))
+
+        rows = [
+            ("HP", FLT_HP_BIT, FLT_CYAN, [
+                ("FREQ " + fmt_hz(hp_hz), log_to_frac(hp_hz, 20.0, 8000.0), 0.66,
+                 ("fhpf%d" % n, msym, FLT_HP_BIT, "hz", 20.0, 8000.0, 20.0)),
+                ("Q %.2f" % hp_q, log_to_frac(hp_q, 0.5, 10.0), 0.34,
+                 ("fhpq%d" % n, msym, FLT_HP_BIT, "q", 0.5, 10.0, 0.707)),
+            ]),
+            ("LP", FLT_LP_BIT, ORANGE, [
+                ("FREQ " + fmt_hz(lp_hz), log_to_frac(lp_hz, 120.0, 20000.0), 0.66,
+                 ("flpf%d" % n, msym, FLT_LP_BIT, "hz", 120.0, 20000.0, 20000.0)),
+                ("Q %.2f" % lp_q, log_to_frac(lp_q, 0.5, 10.0), 0.34,
+                 ("flpq%d" % n, msym, FLT_LP_BIT, "q", 0.5, 10.0, 0.707)),
+            ]),
+            ("BP", FLT_BP_BIT, PURPLE, [
+                ("FREQ " + fmt_hz(bp_hz), log_to_frac(bp_hz, 80.0, 12000.0), 0.44,
+                 ("fbpf%d" % n, msym, FLT_BP_BIT, "hz", 80.0, 12000.0, 1000.0)),
+                ("Q %.2f" % bp_q, log_to_frac(bp_q, 0.5, 10.0), 0.28,
+                 ("fbpq%d" % n, msym, FLT_BP_BIT, "q", 0.5, 10.0, 1.5)),
+                ("MIX %d%%" % bp_mix, bp_mix / 100.0, 0.28,
+                 ("fbpm%d" % n, msym, FLT_BP_BIT, "mix", 0, 100, 100)),
+            ]),
+        ]
+
+        for idx, (name, bit, col, sliders) in enumerate(rows):
+            ry0 = y0 + gap + idx * (row_h + gap)
+            ry1 = ry0 + row_h
+            on = bool(mask & bit)
+            bx0, bx1 = x0 + pad, x0 + pad + btn_w
+            c.create_rectangle(bx0, ry0, bx1, ry1, fill=mix(col, BG, 0.55) if on else "#222222",
+                               outline=col if on else "#3a3a3a", width=2 if on else 1)
+            self._text((bx0 + bx1) / 2, (ry0 + ry1) / 2, name, btn_w * 0.8, row_h * 0.55,
+                       TEXT if on else "#8a8a8a")
+            self.hits.append((bx0, ry0, bx1, ry1, "flt_tog", (msym, bit)))
+            cx = sl_x0
+            sgap = max(5, w * 0.012)
+            avail = sl_w - sgap * (len(sliders) - 1)
+            for label, frac, share, arg in sliders:
+                sw = avail * share
+                draw_slider(cx, ry0, cx + sw, ry1, label, frac, col, on, arg)
+                cx += sw + sgap
+
+        # нижний ряд кнопок: BYPASS ALL и RESET
+        by0 = y1 - bot_h
+        by1 = y1 - 2
+        bw = (w - 2 * pad - gap) / 2.0
+        any_on = mask != 0
+        c.create_rectangle(x0 + pad, by0, x0 + pad + bw, by1, fill="#202020", width=0)
+        self._text(x0 + pad + bw / 2, (by0 + by1) / 2, "BYPASS ALL", bw * 0.9, bot_h * 0.55,
+                   ORANGE if any_on else DIM)
+        if any_on:
+            self.hits.append((x0 + pad, by0, x0 + pad + bw, by1, "flt_bypass", msym))
+        rx0 = x0 + pad + bw + gap
+        c.create_rectangle(rx0, by0, rx0 + bw, by1, fill="#202020", width=0)
+        self._text(rx0 + bw / 2, (by0 + by1) / 2, "RESET", bw * 0.9, bot_h * 0.55, GREEN)
+        self.hits.append((rx0, by0, rx0 + bw, by1, "flt_reset", slot + 1))
 
     def _trim_view(self, st, x0, y0, x1, y1):
         """Окно редактирования начала и конца лупа (по долгому тапу на треке):
@@ -2016,9 +2220,11 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
         else:
             hint, hcol = self._rec_hint(st)
         if self.trim_slot is not None:
-            items = [("TRIM", TEXT), ("TRACK %d" % (self.trim_slot + 1), GREEN), ("CLOSE", GREEN)]
+            items = [("TRIM \u25b8", TEXT), ("TRACK %d" % (self.trim_slot + 1), GREEN), ("CLOSE", GREEN)]
         elif self.speed_slot is not None:
-            items = [("SPEED", TEXT), ("TRACK %d" % (self.speed_slot + 1), GREEN), ("CLOSE", GREEN)]
+            items = [("SPEED \u25b8", TEXT), ("TRACK %d" % (self.speed_slot + 1), GREEN), ("CLOSE", GREEN)]
+        elif self.filter_slot is not None:
+            items = [("FILTER \u25b8", FLT_CYAN), ("TRACK %d" % (self.filter_slot + 1), GREEN), ("CLOSE", GREEN)]
         elif self.settings_open:
             if self.grid_confirm and now < self.grid_confirm[2]:
                 mid_item = ("TAP AGAIN TO CLEAR", RED)
@@ -2032,18 +2238,25 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
             items = [(part_txt, GREEN),
                      ("TRACK %d" % (st["track"] + 1), GREEN),
                      (hint, hcol)]
-        if c.section("tabs", (x0, y0, x1, y1, tuple(items), self.trim_slot, self.speed_slot, self.settings_open)):
+        if c.section("tabs", (x0, y0, x1, y1, tuple(items), self.trim_slot, self.speed_slot, self.filter_slot,
+                              self.settings_open)):
             return
         for k, (text, color) in enumerate(items):
             tx0 = x0 + k * (tw + gap)
             c.create_rectangle(tx0, y0, tx0 + tw, y1, fill=TAB, width=0)
             self._text(tx0 + tw / 2, (y0 + y1) / 2, text, tw * 0.9, (y1 - y0) * 0.78, color)
         if self.trim_slot is not None:
+            self.hits.append((x0, y0, x0 + tw, y1, "mode_cycle", None))
             self.hits.append((x0 + (tw + gap), y0, x0 + 2 * tw + gap, y1, "tnext", None))
             self.hits.append((x0 + 2 * (tw + gap), y0, x1, y1, "tclose", None))
         elif self.speed_slot is not None:
+            self.hits.append((x0, y0, x0 + tw, y1, "mode_cycle", None))
             self.hits.append((x0 + (tw + gap), y0, x0 + 2 * tw + gap, y1, "snext", None))
             self.hits.append((x0 + 2 * (tw + gap), y0, x1, y1, "sclose", None))
+        elif self.filter_slot is not None:
+            self.hits.append((x0, y0, x0 + tw, y1, "mode_cycle", None))
+            self.hits.append((x0 + (tw + gap), y0, x0 + 2 * tw + gap, y1, "fnext", None))
+            self.hits.append((x0 + 2 * (tw + gap), y0, x1, y1, "fclose", None))
         elif self.settings_open:
             self.hits.append((x0 + 2 * (tw + gap), y0, x1, y1, "gear", None))
 

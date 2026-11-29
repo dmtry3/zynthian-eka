@@ -164,7 +164,17 @@ enum Param {
   PR_TPBAKE,                      // команда виджета: bake pitch дорожки 1..6
   PR_TFI0,                        // tfi1..tfi36: fade-in лупа (0..0.5)
   PR_TFO0 = PR_TFI0 + kTracks,    // tfo1..tfo36: fade-out лупа (0..0.5)
-  PR_COUNT = PR_TFO0 + kTracks
+  // Фильтры дорожки (HP, LP, BP одновременно):
+  PR_FLTM0 = PR_TFO0 + kTracks,   // fltm1..fltm36: битовая маска (0 HP, 1 LP, 2 BP)
+  PR_FHPF0 = PR_FLTM0 + kTracks,  // fhpf1..fhpf36: HP частота (20..8000 Гц)
+  PR_FHPQ0 = PR_FHPF0 + kTracks,  // fhpq1..fhpq36: HP Q (0.5..10)
+  PR_FLPF0 = PR_FHPQ0 + kTracks,  // flpf1..flpf36: LP частота (120..20000 Гц)
+  PR_FLPQ0 = PR_FLPF0 + kTracks,  // flpq1..flpq36: LP Q (0.5..10)
+  PR_FBPF0 = PR_FLPQ0 + kTracks,  // fbpf1..fbpf36: BP частота (80..12000 Гц)
+  PR_FBPQ0 = PR_FBPF0 + kTracks,  // fbpq1..fbpq36: BP Q (0.5..10)
+  PR_FBPM0 = PR_FBPQ0 + kTracks,  // fbpm1..fbpm36: BP mix (0..100 %)
+  PR_FRESET = PR_FBPM0 + kTracks, // команда виджета: сброс фильтров дорожки 1..6 текущего парта
+  PR_COUNT
 };
 struct ParamDef {
   char sym[16];
@@ -233,7 +243,24 @@ void init_params() {
     std::snprintf(kParams[PR_TFI0 + t].sym, 16, "tfi%d", t + 1);
     kParams[PR_TFO0 + t] = ParamDef{{}, 0.0f, 0.0f, 0.5f, true};
     std::snprintf(kParams[PR_TFO0 + t].sym, 16, "tfo%d", t + 1);
+    kParams[PR_FLTM0 + t] = ParamDef{{}, 0.0f, 0.0f, 7.0f, false};
+    std::snprintf(kParams[PR_FLTM0 + t].sym, 16, "fltm%d", t + 1);
+    kParams[PR_FHPF0 + t] = ParamDef{{}, 20.0f, 20.0f, 8000.0f, true};
+    std::snprintf(kParams[PR_FHPF0 + t].sym, 16, "fhpf%d", t + 1);
+    kParams[PR_FHPQ0 + t] = ParamDef{{}, 0.707f, 0.5f, 10.0f, true};
+    std::snprintf(kParams[PR_FHPQ0 + t].sym, 16, "fhpq%d", t + 1);
+    kParams[PR_FLPF0 + t] = ParamDef{{}, 20000.0f, 120.0f, 20000.0f, true};
+    std::snprintf(kParams[PR_FLPF0 + t].sym, 16, "flpf%d", t + 1);
+    kParams[PR_FLPQ0 + t] = ParamDef{{}, 0.707f, 0.5f, 10.0f, true};
+    std::snprintf(kParams[PR_FLPQ0 + t].sym, 16, "flpq%d", t + 1);
+    kParams[PR_FBPF0 + t] = ParamDef{{}, 1000.0f, 80.0f, 12000.0f, true};
+    std::snprintf(kParams[PR_FBPF0 + t].sym, 16, "fbpf%d", t + 1);
+    kParams[PR_FBPQ0 + t] = ParamDef{{}, 1.5f, 0.5f, 10.0f, true};
+    std::snprintf(kParams[PR_FBPQ0 + t].sym, 16, "fbpq%d", t + 1);
+    kParams[PR_FBPM0 + t] = ParamDef{{}, 100.0f, 0.0f, 100.0f, false};
+    std::snprintf(kParams[PR_FBPM0 + t].sym, 16, "fbpm%d", t + 1);
   }
+  kParams[PR_FRESET] = ParamDef{"freset", 0.0f, 0.0f, 6.0f, false};
 }
 constexpr uint32_t kReportPerRun = 4;  // ответов на patch:Get за один run()
 
@@ -352,7 +379,8 @@ struct Plugin {
       const bool per_track = i < PR_MASTER || (i >= PR_SPD0 && i < PR_SPD0 + kTracks) ||
                              (i >= PR_PIT0 && i < PR_PIT0 + kTracks) ||
                              (i >= PR_TRMA0 && i < PR_TRMB0 + kTracks) ||
-                             (i >= PR_TFI0 && i < PR_TFO0 + kTracks);
+                             (i >= PR_TFI0 && i < PR_TFO0 + kTracks) ||
+                             (i >= PR_FLTM0 && i < PR_FRESET);
       if (!per_track) continue;  // Master, ограничитель, настройки — общие
       if (vals[i] != kParams[i].def) {
         vals[i] = kParams[i].def;
@@ -385,6 +413,18 @@ struct Plugin {
     } else if (i >= PR_TFI0 && i < PR_TFO0 + kTracks) {
       const int t = (i - PR_TFI0) % kTracks;
       looper->set_trim_fade(t, vals[PR_TFI0 + t], vals[PR_TFO0 + t]);
+    } else if (i >= PR_FLTM0 && i < PR_FRESET) {
+      const int t = (i - PR_FLTM0) % kTracks;
+      TrackFilter f;
+      f.mask = (uint8_t)std::lround(vals[PR_FLTM0 + t]);
+      f.hp_hz = vals[PR_FHPF0 + t];
+      f.hp_q = vals[PR_FHPQ0 + t];
+      f.lp_hz = vals[PR_FLPF0 + t];
+      f.lp_q = vals[PR_FLPQ0 + t];
+      f.bp_hz = vals[PR_FBPF0 + t];
+      f.bp_q = vals[PR_FBPQ0 + t];
+      f.bp_mix = vals[PR_FBPM0 + t] / 100.0f;
+      looper->set_filter(t, f);
     }
   }
   static bool is_setting(int i) {
@@ -418,6 +458,15 @@ struct Plugin {
       upd(PR_TRMB0 + t, looper->trim_end(t));
       upd(PR_TFI0 + t, looper->trim_fi(t));
       upd(PR_TFO0 + t, looper->trim_fo(t));
+      const TrackFilter& f = looper->filter(t);
+      upd(PR_FLTM0 + t, (float)f.mask);
+      upd(PR_FHPF0 + t, f.hp_hz);
+      upd(PR_FHPQ0 + t, f.hp_q);
+      upd(PR_FLPF0 + t, f.lp_hz);
+      upd(PR_FLPQ0 + t, f.lp_q);
+      upd(PR_FBPF0 + t, f.bp_hz);
+      upd(PR_FBPQ0 + t, f.bp_q);
+      upd(PR_FBPM0 + t, std::round(f.bp_mix * 100.0f));
     }
   }
 };
@@ -596,7 +645,7 @@ void on_param(Plugin* pl, int i) {
     pl->dirty[i] = true;
     return;
   }
-  if (i == PR_TSOLO || i == PR_TFCLEAR || i == PR_TCROP || i == PR_TMUL || i == PR_TPBAKE) {
+  if (i == PR_TSOLO || i == PR_TFCLEAR || i == PR_TCROP || i == PR_TMUL || i == PR_TPBAKE || i == PR_FRESET) {
     const int s = (int)pl->vals[i] - 1;
     if (s >= 0 && s < pl->looper->grid()) {
       const int k = pl->looper->part() * pl->looper->grid() + s;
@@ -605,6 +654,7 @@ void on_param(Plugin* pl, int i) {
       else if (i == PR_TCROP) pl->looper->crop_track(k);
       else if (i == PR_TMUL) pl->looper->multiply_track(k);
       else if (i == PR_TPBAKE) pl->looper->bake_pitch(k);
+      else if (i == PR_FRESET) pl->looper->reset_filter(k);
     }
     pl->vals[i] = 0.0f;
     pl->dirty[i] = true;
