@@ -878,12 +878,14 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
     def _write_smf(self, notes, ccs, L, bpm, bpb):
         ev = []
         for (t, du, ch, p, v) in notes:
-            end = min(t + du, L)
+            t = int(t) % L if L > 0 else max(0, int(t))
+            end = min(t + max(1, int(du)), L)
             if end <= t:
-                end = t + 1
+                end = min(t + 1, L)
             ev.append((t, 1, bytes([0x90 | ch, p, v])))
             ev.append((end, 0, bytes([0x80 | ch, p, 0])))
         for (t, st, d1, d2) in ccs:
+            t = int(t) % L if L > 0 else max(0, int(t))
             if (st & 0xF0) in (0xC0, 0xD0):
                 ev.append((t, 1, bytes([st, d1])))
             else:

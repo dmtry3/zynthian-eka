@@ -3,6 +3,7 @@
 #include <lv2/atom/util.h>
 #include <lv2/midi/midi.h>
 #include <lv2/patch/patch.h>
+#include <lv2/state/state.h>
 #include <lv2/time/time.h>
 #include <lv2/urid/urid.h>
 #include <fcntl.h>
@@ -115,6 +116,7 @@ typedef struct {
   LV2_URID midi_Event, atom_Object, atom_Float, atom_Double, atom_Long, atom_Int;
   LV2_URID time_Position, time_bar, time_barBeat, time_bpm, time_speed, time_bpb;
   LV2_URID patch_Set, patch_property, patch_value, atom_URID, par_sslot;
+  LV2_URID atom_Chunk, st_loop;
 
   double sr, clk, bpm;
   int bpb;
@@ -182,7 +184,7 @@ typedef struct {
   int viz_dirty; uint64_t viz_next; uint32_t viz_ver;
 
   pthread_t thr; sem_t sem; int thr_ok;
-  atomic_int req, req_slot, quit, load_state, wmsg, slot_mask;
+  atomic_int req, req_slot, quit, load_state, state_load, wmsg, slot_mask;
   char dir[256];
 } Looper;
 
@@ -843,6 +845,11 @@ static void request_delete(Looper* L, int slot) {
 static void poll_worker(Looper* L) {
   int wm = atomic_exchange(&L->wmsg, 0);
   if (wm) post_msg(L, wm);
+  if (atomic_exchange(&L->state_load, 0)) {
+    if (L->load_s.nlayers == 0 || L->load_s.len == 0) do_clear(L);
+    else apply_load(L, L->clk);
+    return;
+  }
   int ls = atomic_load(&L->load_state);
   if (ls == 2) { atomic_store(&L->load_state, 0); post_msg(L, 4); }
   else if (ls == 1 && !L->pending_load) {
@@ -1638,7 +1645,9 @@ static LV2_Handle instantiate(const LV2_Descriptor* d, double rate, const char* 
   L->patch_property = m->map(m->handle, LV2_PATCH__property);
   L->patch_value    = m->map(m->handle, LV2_PATCH__value);
   L->atom_URID      = m->map(m->handle, LV2_ATOM__URID);
+  L->atom_Chunk     = m->map(m->handle, LV2_ATOM__Chunk);
   L->par_sslot      = m->map(m->handle, LOOPER_URI "#sslot");
+  L->st_loop        = m->map(m->handle, LOOPER_URI "#loop");
   L->sr = rate; L->bpm = 120.0; L->bpb = 4; L->zb_prev = ZB_UNSET;
   L->state = ST_EMPTY; L->arm_clk = -1; L->auto_clk = -1;
   reset_layers(L);
@@ -1761,7 +1770,97 @@ static void cleanup(LV2_Handle h) {
   sem_destroy(&L->sem);
   free_all(L);
 }
-static const void* extension_data(const char* uri) { (void)uri; return NULL; }
+/* ---------- LV2 State: save/restore the current loop directly in Zynthian snapshots ---------- */
+static LV2_State_Status state_save(LV2_Handle h, LV2_State_Store_Function store, LV2_State_Handle handle,
+                                   uint32_t flags, const LV2_Feature* const* features) {
+  (void)flags; (void)features;
+  Looper* L = (Looper*)h;
+  const uint32_t magic = 0x4D4C5033u;
+  const uint32_t len = L->loop_len;
+  const uint32_t nl = (len > 0 && L->nlayers > 0) ? (uint32_t)L->nlayers : 0;
+  const uint32_t nc = nl > 0 ? L->ncc : 0;
+  size_t sz = 12 + (nl > 0 ? 4 + (size_t)nc * sizeof(Ev) : 0);
+  for (uint32_t i = 0; i < nl; i++) sz += 8 + (size_t)L->layers[i].n * sizeof(Ev);
+  uint8_t* buf = (uint8_t*)malloc(sz);
+  if (!buf) return LV2_STATE_ERR_NO_SPACE;
+  uint8_t* p = buf;
+  memcpy(p, &magic, 4); p += 4;
+  memcpy(p, &len, 4); p += 4;
+  memcpy(p, &nl, 4); p += 4;
+  for (uint32_t i = 0; i < nl; i++) {
+    uint8_t lv = (L->layers[i].vel >= 25 && L->layers[i].vel <= 200) ? L->layers[i].vel : 100;
+    uint32_t mu = (L->layers[i].muted ? 1u : 0u) | ((i == 0 && L->cc_muted) ? 2u : 0u) |
+                  ((uint32_t)(uint8_t)L->layers[i].transp << 8) | ((uint32_t)lv << 16);
+    uint32_t n = L->layers[i].n;
+    memcpy(p, &mu, 4); p += 4;
+    memcpy(p, &n, 4); p += 4;
+    if (n) { memcpy(p, L->layers[i].ev, (size_t)n * sizeof(Ev)); p += (size_t)n * sizeof(Ev); }
+  }
+  if (nl > 0) {
+    memcpy(p, &nc, 4); p += 4;
+    if (nc) { memcpy(p, L->cc, (size_t)nc * sizeof(Ev)); p += (size_t)nc * sizeof(Ev); }
+  }
+  LV2_State_Status st = store(handle, L->st_loop, buf, sz, L->atom_Chunk,
+                              LV2_STATE_IS_POD | LV2_STATE_IS_PORTABLE);
+  free(buf);
+  if (st == LV2_STATE_SUCCESS && L->sel_slot > 0) {
+    int32_t sl = L->sel_slot;
+    store(handle, L->par_sslot, &sl, sizeof sl, L->atom_Int, LV2_STATE_IS_POD | LV2_STATE_IS_PORTABLE);
+  }
+  return st;
+}
+
+static LV2_State_Status state_restore(LV2_Handle h, LV2_State_Retrieve_Function retrieve, LV2_State_Handle handle,
+                                      uint32_t flags, const LV2_Feature* const* features) {
+  (void)flags; (void)features;
+  Looper* L = (Looper*)h;
+  size_t sz = 0; uint32_t type = 0, rflags = 0;
+  const void* sptr = retrieve(handle, L->par_sslot, &sz, &type, &rflags);
+  if (sptr && sz >= 4 && type == L->atom_Int) L->sel_slot = clampi(*(const int32_t*)sptr, 0, 16);
+
+  const void* data = retrieve(handle, L->st_loop, &sz, &type, &rflags);
+  if (!data || sz < 12) return LV2_STATE_SUCCESS;   /* older snapshot: let try_autoload load sel_slot */
+  const uint8_t* p = (const uint8_t*)data;
+  const uint8_t* end = p + sz;
+  uint32_t magic = 0, len = 0, nl = 0;
+  memcpy(&magic, p, 4); p += 4;
+  memcpy(&len, p, 4); p += 4;
+  memcpy(&nl, p, 4); p += 4;
+  if (magic != 0x4D4C5033u || nl > MAX_LAYERS) return LV2_STATE_ERR_UNKNOWN;
+  Snap* s = &L->load_s;
+  s->len = len; s->nlayers = (int)nl; s->ncc = 0; s->cc_muted = 0;
+  for (uint32_t i = 0; i < nl; i++) {
+    if (p + 8 > end) return LV2_STATE_ERR_UNKNOWN;
+    uint32_t mu = 0, n = 0;
+    memcpy(&mu, p, 4); p += 4;
+    memcpy(&n, p, 4); p += 4;
+    if (n > MAX_EVENTS || p + (size_t)n * sizeof(Ev) > end) return LV2_STATE_ERR_UNKNOWN;
+    if (n) { memcpy(s->ev[i], p, (size_t)n * sizeof(Ev)); p += (size_t)n * sizeof(Ev); }
+    s->muted[i] = (mu & 1) ? 1 : 0;
+    s->transp[i] = (int8_t)((mu >> 8) & 0xFF);
+    uint8_t lv = (uint8_t)((mu >> 16) & 0xFF);
+    s->vel[i] = (lv >= 25 && lv <= 200) ? lv : 100;
+    s->n[i] = n;
+    if (i == 0) s->cc_muted = (mu & 2) ? 1 : 0;
+  }
+  if (nl > 0 && p + 4 <= end) {
+    uint32_t nc = 0;
+    memcpy(&nc, p, 4); p += 4;
+    if (nc > MAX_CC || p + (size_t)nc * sizeof(Ev) > end) return LV2_STATE_ERR_UNKNOWN;
+    if (nc) memcpy(s->cc, p, (size_t)nc * sizeof(Ev));
+    s->ncc = nc;
+  }
+  L->autoloaded = 1;                /* snapshot carries its own loop: don't overwrite with sel_slot */
+  atomic_store(&L->state_load, 1);
+  return LV2_STATE_SUCCESS;
+}
+
+static const LV2_State_Interface state_iface = { state_save, state_restore };
+
+static const void* extension_data(const char* uri) {
+  if (!strcmp(uri, LV2_STATE__interface)) return &state_iface;
+  return NULL;
+}
 
 static const LV2_Descriptor desc = { LOOPER_URI, instantiate, connect_port, activate,
                                      run, deactivate, cleanup, extension_data };

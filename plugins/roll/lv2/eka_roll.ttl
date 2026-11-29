@@ -9,6 +9,7 @@
 @prefix rdf:    <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
 @prefix rdfs:   <http://www.w3.org/2000/01/rdf-schema#> .
 @prefix patch:  <http://lv2plug.in/ns/ext/patch#> .
+@prefix state:  <http://lv2plug.in/ns/ext/state#> .
 
 <http://dmtry3.github.io/zynthian-eka/roll#g_loop>   a pg:Group ; lv2:symbol "g_loop"   ; lv2:name "Loop"     ; lv2:index 0 ; lv2:displayPriority 60 .
 <http://dmtry3.github.io/zynthian-eka/roll#g_layers> a pg:Group ; lv2:symbol "g_layers" ; lv2:name "Layers"   ; lv2:index 1 ; lv2:displayPriority 40 .
@@ -23,6 +24,7 @@
     lv2:minorVersion 9 ;
     lv2:microVersion 0 ;
     lv2:requiredFeature urid:map ;
+    lv2:extensionData state:interface ;
     # The slot tapped on the Slots page: an LV2 parameter (patch:Set on midi_in), kept in Zynthian snapshots.
     # Not a notOnGUI port: Zynthian's jalv never passes values of hidden ports to the plugin.
     patch:writable <http://dmtry3.github.io/zynthian-eka/roll#sslot> ;
