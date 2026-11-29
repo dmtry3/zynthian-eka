@@ -18,7 +18,6 @@
 #define GX_MIN_RATE_MS 5.0f
 #define GX_MAX_RATE_MS 2000.0f
 #define GX_MAX_PITCH 24.0f    /* semitones, both ways */
-#define GX_NSHAPES 2          /* grain window: 0 soft (Hann), 1 sharp (Tukey, flat middle) */
 
 /* Modulation: GX_LFOS LFOs for the whole effect; each one moves Pitch, Offset, Length and Level of any stream
  * by its own depth (-1..1). At depth 1: Pitch +-GX_MOD_PITCH semitones, Offset and Length x 2^(+-GX_MOD_OCT),
@@ -126,7 +125,7 @@ typedef struct {
   double   scan_pos[GX_STREAMS], scan_offset[GX_STREAMS]; /* cursor at chunk start; base Offset last seen */
   int      scan_active[GX_STREAMS];
   uint32_t rng;
-  float    win[GX_NSHAPES][GX_WIN + 2];
+  float    win[GX_WIN + 2];
   GxSvf    svf[GX_STREAMS][2];
   float    fgain[GX_STREAMS];  /* stream gains in use, ramped */
   float    dry, wet;           /* < 0: not set yet */
@@ -162,9 +161,9 @@ void gx_default_params(GxParams* p);
 /* Host tempo (ignored outside 20..400) and song position in beats (< 0: not rolling, keep our own clock). */
 void gx_set_tempo(GrainFx* x, float bpm, double beat);
 int  gx_active(const GrainFx* x);
-/* The k-th active grain (k = 0..): its stream and how far behind the write head it reads now, in seconds.
- * 0 = no such grain. */
-int  gx_grain_info(const GrainFx* x, int k, int* stream, float* seconds_back);
+/* The k-th active grain (k = 0..): its stream, how far behind the write head it reads now (seconds),
+ * and its current pitch in semitones (pitch_st may be NULL). 0 = no such grain. */
+int  gx_grain_info(const GrainFx* x, int k, int* stream, float* seconds_back, float* pitch_st);
 /* The shortest Offset (ms) a forward grain of stream s gets now: pitch up (with the LFOs' reach) needs room to
  * the write head. */
 float gx_min_offset_ms(const GrainFx* x, const GxParams* p, int s);

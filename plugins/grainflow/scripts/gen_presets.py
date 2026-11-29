@@ -191,9 +191,10 @@ def write_presets_ttl():
 @prefix state: <http://lv2plug.in/ns/ext/state#> .
 """]
     for pid, label, mix, fb, shape, buf, streams in PRESETS:
-        s1 = streams[0]
-        ports = {"stream": 1, "mix": mix, "feedback": fb, "freeze": 0}
-        ports.update({k: s1[k] for k in PORTS[4:]})
+        sel = next((i for i, s in enumerate(streams) if s["on"]), 0)
+        s_sel = streams[sel]
+        ports = {"stream": sel + 1, "mix": mix, "feedback": fb, "freeze": 0}
+        ports.update({k: s_sel[k] for k in PORTS[4:]})
         lines = ["<%s#preset_%s>" % (URI, pid), "    a pset:Preset ;", "    lv2:appliesTo <%s> ;" % URI,
                  "    rdfs:label \"%s\" ;" % label, "    pset:bank <%s#bank_factory> ;" % URI, "    lv2:port"]
         lines.append(" ,\n".join('        [ lv2:symbol "%s" ; pset:value %.1f ]' % (k, ports[k]) for k in PORTS) + " ;")

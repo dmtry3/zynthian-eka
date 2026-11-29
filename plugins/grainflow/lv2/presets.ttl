@@ -983,22 +983,22 @@
     rdfs:label "Init" ;
     pset:bank <http://dmtry3.github.io/zynthian-eka/grainflow#bank_factory> ;
     lv2:port
-        [ lv2:symbol "stream" ; pset:value 1.0 ] ,
+        [ lv2:symbol "stream" ; pset:value 2.0 ] ,
         [ lv2:symbol "mix" ; pset:value 50.0 ] ,
         [ lv2:symbol "feedback" ; pset:value 0.0 ] ,
         [ lv2:symbol "freeze" ; pset:value 0.0 ] ,
-        [ lv2:symbol "offset" ; pset:value 100.0 ] ,
-        [ lv2:symbol "rate" ; pset:value 100.0 ] ,
-        [ lv2:symbol "length" ; pset:value 500.0 ] ,
-        [ lv2:symbol "pitch" ; pset:value 12.0 ] ,
+        [ lv2:symbol "offset" ; pset:value 250.0 ] ,
+        [ lv2:symbol "rate" ; pset:value 120.0 ] ,
+        [ lv2:symbol "length" ; pset:value 400.0 ] ,
+        [ lv2:symbol "pitch" ; pset:value 0.0 ] ,
         [ lv2:symbol "reverse" ; pset:value 0.0 ] ,
         [ lv2:symbol "filter" ; pset:value 0.0 ] ,
         [ lv2:symbol "spray" ; pset:value 0.0 ] ,
-        [ lv2:symbol "level" ; pset:value 0.0 ] ,
+        [ lv2:symbol "level" ; pset:value -3.0 ] ,
         [ lv2:symbol "scan" ; pset:value 0.0 ] ,
         [ lv2:symbol "fine" ; pset:value 0.0 ] ,
         [ lv2:symbol "interval" ; pset:value 0.0 ] ,
-        [ lv2:symbol "spread" ; pset:value 0.0 ] ;
+        [ lv2:symbol "spread" ; pset:value 50.0 ] ;
     state:state [
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_offset> 100.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_rate> 100.0 ;

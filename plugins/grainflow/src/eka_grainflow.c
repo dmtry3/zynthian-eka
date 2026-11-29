@@ -37,7 +37,7 @@ enum { P_STREAM = 0, P_MIX, P_FEEDBACK, P_FREEZE,           /* page Main */
        P_ENV = P_LFO0 + GX_LFOS,                            /* the input level as the Env source sees it, 0..1 */
        P_BPM, P_RATE_DIV, P_OFFSET_DIV,                     /* tempo; note values of the selected stream (-1: no sync) */
        P_GRAIN0, P_FREEZE_PHASE = P_GRAIN0 + 16, P_RECORD_PEAK,
-       P_CUR_FLOW0, P_END = P_CUR_FLOW0 + 4 };
+       P_CUR_FLOW0, P_GRAIN_PITCH0 = P_CUR_FLOW0 + 4, P_END = P_GRAIN_PITCH0 + 16 };
 #define N_GRAIN_PORTS 16
 
 /* The original 8 values of a stream: Grain then Out. Flow maps to existing extra parameters. */
@@ -46,7 +46,7 @@ enum { V_OFFSET = 0, V_RATE, V_LENGTH, V_PITCH, V_REVERSE, V_FILTER, V_SPRAY, V_
 static const char* const v_names[NV] = { "offset", "rate", "length", "pitch", "reverse", "filter", "spray", "level" };
 static const float v_min[NV] = { 1, GX_MIN_RATE_MS, GX_MIN_LENGTH_MS, -GX_MAX_PITCH, 0, -100, 0, -60 };
 static const float v_max[NV] = { 8000, GX_MAX_RATE_MS, GX_MAX_LENGTH_MS, GX_MAX_PITCH, 100, 100, 100, 6 };
-/* Init: streams pitched +12, 0, -12; only stream 1 is enabled. */
+/* Init: streams pitched +12, 0, -12; only stream 2 is enabled. */
 static const float v_def[GX_STREAMS][NV] = { { 100, 100, 500, 12, 0, 0, 0, 0 },
                                              { 250, 120, 400, 0, 0, 0, 0, -3 },
                                              { 400, 150, 600, -12, 0, 0, 0, -3 } };
@@ -171,7 +171,7 @@ static float q_clamp(int i, float v) {
 static void q_defaults(Plugin* P) {
   for (int s = 0; s < GX_STREAMS; s++) {
     for (int v = 0; v < NV; v++) P->q[q_index(s, v)] = v_def[s][v];
-    P->q[q_index(s, Q_ON)] = s == 0;
+    P->q[q_index(s, Q_ON)] = s == 1;
     P->q[q_index(s, Q_FINE)] = 0;
     P->q[q_index(s, Q_SPREAD)] = spread_def[s];
     P->q[q_index(s, Q_INTERVAL)] = 0;
@@ -407,11 +407,15 @@ static void run(LV2_Handle h, uint32_t n) {
   for (int v = 0; v < 4; v++)
     if (P->port[P_CUR_FLOW0 + v]) *P->port[P_CUR_FLOW0 + v] = P->q[q_face(P->sel, NV + v)];
   int k = 0, s;
-  float back;
-  for (; k < N_GRAIN_PORTS && gx_grain_info(&P->fx, k, &s, &back); k++)
+  float back, pitch_st;
+  for (; k < N_GRAIN_PORTS && gx_grain_info(&P->fx, k, &s, &back, &pitch_st); k++) {
     if (P->port[P_GRAIN0 + k]) *P->port[P_GRAIN0 + k] = (float)s + clampf(back / 20.0f, 0.0f, 0.999f);
-  for (; k < N_GRAIN_PORTS; k++)
+    if (P->port[P_GRAIN_PITCH0 + k]) *P->port[P_GRAIN_PITCH0 + k] = clampf(pitch_st, -GX_MAX_SEMIS, GX_MAX_SEMIS);
+  }
+  for (; k < N_GRAIN_PORTS; k++) {
     if (P->port[P_GRAIN0 + k]) *P->port[P_GRAIN0 + k] = -1.0f;
+    if (P->port[P_GRAIN_PITCH0 + k]) *P->port[P_GRAIN_PITCH0 + k] = 0.0f;
+  }
 }
 
 static void cleanup(LV2_Handle h) {

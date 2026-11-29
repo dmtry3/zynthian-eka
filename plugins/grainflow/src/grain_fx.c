@@ -24,7 +24,6 @@
 
 #define GUARD 3               /* frames a read stays behind the write head: the cubic reads 2 frames ahead */
 #define MARGIN (GUARD + 2)    /* room given at a grain's start, a little more than GUARD (see stop_at_head) */
-#define TUKEY 0.2f            /* sharp window: share of the grain taken by the two slopes */
 #define LP_MIN 200.0f         /* Filter -1: low-pass at this frequency */
 #define HP_MAX 5000.0f        /* Filter +1: high-pass at this frequency */
 #define PEAK_FALL_S 0.3f      /* input peak meter: fall time */
@@ -70,7 +69,7 @@ void gx_default_params(GxParams* p) {
   memset(p, 0, sizeof *p);
   for (int s = 0; s < GX_STREAMS; s++) {
     GxStream* t = &p->s[s];
-    t->on = s == 0;
+    t->on = s == 1;
     t->pitch = (1 - s) * 12.0f;
     t->offset_ms = 100.0f;
     t->rate_ms = 100.0f;
@@ -103,9 +102,7 @@ int gx_init(GrainFx* x, double sr) {
   for (int i = 0; i <= GX_WIN + 1; i++) {
     float u = (float)i / GX_WIN;
     if (u > 1.0f) u = 1.0f;
-    x->win[0][i] = 0.5f - 0.5f * cosf(2.0f * (float)M_PI * u);
-    float e = u < 0.5f ? u : 1.0f - u;              /* distance from the nearer end */
-    x->win[1][i] = e >= TUKEY / 2 ? 1.0f : 0.5f - 0.5f * cosf((float)M_PI * e / (TUKEY / 2));
+    x->win[i] = 0.5f - 0.5f * cosf(2.0f * (float)M_PI * u);
   }
   gx_reset(x);
   return 0;
@@ -159,12 +156,13 @@ int gx_active(const GrainFx* x) {
   return n;
 }
 
-int gx_grain_info(const GrainFx* x, int k, int* stream, float* seconds_back) {
+int gx_grain_info(const GrainFx* x, int k, int* stream, float* seconds_back, float* pitch_st) {
   for (int i = 0; i < GX_POOL; i++) {
     if (!x->g[i].active) continue;
     if (k-- == 0) {
       *stream = x->g[i].stream;
       *seconds_back = (float)(((double)x->w - x->g[i].pos) / x->sr);
+      if (pitch_st) *pitch_st = fabs(x->g[i].inc) > 0.0 ? (float)(12.0 * log2(fabs(x->g[i].inc))) : 0.0f;
       return 1;
     }
   }
@@ -239,6 +237,7 @@ static double min_off(const GrainFx* x, const GxStream* s, int i, double len, in
 
 float gx_min_offset_ms(const GrainFx* x, const GxParams* p, int s) {
   const GxStream* st = &p->s[s];
+  if (st->reverse >= 1.0f) return (float)(MARGIN * 1000.0 / x->sr);
   int iv = interval_max(st);
   double len = grain_length(x, p, s, iv);
   return (float)(min_off(x, st, s, len, iv) * 1000.0 / x->sr);
@@ -396,7 +395,11 @@ static void spawn(GrainFx* x, const GxParams* p, int s, int t, uint64_t head) {
   taper = fminf(1, fmaxf(taper, (float)(0.002 * x->sr / g->len)));
   g->win_step = (float)GX_WIN / (g->len * taper);
   float mean = 1.0f - taper * 0.5f;
-  float sum = (float)(len / (clampf(st->rate_ms, GX_MIN_RATE_MS, GX_MAX_RATE_MS) * 0.001 * x->sr)) * mean;
+  double rate_ms = p->sync
+      ? gx_div_beats[gx_snap_div(st->rate_ms, x->bpm)] * 60000.0 / x->bpm
+      : clampf(st->rate_ms, GX_MIN_RATE_MS, GX_MAX_RATE_MS);
+  if (rate_ms < GX_MIN_RATE_MS) rate_ms = GX_MIN_RATE_MS;
+  float sum = (float)(len / (rate_ms * 0.001 * x->sr)) * mean;
   float norm = sum > 1.0f ? 1.0f / sum : 1.0f;
   float width = clampf(st->spread, 0.0f, 1.0f);
   float pan = 2.0f * rnd01(x) - 1.0f;
@@ -412,7 +415,7 @@ static void spawn(GrainFx* x, const GxParams* p, int s, int t, uint64_t head) {
    * Only move backwards: neither channel can catch the write head. */
   g->stereo_lag = 0;
   if (width > 0) {
-    double room = buf_ms * 0.001 * x->sr - off - MARGIN;
+    double room = (double)x->frames - GX_CHUNK - MARGIN - off;
     if (back) room -= len * max_ratio(x, st, s, iv);
     if (x->frozen) room -= x->freeze_tail;
     double lag = width * (0.003 + 0.015 * rnd01(x)) * x->sr;
@@ -515,11 +518,17 @@ static void chunk(GrainFx* x, const GxParams* p, const float* il, const float* i
     x->freeze_loop = 0;
     x->hold_mix = 0;
   }
-  if (amount > 0 && amount < 1 && !x->freeze_loop) {
-    x->freeze_loop = 1;
-    x->hold_period = (uint64_t)(clampf(p->buffer_s, 1, GX_MAX_BUFFER_S) * x->sr);
-    x->hold_phase = 0;
-    x->hold_mix = 0;
+  uint64_t want_period = (uint64_t)(clampf(p->buffer_s, 1, GX_MAX_BUFFER_S) * x->sr);
+  if (amount > 0 && amount < 1) {
+    if (!x->freeze_loop) {
+      x->freeze_loop = 1;
+      x->hold_period = want_period;
+      x->hold_phase = 0;
+      x->hold_mix = 0;
+    } else if (x->hold_period != want_period) {
+      x->hold_period = want_period;
+      if (x->hold_phase >= x->hold_period) x->hold_phase %= x->hold_period;
+    }
   }
 
   /* write */
@@ -625,7 +634,7 @@ static void chunk(GrainFx* x, const GxParams* p, const float* il, const float* i
     memset(x->sl[s], 0, sizeof(float) * n);
     memset(x->sr_[s], 0, sizeof(float) * n);
   }
-  const float* win = x->win[0];
+  const float* win = x->win;
   for (int k = 0; k < GX_POOL; k++) {
     GxGrain* g = &x->g[k];
     if (!g->active) continue;

@@ -53,6 +53,8 @@ FACES = ["offset", "rate", "length", "pitch", "reverse", "filter", "spray", "lev
          "scan", "fine", "interval", "spread"]  # port order; pages Grain, Out, Flow
 DIV_NAMES = ["1/64", "1/32T", "1/64.", "1/32", "1/16T", "1/32.", "1/16", "1/8T", "1/16.", "1/8", "1/4T", "1/8.",
              "1/4", "1/2T", "1/4.", "1/2", "1/2.", "1 bar", "2 bars", "4 bars"]          # gx_div_names
+DIV_BEATS = [1 / 16.0, 1 / 12.0, 3 / 32.0, 1 / 8.0, 1 / 6.0, 3 / 16.0, 1 / 4.0, 1 / 3.0,
+             3 / 8.0, 1 / 2.0, 2 / 3.0, 3 / 4.0, 1.0, 4 / 3.0, 3 / 2.0, 2.0, 3.0, 4.0, 8.0, 16.0]
 STREAM_GROUPS = ("g_grain", "g_flow", "g_out")
 MAX_PITCH = 24.0
 BUFFER_MIN, BUFFER_MAX = 1, 8
@@ -93,6 +95,10 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
         self.mod_view = None            # values the mod page was drawn for
         self.mod_boxes = []             # mod page: (x0, y0, x1, y1, kind, arg)
         self.lfo_dots = []
+        self.env_bar = None
+        self.env_bar_box = None
+        self.env_meter = None
+        self.env_meter_box = None
         self.freeze_slid = False         # distinguish a horizontal slide from a full-capture tap
         self.sync_pending = True        # move the Grain/Flow/Out knobs to the selected stream when the plugin is ready
         self.last_stream = None
@@ -281,6 +287,7 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
                 self.tab_view = None
                 self.top_view = self.bottom_view = self.offset_view = self.mod_view = None
                 self.cols, self.grain_items, self.lfo_dots = [], [], []
+                self.env_bar = self.env_bar_box = self.env_meter = self.env_meter_box = None
                 self.bottom_boxes = {}
             self._draw_top()
             self._sample_levels()
@@ -410,9 +417,15 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
 
     def _draw_offset(self):
         s = self._stream()
-        off = self._zval("offset", 100) / 1000.0
+        sync = self._zval("sync", 0) >= 0.5
+        odiv = int(round(self._mon("offset_div", -1)))
+        bpm = self._mon("bpm", 120.0)
+        if sync and 0 <= odiv < len(DIV_BEATS) and bpm > 0:
+            off = DIV_BEATS[odiv] * 60.0 / bpm
+        else:
+            off = self._zval("offset", 100) / 1000.0
         minoff = self._mon("min_offset", 0) / 1000.0
-        view = (self.width, self.height, s, round(off, 3), round(minoff, 3), self._buffer_s())
+        view = (self.width, self.height, s, round(off, 3), round(minoff, 3), self._buffer_s(), sync, odiv, round(bpm, 1))
         if view == self.offset_view:
             return
         self.offset_view = view
@@ -430,6 +443,7 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
         gw = max(3, (x1 - x0) // 120)
         gh = max(4, (y1 - y0) // 20)
         c = self.widget_canvas
+        mons = self.monitors or {}
         for i, item in enumerate(self.grain_items):
             v = self._mon("grain%d" % (i + 1), -1)
             if v < 0:
@@ -437,7 +451,9 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
                 continue
             s = min(int(v), STREAMS - 1)
             back = (v - int(v)) * 20.0
-            pitch = self._zval("s%d_pitch" % (s + 1), 0)
+            pkey = "grain_pitch%d" % (i + 1)
+            pitch = self._mon(pkey) if pkey in mons else self._zval("s%d_pitch" % (s + 1), 0)
+            pitch = min(max(pitch, -MAX_PITCH), MAX_PITCH)
             x = self._x_of(back)
             y = mid - pitch / MAX_PITCH * half
             c.coords(item, x - gw / 2, y - gh / 2, x + gw / 2, y + gh / 2)
@@ -581,6 +597,7 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
             c.delete("mod")
             self.mod_boxes = []
             self.lfo_dots = []
+            self.env_bar = self.env_bar_box = self.env_meter = self.env_meter_box = None
             if self.env_view:
                 c.create_rectangle(lx0, ly0, lx1, ly1, outline=DIM, tags="mod")
                 c.create_text(lx0 + 6, ly0 + bh / 2 + 3, text="Env · Input", anchor="w", font=font,
@@ -591,7 +608,13 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
                 c.create_text((back[0] + back[2]) / 2, (back[1] + back[3]) / 2,
                               text="LFO", font=self._fit_font("LFO", back_w - 8, bfs), fill=LFO_COLORS[0], tags="mod")
                 self.mod_boxes.append((*back, "env_view", None))
-                top = ly0 + bh + 10
+                meter_y0 = ly0 + bh + 7
+                meter_h = 8
+                self.env_meter_box = (lx0 + 5, meter_y0, lx1 - 5, meter_y0 + meter_h)
+                c.create_rectangle(*self.env_meter_box, outline=DIM, fill="#181818", tags="mod")
+                self.env_meter = c.create_rectangle(lx0 + 5, meter_y0, lx0 + 5, meter_y0 + meter_h,
+                                                    outline="", fill=LFO_COLORS[2], tags="mod")
+                top = meter_y0 + meter_h + 6
                 row_h = (ly1 - top - 8) / 3
                 for e, label in enumerate(("Attack", "Release", "Sensitivity")):
                     box = (lx0 + 5, top + row_h * e, lx1 - 5, top + row_h * (e + 1) - 5)
@@ -701,6 +724,9 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
                 cy0 = gtop + l * ch
                 if l == 2:
                     env_box = (gx0, cy0 + 2, gx0 + row_w - 2, cy0 + ch - 2)
+                    self.env_bar_box = env_box
+                    self.env_bar = c.create_rectangle(env_box[0] + 1, env_box[3] - 1, env_box[2] - 1, env_box[3] - 1,
+                                                      outline="", fill="#4a3219", tags="mod")
                     c.create_rectangle(*env_box, outline=LFO_COLORS[2], tags="mod")
                     self.mod_boxes.append((*env_box, "env_view", None))
                 label = "Env" if l == 2 else "LFO\n%d" % (l + 1)
@@ -734,6 +760,13 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
             x = lx1 - 14
             r = 5
             c.coords(dot, x - r, y - r, x + r, y + r)
+        ev = min(max(self._mon("env", 0.0), 0.0), 1.0)
+        if self.env_bar and self.env_bar_box:
+            bx0, by0, bx1, by1 = self.env_bar_box
+            c.coords(self.env_bar, bx0 + 1, by1 - 1 - (by1 - by0 - 2) * ev, bx1 - 1, by1 - 1)
+        if self.env_meter and self.env_meter_box:
+            mx0, my0, mx1, my1 = self.env_meter_box
+            c.coords(self.env_meter, mx0, my0, mx0 + (mx1 - mx0) * ev, my1)
 
     # ---------- touch ----------
     def _hit(self, event):
@@ -875,7 +908,10 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
             self._zset("lfo%d_shape" % (i + 1), (self._lfo_shape(i) + 1) % len(LFO_SHAPES))
             self.mod_view = None
         elif name == "freeze":
-            self._zset("freeze", 0 if self._zval("freeze", 0) >= 0.5 else 1)
+            if time.monotonic() - t0 >= LONG_PRESS and self._zval("freeze_amount", 0) > 0:
+                self._zset("freeze_amount", 0)
+            else:
+                self._zset("freeze", 0 if self._zval("freeze", 0) >= 0.5 else 1)
         elif name == "sync":
             self._zset("sync", 0 if self._zval("sync", 0) >= 0.5 else 1)
         elif name == "lon":

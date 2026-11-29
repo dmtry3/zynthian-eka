@@ -17,21 +17,21 @@ GROUPS = [("g_main", "Main"), ("g_grain", "Grain"), ("g_flow", "Flow"), ("g_out"
 
 # (symbol, name, default, min, max, extra properties, group). Indices 0.. in this order.
 CONTROLS = [
-    ("stream", "Stream", 1, 1, 3, "lv2:portProperty lv2:integer , lv2:enumeration ;\n        "
+    ("stream", "Stream", 2, 1, 3, "lv2:portProperty lv2:integer , lv2:enumeration ;\n        "
      "lv2:scalePoint [ rdfs:label \"1\" ; rdf:value 1 ] , [ rdfs:label \"2\" ; rdf:value 2 ] , "
      "[ rdfs:label \"3\" ; rdf:value 3 ] ;", "g_main"),
     ("mix", "Mix %", 50, 0, 100, "", "g_main"),
     ("feedback", "Feedback %", 0, 0, 95, "", "g_main"),
     ("freeze", "Freeze", 0, 0, 1, "lv2:portProperty lv2:toggled ;", "g_main"),
-    # the selected stream (values of stream 1 by default; the plugin keeps all three)
-    ("offset", "Offset ms", 100, 1, 8000, "lv2:portProperty pprops:logarithmic ;", "g_grain"),
-    ("rate", "Rate ms", 100, 5, 2000, "lv2:portProperty pprops:logarithmic ;", "g_grain"),
-    ("length", "Length ms", 500, 10, 8000, "lv2:portProperty pprops:logarithmic ;", "g_grain"),
-    ("pitch", "Pitch", 12, -24, 24, "lv2:portProperty lv2:integer ;", "g_grain"),
+    # the selected stream (values of stream 2 by default, matching Factory Init; the plugin keeps all three)
+    ("offset", "Offset ms", 250, 1, 8000, "lv2:portProperty pprops:logarithmic ;", "g_grain"),
+    ("rate", "Rate ms", 120, 5, 2000, "lv2:portProperty pprops:logarithmic ;", "g_grain"),
+    ("length", "Length ms", 400, 10, 8000, "lv2:portProperty pprops:logarithmic ;", "g_grain"),
+    ("pitch", "Pitch", 0, -24, 24, "lv2:portProperty lv2:integer ;", "g_grain"),
     ("reverse", "Reverse %", 0, 0, 100, "", "g_out"),
     ("filter", "Filter", 0, -100, 100, "", "g_out"),
     ("spray", "Spray %", 0, 0, 100, "", "g_out"),
-    ("level", "Level dB", 0, -60, 6, "", "g_out"),
+    ("level", "Level dB", -3, -60, 6, "", "g_out"),
     # Flow ports follow the existing input controls; the group priorities place the page before Out.
     ("scan", "Scan %", 0, -200, 200, "", "g_flow"),
     ("fine", "Fine cents", 0, -50, 50, "", "g_flow"),
@@ -39,22 +39,22 @@ CONTROLS = [
      "lv2:portProperty lv2:integer , lv2:enumeration ;\n        lv2:scalePoint " +
      " ,\n        ".join('[ rdfs:label "%s" ; rdf:value %d ]' % (name, i)
                            for i, name in enumerate(gen_presets.INTERVALS)) + " ;", "g_flow"),
-    ("spread", "Spread %", 0, 0, 100, "", "g_flow"),
+    ("spread", "Spread %", 50, 0, 100, "", "g_flow"),
 ]
 
 # The 8 values of a stream (same order as the Grain/Out knobs), then "on".
 VALUES = [("offset", "Offset ms", 1, 8000), ("rate", "Rate ms", 5, 2000), ("length", "Length ms", 10, 8000),
           ("pitch", "Pitch", -24, 24), ("reverse", "Reverse %", 0, 100), ("filter", "Filter", -100, 100),
           ("spray", "Spray %", 0, 100), ("level", "Level dB", -60, 6)]
-DEFAULTS = [[100, 100, 500, 12, 0, 0, 0, 0], [250, 120, 400, 0, 0, 0, -3], [400, 150, 600, -12, 0, 0, 0, -3]]
+DEFAULTS = [[100, 100, 500, 12, 0, 0, 0, 0], [250, 120, 400, 0, 0, 0, 0, -3], [400, 150, 600, -12, 0, 0, 0, -3]]
 SPREAD_DEFAULTS = [0, 50, 50]
 
 MOD_DSTS = ["pitch", "offset", "length", "level"]
 
 OUT_MONITORS = [("peak", "Input peak", 0, 0, 4), ("active", "Active grains", 0, 0, 64),
                 ("loads", "Loads", 0, 0, 1e9), ("min_offset", "Min Offset ms", 0, 0, 10000),
-                ("sel", "Selected stream", 1, 1, 3), ("on_mask", "Streams on", 1, 0, 7)] + \
-               [("cur_" + v[0], "Selected " + v[1], d, v[2], v[3]) for v, d in zip(VALUES, DEFAULTS[0])] + \
+                ("sel", "Selected stream", 2, 1, 3), ("on_mask", "Streams on", 2, 0, 7)] + \
+               [("cur_" + v[0], "Selected " + v[1], d, v[2], v[3]) for v, d in zip(VALUES, DEFAULTS[1])] + \
                [("lfo%d" % (l + 1), "LFO %d" % (l + 1), 0, -1, 1) for l in range(2)] + \
                [("env", "Env", 0, 0, 1), ("bpm", "Tempo", 120, 20, 400),
                 ("rate_div", "Rate note value", -1, -1, 19), ("offset_div", "Offset note value", -1, -1, 19)]
@@ -66,7 +66,7 @@ def params():
     for s in range(STREAMS):
         for (sym, name, lo, hi), d in zip(VALUES, DEFAULTS[s]):
             out.append(("s%d_%s" % (s + 1, sym), "Stream %d %s" % (s + 1, name), "atom:Float", d, lo, hi))
-        out.append(("s%d_on" % (s + 1), "Stream %d on" % (s + 1), "atom:Int", 1 if s == 0 else 0, 0, 1))
+        out.append(("s%d_on" % (s + 1), "Stream %d on" % (s + 1), "atom:Int", 1 if s == 1 else 0, 0, 1))
         out.append(("s%d_fine" % (s + 1), "Stream %d fine cents" % (s + 1), "atom:Float", 0, -50, 50))
         out.append(("s%d_spread" % (s + 1), "Stream %d spread %%" % (s + 1), "atom:Float", SPREAD_DEFAULTS[s], 0, 100))
         out.append(("s%d_interval" % (s + 1), "Stream %d intervals" % (s + 1), "atom:Int", 0, 0, len(gen_presets.INTERVALS) - 1))
@@ -188,7 +188,8 @@ def main():
     mons += [("cur_scan", "Selected scan speed %", 0, -200, 200),
              ("cur_fine", "Selected fine cents", 0, -50, 50),
              ("cur_interval", "Selected intervals", 0, 0, len(gen_presets.INTERVALS) - 1),
-             ("cur_spread", "Selected spread %", 0, 0, 100)]
+             ("cur_spread", "Selected spread %", 50, 0, 100)]
+    mons += [("grain_pitch%d" % (k + 1), "Grain %d pitch" % (k + 1), 0, -36, 36) for k in range(16)]
     for sym, name, d, lo, hi in mons:
         ports.append("""    [
         a lv2:OutputPort , lv2:ControlPort ;

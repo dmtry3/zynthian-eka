@@ -94,7 +94,7 @@
     lv2:symbol "s1_on" ;
     rdfs:label "Stream 1 on" ;
     rdfs:range atom:Int ;
-    lv2:default 1 ; lv2:minimum 0 ; lv2:maximum 1 ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 1 ;
     pprops:notOnGUI true ;
     lv2:portProperty pprops:notOnGUI .
 
@@ -184,7 +184,16 @@
     lv2:symbol "s2_spray" ;
     rdfs:label "Stream 2 Spray %" ;
     rdfs:range atom:Float ;
-    lv2:default -3 ; lv2:minimum 0 ; lv2:maximum 100 ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 100 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/grainflow#s2_level>
+    a lv2:Parameter ;
+    lv2:symbol "s2_level" ;
+    rdfs:label "Stream 2 Level dB" ;
+    rdfs:range atom:Float ;
+    lv2:default -3 ; lv2:minimum -60 ; lv2:maximum 6 ;
     pprops:notOnGUI true ;
     lv2:portProperty pprops:notOnGUI .
 
@@ -193,7 +202,7 @@
     lv2:symbol "s2_on" ;
     rdfs:label "Stream 2 on" ;
     rdfs:range atom:Int ;
-    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 1 ;
+    lv2:default 1 ; lv2:minimum 0 ; lv2:maximum 1 ;
     pprops:notOnGUI true ;
     lv2:portProperty pprops:notOnGUI .
 
@@ -1063,6 +1072,7 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_reverse> ,
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_filter> ,
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_spray> ,
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_level> ,
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_on> ,
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_fine> ,
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_spread> ,
@@ -1162,7 +1172,7 @@
     [
         a lv2:InputPort , lv2:ControlPort ;
         lv2:index 0 ; lv2:symbol "stream" ; lv2:name "Stream" ;
-        lv2:default 1 ; lv2:minimum 1 ; lv2:maximum 3 ;
+        lv2:default 2 ; lv2:minimum 1 ; lv2:maximum 3 ;
         lv2:portProperty lv2:integer , lv2:enumeration ;
         lv2:scalePoint [ rdfs:label "1" ; rdf:value 1 ] , [ rdfs:label "2" ; rdf:value 2 ] , [ rdfs:label "3" ; rdf:value 3 ] ;
         lv2:displayPriority 40 ; pg:group <http://dmtry3.github.io/zynthian-eka/grainflow#g_main> ;
@@ -1189,28 +1199,28 @@
     [
         a lv2:InputPort , lv2:ControlPort ;
         lv2:index 4 ; lv2:symbol "offset" ; lv2:name "Offset ms" ;
-        lv2:default 100 ; lv2:minimum 1 ; lv2:maximum 8000 ;
+        lv2:default 250 ; lv2:minimum 1 ; lv2:maximum 8000 ;
         lv2:portProperty pprops:logarithmic ;
         lv2:displayPriority 40 ; pg:group <http://dmtry3.github.io/zynthian-eka/grainflow#g_grain> ;
     ] ,
     [
         a lv2:InputPort , lv2:ControlPort ;
         lv2:index 5 ; lv2:symbol "rate" ; lv2:name "Rate ms" ;
-        lv2:default 100 ; lv2:minimum 5 ; lv2:maximum 2000 ;
+        lv2:default 120 ; lv2:minimum 5 ; lv2:maximum 2000 ;
         lv2:portProperty pprops:logarithmic ;
         lv2:displayPriority 30 ; pg:group <http://dmtry3.github.io/zynthian-eka/grainflow#g_grain> ;
     ] ,
     [
         a lv2:InputPort , lv2:ControlPort ;
         lv2:index 6 ; lv2:symbol "length" ; lv2:name "Length ms" ;
-        lv2:default 500 ; lv2:minimum 10 ; lv2:maximum 8000 ;
+        lv2:default 400 ; lv2:minimum 10 ; lv2:maximum 8000 ;
         lv2:portProperty pprops:logarithmic ;
         lv2:displayPriority 20 ; pg:group <http://dmtry3.github.io/zynthian-eka/grainflow#g_grain> ;
     ] ,
     [
         a lv2:InputPort , lv2:ControlPort ;
         lv2:index 7 ; lv2:symbol "pitch" ; lv2:name "Pitch" ;
-        lv2:default 12 ; lv2:minimum -24 ; lv2:maximum 24 ;
+        lv2:default 0 ; lv2:minimum -24 ; lv2:maximum 24 ;
         lv2:portProperty lv2:integer ;
         lv2:displayPriority 10 ; pg:group <http://dmtry3.github.io/zynthian-eka/grainflow#g_grain> ;
     ] ,
@@ -1235,7 +1245,7 @@
     [
         a lv2:InputPort , lv2:ControlPort ;
         lv2:index 11 ; lv2:symbol "level" ; lv2:name "Level dB" ;
-        lv2:default 0 ; lv2:minimum -60 ; lv2:maximum 6 ;
+        lv2:default -3 ; lv2:minimum -60 ; lv2:maximum 6 ;
         lv2:displayPriority 10 ; pg:group <http://dmtry3.github.io/zynthian-eka/grainflow#g_out> ;
     ] ,
     [
@@ -1274,7 +1284,7 @@
     [
         a lv2:InputPort , lv2:ControlPort ;
         lv2:index 15 ; lv2:symbol "spread" ; lv2:name "Spread %" ;
-        lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 100 ;
+        lv2:default 50 ; lv2:minimum 0 ; lv2:maximum 100 ;
         lv2:displayPriority 10 ; pg:group <http://dmtry3.github.io/zynthian-eka/grainflow#g_flow> ;
     ] ,
     [
@@ -1330,32 +1340,32 @@
     [
         a lv2:OutputPort , lv2:ControlPort ;
         lv2:index 26 ; lv2:symbol "sel" ; lv2:name "Selected stream" ;
-        lv2:default 1 ; lv2:minimum 1 ; lv2:maximum 3 ;
+        lv2:default 2 ; lv2:minimum 1 ; lv2:maximum 3 ;
     ] ,
     [
         a lv2:OutputPort , lv2:ControlPort ;
         lv2:index 27 ; lv2:symbol "on_mask" ; lv2:name "Streams on" ;
-        lv2:default 1 ; lv2:minimum 0 ; lv2:maximum 7 ;
+        lv2:default 2 ; lv2:minimum 0 ; lv2:maximum 7 ;
     ] ,
     [
         a lv2:OutputPort , lv2:ControlPort ;
         lv2:index 28 ; lv2:symbol "cur_offset" ; lv2:name "Selected Offset ms" ;
-        lv2:default 100 ; lv2:minimum 1 ; lv2:maximum 8000 ;
+        lv2:default 250 ; lv2:minimum 1 ; lv2:maximum 8000 ;
     ] ,
     [
         a lv2:OutputPort , lv2:ControlPort ;
         lv2:index 29 ; lv2:symbol "cur_rate" ; lv2:name "Selected Rate ms" ;
-        lv2:default 100 ; lv2:minimum 5 ; lv2:maximum 2000 ;
+        lv2:default 120 ; lv2:minimum 5 ; lv2:maximum 2000 ;
     ] ,
     [
         a lv2:OutputPort , lv2:ControlPort ;
         lv2:index 30 ; lv2:symbol "cur_length" ; lv2:name "Selected Length ms" ;
-        lv2:default 500 ; lv2:minimum 10 ; lv2:maximum 8000 ;
+        lv2:default 400 ; lv2:minimum 10 ; lv2:maximum 8000 ;
     ] ,
     [
         a lv2:OutputPort , lv2:ControlPort ;
         lv2:index 31 ; lv2:symbol "cur_pitch" ; lv2:name "Selected Pitch" ;
-        lv2:default 12 ; lv2:minimum -24 ; lv2:maximum 24 ;
+        lv2:default 0 ; lv2:minimum -24 ; lv2:maximum 24 ;
     ] ,
     [
         a lv2:OutputPort , lv2:ControlPort ;
@@ -1375,7 +1385,7 @@
     [
         a lv2:OutputPort , lv2:ControlPort ;
         lv2:index 35 ; lv2:symbol "cur_level" ; lv2:name "Selected Level dB" ;
-        lv2:default 0 ; lv2:minimum -60 ; lv2:maximum 6 ;
+        lv2:default -3 ; lv2:minimum -60 ; lv2:maximum 6 ;
     ] ,
     [
         a lv2:OutputPort , lv2:ControlPort ;
@@ -1515,5 +1525,85 @@
     [
         a lv2:OutputPort , lv2:ControlPort ;
         lv2:index 63 ; lv2:symbol "cur_spread" ; lv2:name "Selected spread %" ;
-        lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 100 ;
+        lv2:default 50 ; lv2:minimum 0 ; lv2:maximum 100 ;
+    ] ,
+    [
+        a lv2:OutputPort , lv2:ControlPort ;
+        lv2:index 64 ; lv2:symbol "grain_pitch1" ; lv2:name "Grain 1 pitch" ;
+        lv2:default 0 ; lv2:minimum -36 ; lv2:maximum 36 ;
+    ] ,
+    [
+        a lv2:OutputPort , lv2:ControlPort ;
+        lv2:index 65 ; lv2:symbol "grain_pitch2" ; lv2:name "Grain 2 pitch" ;
+        lv2:default 0 ; lv2:minimum -36 ; lv2:maximum 36 ;
+    ] ,
+    [
+        a lv2:OutputPort , lv2:ControlPort ;
+        lv2:index 66 ; lv2:symbol "grain_pitch3" ; lv2:name "Grain 3 pitch" ;
+        lv2:default 0 ; lv2:minimum -36 ; lv2:maximum 36 ;
+    ] ,
+    [
+        a lv2:OutputPort , lv2:ControlPort ;
+        lv2:index 67 ; lv2:symbol "grain_pitch4" ; lv2:name "Grain 4 pitch" ;
+        lv2:default 0 ; lv2:minimum -36 ; lv2:maximum 36 ;
+    ] ,
+    [
+        a lv2:OutputPort , lv2:ControlPort ;
+        lv2:index 68 ; lv2:symbol "grain_pitch5" ; lv2:name "Grain 5 pitch" ;
+        lv2:default 0 ; lv2:minimum -36 ; lv2:maximum 36 ;
+    ] ,
+    [
+        a lv2:OutputPort , lv2:ControlPort ;
+        lv2:index 69 ; lv2:symbol "grain_pitch6" ; lv2:name "Grain 6 pitch" ;
+        lv2:default 0 ; lv2:minimum -36 ; lv2:maximum 36 ;
+    ] ,
+    [
+        a lv2:OutputPort , lv2:ControlPort ;
+        lv2:index 70 ; lv2:symbol "grain_pitch7" ; lv2:name "Grain 7 pitch" ;
+        lv2:default 0 ; lv2:minimum -36 ; lv2:maximum 36 ;
+    ] ,
+    [
+        a lv2:OutputPort , lv2:ControlPort ;
+        lv2:index 71 ; lv2:symbol "grain_pitch8" ; lv2:name "Grain 8 pitch" ;
+        lv2:default 0 ; lv2:minimum -36 ; lv2:maximum 36 ;
+    ] ,
+    [
+        a lv2:OutputPort , lv2:ControlPort ;
+        lv2:index 72 ; lv2:symbol "grain_pitch9" ; lv2:name "Grain 9 pitch" ;
+        lv2:default 0 ; lv2:minimum -36 ; lv2:maximum 36 ;
+    ] ,
+    [
+        a lv2:OutputPort , lv2:ControlPort ;
+        lv2:index 73 ; lv2:symbol "grain_pitch10" ; lv2:name "Grain 10 pitch" ;
+        lv2:default 0 ; lv2:minimum -36 ; lv2:maximum 36 ;
+    ] ,
+    [
+        a lv2:OutputPort , lv2:ControlPort ;
+        lv2:index 74 ; lv2:symbol "grain_pitch11" ; lv2:name "Grain 11 pitch" ;
+        lv2:default 0 ; lv2:minimum -36 ; lv2:maximum 36 ;
+    ] ,
+    [
+        a lv2:OutputPort , lv2:ControlPort ;
+        lv2:index 75 ; lv2:symbol "grain_pitch12" ; lv2:name "Grain 12 pitch" ;
+        lv2:default 0 ; lv2:minimum -36 ; lv2:maximum 36 ;
+    ] ,
+    [
+        a lv2:OutputPort , lv2:ControlPort ;
+        lv2:index 76 ; lv2:symbol "grain_pitch13" ; lv2:name "Grain 13 pitch" ;
+        lv2:default 0 ; lv2:minimum -36 ; lv2:maximum 36 ;
+    ] ,
+    [
+        a lv2:OutputPort , lv2:ControlPort ;
+        lv2:index 77 ; lv2:symbol "grain_pitch14" ; lv2:name "Grain 14 pitch" ;
+        lv2:default 0 ; lv2:minimum -36 ; lv2:maximum 36 ;
+    ] ,
+    [
+        a lv2:OutputPort , lv2:ControlPort ;
+        lv2:index 78 ; lv2:symbol "grain_pitch15" ; lv2:name "Grain 15 pitch" ;
+        lv2:default 0 ; lv2:minimum -36 ; lv2:maximum 36 ;
+    ] ,
+    [
+        a lv2:OutputPort , lv2:ControlPort ;
+        lv2:index 79 ; lv2:symbol "grain_pitch16" ; lv2:name "Grain 16 pitch" ;
+        lv2:default 0 ; lv2:minimum -36 ; lv2:maximum 36 ;
     ] .
