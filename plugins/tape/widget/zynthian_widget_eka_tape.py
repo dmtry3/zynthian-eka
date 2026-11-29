@@ -373,6 +373,7 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
         self.widget_canvas.bind("<ButtonRelease-1>", self._on_release)
         self.cv = _Frame(self.widget_canvas)  # всё рисование — через него
         self.drag = None          # (вид, символ, прямоугольник) пока палец на фейдере или панораме
+        self._block_release = False  # гасить всплытие release в Zynthian после drag/sdrag
         self.speed_slot = None    # открыт экран Speed этой дорожки (0..5)
         self.trim_slot = None     # открыт экран Trim (начало/конец лупа) этой дорожки (0..5)
         self.trim_snap = 0        # привязка маркеров Trim: 0 FREE, 1 BEAT, 2 BAR
@@ -430,6 +431,16 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
         self._zset(sym, 0)
         return self._zset(sym, value)
 
+    def _zpulse(self, sym):
+        """Короткий импульс 0 -> 1 -> 0 на порту-кнопке (rec): плагин ловит фронт 0 -> 1."""
+        if self._zval(sym):
+            self._zset(sym, 0)
+            self.after(40, lambda: self._zset(sym, 1))
+            self.after(120, lambda: self._zset(sym, 0))
+        else:
+            self._zset(sym, 1)
+            self.after(80, lambda: self._zset(sym, 0))
+
     def _zfloat(self, sym, default=0.0):
         try:
             return float(self.processor.controllers_dict[sym].value)
@@ -466,13 +477,15 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
 
     def _on_press(self, event):
         self._cancel_track_hold()
+        self._block_release = False
         for (x0, y0, x1, y1, what, arg) in self.hits:
             if x0 <= event.x <= x1 and y0 <= event.y <= y1:
                 if what in ("sseg", "ssl", "sdef", "sbody"):
                     # что это было, станет ясно по движению пальца: прокрутка или ползунок
                     self.sdrag = {"what": what, "arg": arg, "x": event.x, "y": event.y,
                                   "scroll": self.s_scroll, "mode": None}
-                    return
+                    self._block_release = True
+                    return "break"
                 if what == "speed":  # метка скорости у дорожки: экран Speed
                     self.speed_slot = arg
                     self.trim_slot = None
@@ -558,8 +571,9 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
                         self.last_tap = (key, now)
                         self.drag = (what, arg, (x0, y0, x1, y1))
                         self._drag_to(event)
+                    self._block_release = True
                     self.refresh_gui()
-                    return
+                    return "break"
                 if what == "trimwave":
                     trk_num, wx0, wx1, wy0, wy1, ta, tb, beats, bpb, quant, ln, v0, v1 = arg
                     vspan = max(1e-4, v1 - v0)
@@ -574,8 +588,9 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
                         which = "a" if abs(event.x - xa) <= abs(event.x - xb) else "b"
                     self.drag = ("trim", (which, trk_num, beats, bpb, quant, ln, v0, v1), (wx0, wy0, wx1, wy1))
                     self._drag_to(event)
+                    self._block_release = True
                     self.refresh_gui()
-                    return
+                    return "break"
                 if what == "sclose":
                     self.speed_slot = None
                     self.refresh_gui()
@@ -623,8 +638,9 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
                 if what in ("sslider", "pslider"):
                     self.drag = (what, arg, (x0, y0, x1, y1))
                     self._drag_to(event)
+                    self._block_release = True
                     self.refresh_gui()
-                    return
+                    return "break"
                 if what in ("fader", "pan"):
                     now = time.monotonic()
                     key = (what, arg)
@@ -636,12 +652,15 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
                         self.last_tap = (key, now)
                         self.drag = (what, arg, (x0, y0, x1, y1))
                         self._drag_to(event)
+                    self._block_release = True
                     self.refresh_gui()
-                    return
+                    return "break"
                 if what == "chm":
                     self._zset(arg, (self._zval(arg) + 1) % 3)  # ST -> L -> R
                 elif what == "mute":
                     self._zcmd("tmute", arg)
+                elif what == "rec":
+                    self._zpulse("rec")
                 elif what == "solo":
                     self._zcmd("tsolo", arg)
                 elif what == "lim":
@@ -748,10 +767,11 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
                 self._slide(d["arg"], event.x)
             if d["mode"]:
                 self._draw()
-            return
+            return "break"
         if self.drag:
             self._drag_to(event)
             self._draw()
+            return "break"
 
     def _on_release(self, event):
         if self.track_hold:
@@ -761,6 +781,8 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
                 self._zcmd("tsel", th["slot"] + 1)
                 self.refresh_gui()
             return
+        block = self._block_release or bool(self.drag) or bool(self.sdrag)
+        self._block_release = False
         self.drag = None
         d, self.sdrag = self.sdrag, None
         if d and d["mode"] is None and event is not None:  # простое касание
@@ -780,6 +802,8 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
                 else:
                     self.last_tap = (("sdef", sym), now)
             self.refresh_gui()
+        if block:
+            return "break"
 
     # ---------- текст, который всегда влезает в свою клетку ----------
     def _family(self):
@@ -1176,10 +1200,14 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
                 label = "%.2f×" % sp if abs(pt) < 1e-3 else "%.2f× %s" % (sp, pitch_label(pt))
                 self._text(pcx, cy + u * 0.37, label, u * 0.8, u * 0.22, ORANGE if changed else DIM, bold=changed)
                 self.hits.append((x0 + part_w, cy + u * 0.22, x0 + part_w + u * 0.85, cy + u * 0.5, "speed", i))
-                # быстрый Mute: тап по кругу позиции на уже активной играющей дорожке
+                # быстрый Mute: тап по кругу позиции на уже активной играющей дорожке;
+                # быстрый Rec: тап по кругу позиции на уже активной пустой дорожке
                 if active and has_loop:
                     self.hits.append((pcx - pie_r * 1.25, pcy - pie_r * 1.25,
                                       pcx + pie_r * 1.25, pcy + pie_r * 1.25, "mute", i + 1))
+                elif active and state == ST_EMPTY:
+                    self.hits.append((pcx - pie_r * 1.25, pcy - pie_r * 1.25,
+                                      pcx + pie_r * 1.25, pcy + pie_r * 1.25, "rec", i + 1))
                 # касание (этап 7б): точка — переход в парт i, остальная строка — выбор (долгий тап — Trim)
                 # (метка скорости и круг выше в списке: они проверяются первыми)
                 self.hits.append((x0, ry0, x0 + part_w, ry1, "psel", i + 1))
