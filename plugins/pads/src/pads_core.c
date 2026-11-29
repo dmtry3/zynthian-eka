@@ -465,9 +465,10 @@ void ep_core_hold_stop(EpCore* c, int slot) {
   c->rpt_timer[slot] = 0.0;
 }
 
-void ep_core_release(EpCore* c, int pad) {
+static void release_pad_voices(EpCore* c, int pad, int depth) {
   if (pad < 0 || pad >= EP_PADS) return;
-  float fstep = 1.0f / (float)(c->sr * 0.012 + 1.0);
+  /* 25 ms S-curve release avoids clicks on low-frequency and sustain samples */
+  float fstep = 1.0f / (float)(c->sr * 0.025 + 1.0);
   for (int i = 0; i < EP_VOICES; i++) {
     EpVoice* v = &c->voices[i];
     if (v->active && v->pad == pad && v->gate_mode && !v->released) {
@@ -478,6 +479,17 @@ void ep_core_release(EpCore* c, int pad) {
       }
     }
   }
+  const EpPadParams* p = &c->pad[pad];
+  if (depth < 2 && p->link_pad >= 1 && p->link_pad <= EP_PADS && p->link_mode == EP_LINK_LAYER) {
+    int target = p->link_pad - 1;
+    if (target != pad) {
+      release_pad_voices(c, target, depth + 1);
+    }
+  }
+}
+
+void ep_core_release(EpCore* c, int pad) {
+  release_pad_voices(c, pad, 0);
 }
 
 /* ---------- Step Sequencer ---------- */
@@ -1145,7 +1157,11 @@ static void render_voices(EpCore* c, float* out_l, float* out_r,
         if (v->atk_env > 1.0f) v->atk_env = 1.0f;
       }
 
-      float amp = v->atk_env * v->env * v->fade;
+      float fg = v->fade;
+      if (v->fade_step > 0.0f) {
+        fg = fg * fg * (3.0f - 2.0f * fg);
+      }
+      float amp = v->atk_env * v->env * fg;
       float ol = l * amp * gain_l;
       float or_ = r * amp * gain_r;
       ol_buf[i] += ol;

@@ -4972,7 +4972,8 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                 self.drag_info = None
                 self._send_cmd(CMD_SET_MOD_AMT, a=5, b=pad_i, c=10, val=0)
                 rpt_div = int(self.shm_hdr[19]) if (self.shm_hdr and len(self.shm_hdr) >= 30) else 0
-                if rpt_div == 0 and (time.monotonic() - t0) >= 0.40:
+                pad_mode = int(self.pads_data[pad_i][6]) if (self.pads_data and 0 <= pad_i < len(self.pads_data)) else 0
+                if rpt_div == 0 and pad_mode not in (1, 3, 4) and (time.monotonic() - t0) >= 0.40:
                     mask = int(round(self._zval("mute_mask", 0)))
                     self._zset("mute_mask", mask ^ (1 << pad_i))
                     self.refresh_gui()
