@@ -122,6 +122,12 @@ states through lilv to check sample paths. Pads LV2 State mapping is covered by 
 It also runs the four native bypass implementations from the packaged binaries, checking the fade,
 unprocessed output, state round-trips, legacy states and audio buffers shared between input and output.
 
+`python3 tools/check-q4-widget.py` checks Q-4 touch gestures and display performance without
+a running host or Tk display. Its canvas items persist through mode changes and resizes;
+idle frames send no canvas commands, and telemetry changes do not recalculate the EQ response.
+Q-4 uses the host's monitor/update lifecycle. This does not yet resolve the separate shared-memory
+transports and redraw issues in other Eka widgets.
+
 ### Host limitation: first user bank
 
 The current Tomita `zynthian_engine_jalv.create_user_bank()` opens the user's manifest before

@@ -228,7 +228,12 @@ def eval_stages_db(stages, f_hz, sr=SAMPLE_RATE):
 class zynthian_widget_eka_q4(zynthian_widget_base.zynthian_widget_base):
     def __init__(self, parent):
         super().__init__(parent)
-        self.next_tick = 0.0
+        self._next_sample = 0.0
+        self._levels = (SPEC_FLOOR, SPEC_FLOOR)
+        self._items = {}
+        self._render_key = None
+        self._curve_key = None
+        self._curves = ([], [])
         self.selected_band = 0
         self.last_group = None
         self.saved_types = [0, 0, 0, 0]
@@ -253,12 +258,19 @@ class zynthian_widget_eka_q4(zynthian_widget_base.zynthian_widget_base):
         self.widget_canvas.bind("<B1-Motion>", self._on_motion)
         self.widget_canvas.bind("<ButtonRelease-1>", self._on_release)
 
-    def update(self):
-        now = time.monotonic()
-        if now < self.next_tick:
-            return
-        self.next_tick = now + REFRESH_SEC
-        super().update()
+    def _item(self, key, kind, *coords, **options):
+        """Keep a named canvas item; send only changed geometry and appearance to Tk."""
+        previous = self._items.get(key)
+        if previous is None:
+            item = getattr(self.widget_canvas, "create_" + kind)(*coords, **options)
+        else:
+            item, old_coords, old_options = previous
+            if coords != old_coords:
+                self.widget_canvas.coords(item, *coords)
+            changed = {k: v for k, v in options.items() if old_options.get(k) != v}
+            if changed:
+                self.widget_canvas.itemconfigure(item, **changed)
+        self._items[key] = (item, coords, options)
 
     def on_size(self, event):
         if not super().on_size(event):
@@ -372,27 +384,37 @@ class zynthian_widget_eka_q4(zynthian_widget_base.zynthian_widget_base):
         return -DB_RANGE + t * (2.0 * DB_RANGE)
 
     def _pull_telemetry(self):
-        in_db = _clamp(float(self.monitors.get("in_peak", SPEC_FLOOR)), SPEC_FLOOR, 12.0)
-        out_db = _clamp(float(self.monitors.get("out_peak", SPEC_FLOOR)), SPEC_FLOOR, 12.0)
+        monitors = self.monitors or {}
+        in_db = _clamp(float(monitors.get("in_peak", SPEC_FLOOR)), SPEC_FLOOR, 12.0)
+        out_db = _clamp(float(monitors.get("out_peak", SPEC_FLOOR)), SPEC_FLOOR, 12.0)
         self.hold_in = in_db if in_db >= self.hold_in else max(in_db, self.hold_in - 1.2)
         self.hold_out = out_db if out_db >= self.hold_out else max(out_db, self.hold_out - 1.2)
 
         for i in range(SPEC_BINS):
-            raw = _clamp(float(self.monitors.get(f"spec_{i}", SPEC_FLOOR)), SPEC_FLOOR, 0.0)
+            raw = _clamp(float(monitors.get(f"spec_{i}", SPEC_FLOOR)), SPEC_FLOOR, 0.0)
             prev = self.spec_smooth[i]
-            self.spec_smooth[i] = raw if raw >= prev else prev - 2.2
+            self.spec_smooth[i] = raw if raw >= prev else max(raw, prev - 2.2)
         return in_db, out_db
 
     def refresh_gui(self):
+        if not self.processor:
+            return
         self._follow_page()
         cv = self.widget_canvas
         w = max(240, int(self.width or cv.winfo_width() or 640))
         h = max(180, int(self.height or cv.winfo_height() or 380))
         st = self._read_state()
         bypassed = st["bypass"] >= 0.5
-        in_db, out_db = self._pull_telemetry()
+        now = time.monotonic()
+        if now >= self._next_sample:
+            self._next_sample = now + REFRESH_SEC
+            self._levels = self._pull_telemetry()
+        in_db, out_db = self._levels
+        render_key = (w, h, self.selected_band, tuple(st.values()),
+                      tuple(self.spec_smooth), self.hold_in, self.hold_out, in_db, out_db)
+        if render_key == self._render_key:
+            return
 
-        cv.delete("all")
         self.hit_rects.clear()
         self.node_pos.clear()
 
@@ -408,19 +430,19 @@ class zynthian_widget_eka_q4(zynthian_widget_base.zynthian_widget_base):
         self.graph_box = (gx0, gy0, gx1, gy1)
 
         # Graph background & grid
-        cv.create_rectangle(gx0, gy0, gx1, gy1, fill=PANEL_BG, outline=LINE_DIM, width=1)
+        self._item("graph", "rectangle", gx0, gy0, gx1, gy1, fill=PANEL_BG, outline=LINE_DIM, width=1)
         for db in (-12, -6, 0, 6, 12):
             yy = self._db_to_y(db, gy0, gy1)
-            cv.create_line(gx0, yy, gx1, yy, fill=ZERO_COL if db == 0 else GRID_COL,
+            self._item(f"db_grid_{db}", "line", gx0, yy, gx1, yy, fill=ZERO_COL if db == 0 else GRID_COL,
                            width=1.5 if db == 0 else 1)
-            cv.create_text(gx0 - 4, yy, text=f"{db:+d}" if db else "0", anchor="e",
+            self._item(f"db_label_{db}", "text", gx0 - 4, yy, text=f"{db:+d}" if db else "0", anchor="e",
                            fill=LABEL_DIM, font=("TkDefaultFont", 8))
 
         for fr, lbl in ((50, "50"), (100, "100"), (200, "200"), (500, "500"),
                         (1000, "1k"), (2000, "2k"), (5000, "5k"), (10000, "10k")):
             xx = self._freq_to_x(fr, gx0, gx1)
-            cv.create_line(xx, gy0, xx, gy1, fill=GRID_COL, width=1)
-            cv.create_text(xx, gy1 - 3, text=lbl, anchor="s", fill=LABEL_DIM, font=("TkDefaultFont", 8))
+            self._item(f"freq_grid_{fr}", "line", xx, gy0, xx, gy1, fill=GRID_COL, width=1)
+            self._item(f"freq_label_{fr}", "text", xx, gy1 - 3, text=lbl, anchor="s", fill=LABEL_DIM, font=("TkDefaultFont", 8))
 
         # 24-bin live spectrum silhouette behind EQ curve
         spec_pts = [gx0, gy1]
@@ -434,50 +456,55 @@ class zynthian_widget_eka_q4(zynthian_widget_base.zynthian_widget_base):
             spec_pts.extend((xx, yy))
             spec_line.extend((xx, yy))
         spec_pts.extend((gx1, gy1))
-        cv.create_polygon(*spec_pts, fill=BYP_SPEC_F if bypassed else SPEC_FILL, outline="")
-        cv.create_line(*spec_line, fill=BYP_SPEC_L if bypassed else SPEC_LINE, width=1.2)
+        self._item("spectrum_fill", "polygon", *spec_pts, fill=BYP_SPEC_F if bypassed else SPEC_FILL, outline="")
+        self._item("spectrum_line", "line", *spec_line, fill=BYP_SPEC_L if bypassed else SPEC_LINE, width=1.2)
 
         # EQ response curves (selected band highlight + total response)
-        g_stages, b_stages = build_stage_coeffs(st)
-        all_stages = list(g_stages)
-        for bs in b_stages:
-            all_stages.extend(bs)
+        curve_key = (tuple(st.values()), self.selected_band, gx0, gy0, gx1, gy1)
+        if curve_key != self._curve_key:
+            g_stages, b_stages = build_stage_coeffs(st)
+            all_stages = list(g_stages)
+            for bs in b_stages:
+                all_stages.extend(bs)
 
-        n_pts = 84
-        sel_pts = []
-        tot_pts = []
-        sel_stages = b_stages[self.selected_band]
-        for i in range(n_pts + 1):
-            t = i / float(n_pts)
-            f = F_MIN * ((F_MAX / F_MIN) ** t)
-            xx = gx0 + t * (gx1 - gx0)
-            if sel_stages:
-                sdb = eval_stages_db(sel_stages, f)
-                sel_pts.extend((xx, self._db_to_y(sdb, gy0, gy1)))
-            tdb = eval_stages_db(all_stages, f)
-            tot_pts.extend((xx, self._db_to_y(tdb, gy0, gy1)))
+            n_pts = 84
+            sel_pts = []
+            tot_pts = []
+            sel_stages = b_stages[self.selected_band]
+            for i in range(n_pts + 1):
+                t = i / float(n_pts)
+                f = F_MIN * ((F_MAX / F_MIN) ** t)
+                xx = gx0 + t * (gx1 - gx0)
+                if sel_stages:
+                    sdb = eval_stages_db(sel_stages, f)
+                    sel_pts.extend((xx, self._db_to_y(sdb, gy0, gy1)))
+                tdb = eval_stages_db(all_stages, f)
+                tot_pts.extend((xx, self._db_to_y(tdb, gy0, gy1)))
 
-        if sel_pts:
-            sel_col = BYP_SEL if bypassed else BAND_SPECS[self.selected_band][1]
-            cv.create_line(*sel_pts, fill=sel_col, width=1.5, dash=(4, 2))
-        cv.create_line(*tot_pts, fill=BYP_CURVE if bypassed else CURVE_COL, width=2.4)
+            self._curves = sel_pts, tot_pts
+            self._curve_key = curve_key
+        sel_pts, tot_pts = self._curves
+        sel_col = BYP_SEL if bypassed else BAND_SPECS[self.selected_band][1]
+        self._item("selected_curve", "line", *(sel_pts or [gx0, gy0, gx0, gy0]),
+                   fill=sel_col, width=1.5, dash=(4, 2), state="normal" if sel_pts else "hidden")
+        self._item("total_curve", "line", *tot_pts, fill=BYP_CURVE if bypassed else CURVE_COL, width=2.4)
 
         # HPF & LPF edge handles on 0 dB line
         y0db = self._db_to_y(0.0, gy0, gy1)
         cut_c = BYP_NODE if bypassed else CUT_COL
         hpf_active = st["hpf_freq"] > 20.5
         hx = self._freq_to_x(st["hpf_freq"], gx0, gx1)
-        cv.create_oval(hx - 8, y0db - 8, hx + 8, y0db + 8,
+        self._item("hpf_node", "oval", hx - 8, y0db - 8, hx + 8, y0db + 8,
                        fill=cut_c if hpf_active else PANEL_BG, outline=cut_c, width=1.5)
-        cv.create_text(hx, y0db, text="H", fill="#111" if hpf_active else cut_c,
+        self._item("hpf_label", "text", hx, y0db, text="H", fill="#111" if hpf_active else cut_c,
                        font=("TkDefaultFont", 8, "bold"))
         self.node_pos["hpf"] = (hx, y0db)
 
         lpf_active = st["lpf_freq"] < 19900.0
         lx = self._freq_to_x(st["lpf_freq"], gx0, gx1)
-        cv.create_oval(lx - 8, y0db - 8, lx + 8, y0db + 8,
+        self._item("lpf_node", "oval", lx - 8, y0db - 8, lx + 8, y0db + 8,
                        fill=cut_c if lpf_active else PANEL_BG, outline=cut_c, width=1.5)
-        cv.create_text(lx, y0db, text="L", fill="#111" if lpf_active else cut_c,
+        self._item("lpf_label", "text", lx, y0db, text="L", fill="#111" if lpf_active else cut_c,
                        font=("TkDefaultFont", 8, "bold"))
         self.node_pos["lpf"] = (lx, y0db)
 
@@ -493,16 +520,16 @@ class zynthian_widget_eka_q4(zynthian_widget_base.zynthian_widget_base):
             r = 13 if idx == self.selected_band else 10
             node_col = BYP_NODE if bypassed else col
             sel_ring = BYP_HI if bypassed else LABEL_HI
-            if solo_b == idx + 1 and not bypassed:
-                cv.create_oval(nx - r - 4, ny - r - 4, nx + r + 4, ny + r + 4,
-                               fill="", outline=SOLO_COL, width=2)
-            cv.create_oval(
+            self._item(f"solo_ring_{idx}", "oval", nx - r - 4, ny - r - 4, nx + r + 4, ny + r + 4,
+                       fill="", outline=SOLO_COL, width=2,
+                       state="normal" if solo_b == idx + 1 and not bypassed else "hidden")
+            self._item(f"band_node_{idx}", "oval",
                 nx - r, ny - r, nx + r, ny + r,
                 fill=PANEL_BG if is_off else node_col,
                 outline=sel_ring if idx == self.selected_band else node_col,
                 width=2.2 if idx == self.selected_band else 1.4,
             )
-            cv.create_text(
+            self._item(f"band_label_{idx}", "text",
                 nx, ny, text=str(idx + 1),
                 fill=node_col if is_off else "#101318",
                 font=("TkDefaultFont", 9, "bold"),
@@ -520,10 +547,9 @@ class zynthian_widget_eka_q4(zynthian_widget_base.zynthian_widget_base):
                 badges.append(f"SCALE {st['scale_pct']:.0f}%")
             if solo_b > 0:
                 badges.append(f"SOLO B{solo_b}")
-        if badges:
-            cv.create_text(gx1 - 6, gy0 + 6, text=" · ".join(badges), anchor="ne",
-                           fill=BYP_HI if bypassed else (SOLO_COL if solo_b > 0 else LABEL_HI),
-                           font=("TkDefaultFont", 8, "bold"))
+        self._item("badge", "text", gx1 - 6, gy0 + 6, text=" · ".join(badges), anchor="ne",
+                   fill=BYP_HI if bypassed else (SOLO_COL if solo_b > 0 else LABEL_HI),
+                   font=("TkDefaultFont", 8, "bold"), state="normal" if badges else "hidden")
 
         # Vertical IN / OUT peak meters on the right
         mx0 = gx1 + 6
@@ -534,15 +560,15 @@ class zynthian_widget_eka_q4(zynthian_widget_base.zynthian_widget_base):
         )):
             bx0 = mx0 + mi * (mw + 4)
             bx1 = bx0 + mw
-            cv.create_rectangle(bx0, gy0, bx1, gy1 - 12, fill=PANEL_BG, outline=LINE_DIM, width=1)
+            self._item(f"meter_bg_{mi}", "rectangle", bx0, gy0, bx1, gy1 - 12, fill=PANEL_BG, outline=LINE_DIM, width=1)
             norm = _clamp((val - SPEC_FLOOR) / (6.0 - SPEC_FLOOR), 0.0, 1.0)
             my = (gy1 - 12) - norm * (gy1 - 12 - gy0)
             bar_col = BYP_METER if bypassed else (HOT_RED if val > -0.5 else col)
-            cv.create_rectangle(bx0 + 1, my, bx1 - 1, gy1 - 13, fill=bar_col, outline="")
+            self._item(f"meter_bar_{mi}", "rectangle", bx0 + 1, my, bx1 - 1, gy1 - 13, fill=bar_col, outline="")
             hnorm = _clamp((hold - SPEC_FLOOR) / (6.0 - SPEC_FLOOR), 0.0, 1.0)
             hy = (gy1 - 12) - hnorm * (gy1 - 12 - gy0)
-            cv.create_line(bx0 + 1, hy, bx1 - 1, hy, fill=BYP_HI if bypassed else LABEL_HI, width=2)
-            cv.create_text((bx0 + bx1) * 0.5, gy1 - 5, text=lbl, fill=LABEL_DIM, font=("TkDefaultFont", 7, "bold"))
+            self._item(f"meter_hold_{mi}", "line", bx0 + 1, hy, bx1 - 1, hy, fill=BYP_HI if bypassed else LABEL_HI, width=2)
+            self._item(f"meter_label_{mi}", "text", (bx0 + bx1) * 0.5, gy1 - 5, text=lbl, fill=LABEL_DIM, font=("TkDefaultFont", 7, "bold"))
 
         # Selected-band info strip + touch Q slider
         iy0 = gy1 + 4
@@ -557,16 +583,16 @@ class zynthian_widget_eka_q4(zynthian_widget_base.zynthian_widget_base):
         qx0 = gx0 + (gx1 - gx0) * 0.62
         qx1 = w - pad
         self.q_bar_box = (qx0, iy0, qx1, iy1)
-        cv.create_rectangle(pad, iy0, qx0 - 6, iy1, fill=PANEL_BG, outline=LINE_DIM, width=1)
-        cv.create_text(pad + 8, (iy0 + iy1) * 0.5, text=info_txt, anchor="w",
+        self._item("info_bg", "rectangle", pad, iy0, qx0 - 6, iy1, fill=PANEL_BG, outline=LINE_DIM, width=1)
+        self._item("info_text", "text", pad + 8, (iy0 + iy1) * 0.5, text=info_txt, anchor="w",
                        fill=BYP_HI if bypassed else sb_col, font=("TkDefaultFont", 9, "bold"))
 
         # Interactive Q bar
-        cv.create_rectangle(qx0, iy0, qx1, iy1, fill=PANEL_BG, outline=LINE_DIM, width=1)
+        self._item("q_bg", "rectangle", qx0, iy0, qx1, iy1, fill=PANEL_BG, outline=LINE_DIM, width=1)
         qt = math.log(_clamp(st[f"{spfx}_q"], qmin, qmax) / qmin) / math.log(qmax / qmin)
-        cv.create_rectangle(qx0 + 1, iy0 + 1, qx0 + 1 + qt * (qx1 - qx0 - 2), iy1 - 1,
+        self._item("q_bar", "rectangle", qx0 + 1, iy0 + 1, qx0 + 1 + qt * (qx1 - qx0 - 2), iy1 - 1,
                             fill=BYP_BAR if bypassed else "#22384c", outline="")
-        cv.create_text((qx0 + qx1) * 0.5, (iy0 + iy1) * 0.5, text=f"Q {st[f'{spfx}_q']:.2f}",
+        self._item("q_label", "text", (qx0 + qx1) * 0.5, (iy0 + iy1) * 0.5, text=f"Q {st[f'{spfx}_q']:.2f}",
                        fill=BYP_HI if bypassed else LABEL_HI, font=("TkDefaultFont", 9, "bold"))
 
         # Bottom touch buttons: 1 | 2 | 3 | 4 | TYPE | SOLO | AUTO (long press = BYPASS)
@@ -594,9 +620,10 @@ class zynthian_widget_eka_q4(zynthian_widget_base.zynthian_widget_base):
             fill = col if active else BUTTON_BG
             outline = col if (active or not dimmed) else LINE_DIM
             txt_col = "#101318" if active else (LABEL_DIM if dimmed else col)
-            cv.create_rectangle(bx0, by0, bx1, by1, fill=fill, outline=outline, width=1.6)
-            cv.create_text((bx0 + bx1) * 0.5, (by0 + by1) * 0.5, text=lbl,
+            self._item(f"button_bg_{key}", "rectangle", bx0, by0, bx1, by1, fill=fill, outline=outline, width=1.6)
+            self._item(f"button_label_{key}", "text", (bx0 + bx1) * 0.5, (by0 + by1) * 0.5, text=lbl,
                            fill=txt_col, font=("TkDefaultFont", 9, "bold"))
+        self._render_key = render_key
 
     def _apply_node_drag(self, target, x, y):
         gx0, gy0, gx1, gy1 = self.graph_box

@@ -19,6 +19,7 @@ Made for four encoders: six clean knob pages covering the four parametric bands,
 - **Edges & Tilt:** Butterworth `HPF` (`20..600 Hz`, bypassed at `20 Hz`), `LPF` (`2..20 kHz`, bypassed at `20 kHz`) with selectable `12 / 24 dB/oct` slope, and a symmetric `Tilt` control (`-6..+6 dB` around `1 kHz`).
 - **Live tools:** global `Scale` (`0..200%`), click-free bandpass `Solo` per band (`Off / Band 1..4`), perceptual `AutoGain` loudness compensation, and `Output` trim (`-18..+18 dB`).
 - **24-band real-time spectrum analyzer:** zero-latency log-spaced filterbank drawn behind the EQ curve.
+- **Retained touch display:** reads LV2 monitors through the host's refresh cycle, reuses canvas items and caches the EQ response; unchanged data sends no drawing commands to Tk.
 - **10 Factory Presets** (*Factory* bank): `Init`, `Vocal Clarity & Air`, `Acoustic Guitar Polish`, `Bass Pultec Weight`, `Warm Keys & Rhodes`, `Tape Loop Mud Clean`, `Granular Cloud Sculpt`, `West Coast Fold Tame`, `Stage Anti-Feedback`, and `Master Smile & Air`.
 - **Real-time safe:** zero allocations in `run()`, denormal/NaN-safe, smooth click-free coefficient interpolation.
 

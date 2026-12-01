@@ -53,6 +53,8 @@ jobs:
         run: tools/package.sh
       - name: Check relocated bundles, widgets, samples and source installation
         run: python3 tools/check-bundles.py
+      - name: Check Q-4 widget gestures and idle rendering
+        run: python3 tools/check-q4-widget.py
       - uses: actions/upload-artifact@v4
         with:
           name: eka-lv2-${{ matrix.arch }}
