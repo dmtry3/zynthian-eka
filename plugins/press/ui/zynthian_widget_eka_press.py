@@ -12,8 +12,6 @@ from zyngui import zynthian_widget_base
 MULTI_INSTANCE = True
 
 REFRESH_SEC = 0.10
-KNOB_ACTIVE_HOLD_SEC = 0.30
-KNOB_MONITOR_SEC = 0.25
 DRAG_THROTTLE_SEC = 0.04
 LONG_PRESS_MS = 500
 LONG_PRESS_SLOP = 16
@@ -22,24 +20,6 @@ CURVE_STEPS = 32
 FLOOR_DB = -60.0
 CEIL_DB = 0.0
 MAX_GR_DB = 24.0
-
-PARAM_KEYS = (
-    "threshold",
-    "ratio",
-    "makeup",
-    "mix",
-    "attack",
-    "release",
-    "knee",
-    "mode",
-    "sc_hpf",
-    "drive",
-    "auto_release",
-    "auto_makeup",
-    "sc_listen",
-    "soft_clip",
-    "bypass",
-)
 
 COMPRESSOR_MODES = (
     ("CLEAN", "#4dabf7"),
@@ -120,10 +100,7 @@ def mode_knee_db(knee_db, mode_idx):
 class zynthian_widget_eka_press(zynthian_widget_base.zynthian_widget_base):
     def __init__(self, parent):
         super().__init__(parent)
-        self._last_monitor_ts = 0.0
-        self._last_param_ts = 0.0
-        self._last_update_params = None
-        self._pending_trace_step = False
+        self._next_sample = 0.0
         self.in_ring = [FLOOR_DB] * TRACE_STEPS
         self.out_ring = [FLOOR_DB] * TRACE_STEPS
         self.gr_ring = [0.0] * TRACE_STEPS
@@ -157,8 +134,10 @@ class zynthian_widget_eka_press(zynthian_widget_base.zynthian_widget_base):
         self.widget_canvas.bind("<ButtonPress-1>", self._handle_press)
         self.widget_canvas.bind("<B1-Motion>", self._handle_motion)
         self.widget_canvas.bind("<ButtonRelease-1>", self._handle_release)
+        self.widget_canvas.bind("<Destroy>", self._handle_destroy)
 
     def _reset_caches(self):
+        self._render_key = None
         self._c_palette = None
         self._c_thresh_px = None
         self._c_curve = None
@@ -174,56 +153,16 @@ class zynthian_widget_eka_press(zynthian_widget_base.zynthian_widget_base):
         self._c_trace_audio_flat = None
         self._c_trace_gr_flat = None
 
-    def _read_param_snapshot(self):
-        proc = self.processor
-        if proc is None:
-            return None
-        ctrls = getattr(proc, "controllers_dict", None)
-        if not ctrls:
-            return None
-        vals = []
-        for sym in PARAM_KEYS:
-            ctrl = ctrls.get(sym)
-            vals.append(ctrl.value if ctrl is not None else None)
-        return tuple(vals)
-
-    def update(self):
-        if self.processor is None:
-            return
-
-        now = time.monotonic()
-        snap = self._read_param_snapshot()
-        params_changed = (snap != self._last_update_params)
-        if params_changed:
-            self._last_update_params = snap
-            self._last_param_ts = now
-
-        knob_active = (now - self._last_param_ts) < KNOB_ACTIVE_HOLD_SEC
-        interval = KNOB_MONITOR_SEC if knob_active else REFRESH_SEC
-
-        if (now - self._last_monitor_ts) >= interval:
-            self._last_monitor_ts = now
-            self._pending_trace_step = True
-            try:
-                super().update()
-            finally:
-                self._pending_trace_step = False
-        elif params_changed and self._layout_size is not None:
-            # Fast incremental redraw without blocking on Jalv monitor IPC
-            self._pending_trace_step = False
-            self.refresh_gui()
-
     def set_processor(self, processor):
         super().set_processor(processor)
-        self._last_update_params = None
-        self._last_monitor_ts = 0.0
+        self._next_sample = 0.0
 
     def on_size(self, event):
         if not super().on_size(event):
             return
         self.widget_canvas.grid(row=0, column=0, sticky="news")
         self._layout_size = None
-        self.refresh_gui()
+        self.refresh_gui(sample_telemetry=False)
 
     def _param(self, sym, fallback=0.0):
         try:
@@ -257,15 +196,31 @@ class zynthian_widget_eka_press(zynthian_widget_base.zynthian_widget_base):
                 pass
             self._mode_after_id = None
 
+    def _cancel_interaction(self):
+        self._cancel_mode_timer()
+        self._mode_pressed = False
+        self._mode_long_fired = False
+        self.active_drag = None
+        self._drag_pending = None
+
+    def hide(self):
+        self._cancel_interaction()
+        super().hide()
+
+    def _handle_destroy(self, _event=None):
+        self._cancel_interaction()
+
     def _toggle_bypass(self):
         cur = 1 if self._param("bypass", 0.0) >= 0.5 else 0
         self._write_param("bypass", 0 if cur else 1)
-        self._last_param_ts = time.monotonic()
-        self.refresh_gui()
+        self.refresh_gui(sample_telemetry=False)
 
     def _on_mode_long_press(self):
         self._mode_after_id = None
         if not self._mode_pressed:
+            return
+        if not self.shown or not self.zyngui_control.shown:
+            self._cancel_interaction()
             return
         self._mode_long_fired = True
         self._toggle_bypass()
@@ -294,8 +249,7 @@ class zynthian_widget_eka_press(zynthian_widget_base.zynthian_widget_base):
             if box and box[0] <= px <= box[2] and box[1] <= py <= box[3]:
                 cur = 1 if self._param(sym, 0.0) >= 0.5 else 0
                 self._write_param(sym, 0 if cur else 1)
-                self._last_param_ts = time.monotonic()
-                self.refresh_gui()
+                self.refresh_gui(sample_telemetry=False)
                 return
 
         gx0, gy0, gx1, gy1 = self.graph_box
@@ -318,6 +272,9 @@ class zynthian_widget_eka_press(zynthian_widget_base.zynthian_widget_base):
             self._drag_transfer(event.x, event.y, force=False)
 
     def _handle_release(self, _event):
+        if not self.shown or not self.zyngui_control.shown:
+            self._cancel_interaction()
+            return
         if self.active_drag == "transfer" and self._drag_pending is not None:
             thresh, ratio = self._drag_pending
             self._drag_pending = None
@@ -332,8 +289,7 @@ class zynthian_widget_eka_press(zynthian_widget_base.zynthian_widget_base):
                 else:
                     cur_mode = int(_limit(round(self._param("mode", 0.0)), 0, len(COMPRESSOR_MODES) - 1))
                     self._write_param("mode", (cur_mode + 1) % len(COMPRESSOR_MODES))
-                    self._last_param_ts = time.monotonic()
-                    self.refresh_gui()
+                    self.refresh_gui(sample_telemetry=False)
             self._mode_long_fired = False
 
     def _apply_transfer(self, thresh, ratio):
@@ -345,8 +301,7 @@ class zynthian_widget_eka_press(zynthian_widget_base.zynthian_widget_base):
             self._write_param("ratio", ratio)
             changed = True
         if changed:
-            self._last_param_ts = time.monotonic()
-            self.refresh_gui()
+            self.refresh_gui(sample_telemetry=False)
 
     def _drag_transfer(self, px, py, force=False):
         gx0, gy0, gx1, gy1 = self.graph_box
@@ -525,7 +480,9 @@ class zynthian_widget_eka_press(zynthian_widget_base.zynthian_widget_base):
 
         self._layout_size = (w, h)
 
-    def refresh_gui(self):
+    def refresh_gui(self, sample_telemetry=True):
+        if self.processor is None:
+            return
         cv = self.widget_canvas
         w = max(320, self.width or cv.winfo_width() or 600)
         h = max(200, self.height or cv.winfo_height() or 360)
@@ -556,8 +513,16 @@ class zynthian_widget_eka_press(zynthian_widget_base.zynthian_widget_base):
         sc_db = _limit(self._meter("sc_peak", FLOOR_DB), FLOOR_DB, 6.0)
         gr_db = 0.0 if bypassed else _limit(self._meter("gr_db", 0.0), 0.0, 36.0)
 
-        advance_trace = self._pending_trace_step
+        now = time.monotonic()
+        advance_trace = sample_telemetry and now >= self._next_sample
+        # Native/MIDI bypass may arrive on a sample tick too: clear GR immediately.
+        if bypassed:
+            self.hold_gr = 0.0
+            if any(v > 0.0 for v in self.gr_ring):
+                self.gr_ring = [0.0] * TRACE_STEPS
+                self._c_trace_gr_flat = None
         if advance_trace:
+            self._next_sample = now + REFRESH_SEC
             self.in_ring.pop(0)
             self.in_ring.append(in_db)
             self.out_ring.pop(0)
@@ -569,18 +534,20 @@ class zynthian_widget_eka_press(zynthian_widget_base.zynthian_widget_base):
             self.hold_out = max(out_db, self.hold_out - 1.2)
             self.hold_gr = 0.0 if bypassed else max(gr_db, self.hold_gr - 0.8)
         else:
-            if bypassed:
-                self.hold_gr = 0.0
-                if any(v > 0.0 for v in self.gr_ring):
-                    self.gr_ring = [0.0] * TRACE_STEPS
-                    self._c_trace_gr_flat = None
-            else:
+            if not bypassed:
                 if in_db > self.hold_in:
                     self.hold_in = in_db
                 if out_db > self.hold_out:
                     self.hold_out = out_db
                 if gr_db > self.hold_gr:
                     self.hold_gr = gr_db
+
+        render_key = (w, h, thresh, ratio, mix, atk, rel, knee, mode_idx, hpf, drive,
+                      auto_rel, auto_mk, sc_lstn, sclip, bypassed, in_db, out_db, sc_db, gr_db,
+                      self.hold_in, self.hold_out, self.hold_gr,
+                      tuple(self.in_ring), tuple(self.out_ring), tuple(self.gr_ring))
+        if render_key == self._render_key:
+            return
 
         mode_label, raw_accent = COMPRESSOR_MODES[mode_idx]
         accent = BYP_ACCENT if bypassed else raw_accent
@@ -856,3 +823,4 @@ class zynthian_widget_eka_press(zynthian_widget_base.zynthian_widget_base):
             else:
                 cv.itemconfigure(items["mode_rect"], fill=accent, outline=accent)
                 cv.itemconfigure(items["mode_txt"], text=mode_label, fill="#0b0d10")
+        self._render_key = render_key

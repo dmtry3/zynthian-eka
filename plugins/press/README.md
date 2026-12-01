@@ -60,6 +60,11 @@ Four pages of 4 encoders:
 
 ## Widget & Gestures
 
+The host owns monitor requests and visible/hidden updates, including during knob
+turns. History samples about every 100 ms; touch redraws do not add samples.
+Constant signals and silence stop redrawing once history settles. Bypass clears
+the gain-reduction history immediately. Hiding the widget cancels a pending mode hold.
+
 - **Transfer Curve (left):** drag horizontally to set `Threshold`, vertically to set `Ratio`.
 - **Bottom 5 buttons:** tap `AUTO REL`, `AUTO GAIN`, `SC LSTN`, `SOFT CLIP` to toggle; tap the 5th colored mode button to cycle `CLEAN → OPTO → PUNCH → GLUE`, or **long-press** it (0.5 s) to toggle clickless **Bypass** (the whole widget turns grey).
 

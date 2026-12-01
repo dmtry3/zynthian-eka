@@ -144,6 +144,12 @@ layers, immediate control edits without extra trail samples, and the host's moni
 cadence and visibility guard. Existing scene builders handle layout/view changes
 and engine topology changes.
 
+`python3 tools/check-press-widget.py` covers Press gestures, all modes/toggles,
+constant and silent histories, and the host's monitor/visibility lifecycle.
+Constant non-zero traces stop redrawing after settling; touch redraws do not add
+samples. Bypass clears GR immediately, and canceled/hidden mode holds cannot
+toggle the processor later. Layout invalidation still rebuilds a populated frame.
+
 ### Host limitation: first user bank
 
 The current Tomita `zynthian_engine_jalv.create_user_bank()` opens the user's manifest before
