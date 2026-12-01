@@ -43,33 +43,22 @@ Powered by the **Bungee Basic** pitch-shifting engine (standard quality, granula
 
 ## Installation
 
-On Zynthian (SSH as root):
+Requires Zynthian with `zyngui:widget` support (Tomita).
+From an existing checkout of the monorepository:
 
 ```bash
-git clone https://github.com/dmtry3/zynthian-eka.git
-cd zynthian-eka/plugins/weave4
-sudo make install              # builds, installs the LV2 bundle + widget, registers factory presets
+cd /root/zynthian-eka
+git pull
+sudo make install-weave4
 systemctl restart zynthian
 ```
 
-Update in one line:
-
-```bash
-cd /root/zynthian-eka && git pull && sudo make install-weave4 && systemctl restart zynthian
-```
-
-`install.sh` builds and installs:
-
-| Path | Contents |
-|---|---|
-| `/usr/local/lib/lv2/eka-weave4.lv2/` | `eka_weave4.so`, `manifest.ttl`, `eka_weave4.ttl`, `factory-presets.ttl`, licenses |
-| `/zynthian/zynthian-ui/zyngui/widgets_user/zynthian_widget_eka_weave-4.py` | Touch widget (plus legacy alias `zynthian_widget_eka_weave4.py`) |
-
-It also registers the 9 factory presets in `/zynthian/config/jalv/presets_Eka_Weave-4.json` (preserving any existing user banks) and initializes the user preset bundle directory so saving into a new bank works right away.
-
-Nothing in Zynthian's own files is modified. To remove: `sudo make uninstall`.
-
-If adding for the first time, refresh/enable **Eka Weave-4** in Zynthian webconf (*Software → LV2 Plugins*), then add it to a chain as an *Audio Effect* (Pitch). For **MIDI** mode, route MIDI input into the chain.
+Installation builds only this plugin and copies the complete bundle to
+`/usr/local/lib/lv2/eka-weave4.lv2/`. Its widget, factory presets and samples live
+inside the bundle. Zynthian files and user data are left alone.
+The host manages user presets and file selection.
+Remove it with `sudo make uninstall-weave4` from the monorepository root.
+On first installation, refresh the LV2 plugin list and enable the plugin in webconf.
 
 ## Controls
 
@@ -138,9 +127,8 @@ Installed under the **Weave-4 Factory** bank:
 | Problem | Check |
 |---|---|
 | Plugin not listed | `lv2ls \| grep zynthian-eka/weave4`, refresh LV2 plugins in webconf, restart Zynthian |
-| No widget | Check `/zynthian/zynthian-ui/zyngui/widgets_user/zynthian_widget_eka_weave-4.py`; `journalctl -u zynthian \| grep -i widget` |
+| No widget | Check the widget declaration in the installed bundle manifest; `journalctl -u zynthian \| grep -i widget` |
 | MIDI mode receives no notes | Route a MIDI source (keyboard / `Eka Roll` / `zynseq`) to the chain; check `MIDI Ch` on the Harmony page |
-| Cannot save preset to a new bank | Run `sudo python3 scripts/register-factory-presets.py` to initialize `/zynthian/zynthian-my-data/presets/lv2/Eka_Weave-4.presets.lv2/manifest.ttl` |
 | `WAIT` shown on voice cards | Normal in Scale/MIDI modes until a steady monophonic pitch is detected on the audio input |
 
 ## How it works & Stable identifiers

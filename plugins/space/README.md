@@ -45,30 +45,22 @@ Made for four encoders: six clean knob pages covering stage positioning, 5 stere
 
 ## Installation
 
-On Zynthian (SSH as root):
+Requires Zynthian with `zyngui:widget` support (Tomita).
+From an existing checkout of the monorepository:
 
 ```bash
-git clone https://github.com/dmtry3/zynthian-eka.git
-cd zynthian-eka/plugins/space
-sudo make install
+cd /root/zynthian-eka
+git pull
+sudo make install-space
 systemctl restart zynthian
 ```
 
-Update in one line:
-
-```bash
-cd /root/zynthian-eka && git pull && sudo make install-space && systemctl restart zynthian
-```
-
-| Link or folder | Contents |
-|---|---|
-| `/usr/local/lib/lv2/eka-space.lv2` | LV2 bundle (`eka_space.so`, `manifest.ttl`, `eka_space.ttl`, `presets.ttl`) |
-| `zyngui/widgets_user/zynthian_widget_eka_space.py` | Touch widget (`ui/`) |
-| `zynthian-my-data/presets/lv2/Eka_Space.presets.lv2` | User presets folder |
-
-`install.sh` refreshes Zynthian's preset cache and sets the category to **Spatial**. To remove: `sudo make uninstall`.
-
-If adding for the first time, enable **Eka Space** in Zynthian webconf (*Software → LV2 Plugins*), then add it to a chain as an *Audio Effect*.
+Installation builds only this plugin and copies the complete bundle to
+`/usr/local/lib/lv2/eka-space.lv2/`. Its widget, factory presets and samples live
+inside the bundle. Zynthian files and user data are left alone.
+The host manages user presets and file selection.
+Remove it with `sudo make uninstall-space` from the monorepository root.
+On first installation, refresh the LV2 plugin list and enable the plugin in webconf.
 
 ## Controls
 

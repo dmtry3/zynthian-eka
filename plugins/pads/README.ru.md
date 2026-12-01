@@ -47,32 +47,22 @@
 
 ## Установка
 
-На Zynthian (SSH под root):
+Нужен Zynthian с поддержкой `zyngui:widget` (Tomita).
+Из корня уже загруженного монорепозитория:
 
 ```bash
-git clone https://github.com/dmtry3/zynthian-eka.git
-cd zynthian-eka/plugins/pads
-sudo make install
+cd /root/zynthian-eka
+git pull
+sudo make install-pads
 systemctl restart zynthian
 ```
 
-Обновление одной строкой:
-
-```bash
-cd /root/zynthian-eka && git pull && sudo make install-pads && systemctl restart zynthian
-```
-
-| Ссылка или папка | Что внутри |
-|---|---|
-| `/usr/local/lib/lv2/eka-pads.lv2` | LV2-бандл (`eka_pads.so`, `manifest.ttl`, `eka_pads.ttl`) |
-| `zyngui/widgets_user/zynthian_widget_eka_pads.py` | Тач-виджет (`ui/`) |
-| `zynthian-my-data/files/Samples/eka-pads` | Заводской набор из 16 ударных (`samples/`) |
-| `zynthian-my-data/files/Samples/eka-pads-user` | Папка пользовательских сэмплов |
-| `zynthian-my-data/presets/lv2/Eka_Pads.presets.lv2` | Папка пользовательских пресетов |
-
-`install.sh` обновляет кэш пресетов; файлы самого Zynthian не меняются. Удаление: `sudo make uninstall`.
-
-При первом добавлении включите **Eka Pads** в webconf Zynthian (*Software → LV2 Plugins*), затем добавьте его в цепочку как *Synthesizer / Instrument*.
+Установка собирает только этот плагин и копирует полный бандл в
+`/usr/local/lib/lv2/eka-pads.lv2/`. Виджет, заводские пресеты и сэмплы находятся
+внутри бандла. Файлы Zynthian и пользовательские данные не меняются.
+Пользовательские пресеты и выбор файлов обслуживает хост.
+Удаление: `sudo make uninstall-pads` из корня монорепозитория.
+При первой установке обновите список LV2-плагинов и включите плагин в webconf.
 
 ### Дополнительный патч: M-VAVE SMC-PAD по USB
 

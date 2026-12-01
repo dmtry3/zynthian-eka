@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
 """Generate the factory presets: lv2/presets.ttl and lv2/manifest.ttl (edit this script, not those files).
 Each preset sets every control port and every LV2 parameter (missing values would keep the old ones).
-Samples are the ones install.sh links into Zynthian's User Samples: an absolute file URI in the state
-reaches restore() as an atom:Path (lilv/sratom), unchanged."""
+Samples use relative file URIs inside the bundle; the host resolves them through LV2 State."""
 import math
 import os
 
 URI = "http://dmtry3.github.io/zynthian-eka/mist"
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
-SAMPLES = "/zynthian/zynthian-my-data/files/Samples/eka-mist"
+SAMPLES = "samples"
 
 # control ports in index order, with their defaults (eka_mist.ttl)
 PORT_DEFAULTS = [("position", 0), ("scan", 100), ("spray", 0), ("window", 100),
@@ -171,7 +170,7 @@ def preset_ttl(pid, label, ports, params):
     out.append(" ,\n".join(plines) + " ;")
     p = dict(PARAM_DEFAULTS, **params)
     out.append("    state:state [")
-    lines = ["        <%s#sample> <file://%s/%s>" % (URI, SAMPLES, p["sample"])]
+    lines = ["        <%s#sample> <%s/%s>" % (URI, SAMPLES, p["sample"])]
     lines += ["        <%s#%s> %d" % (URI, sym, int(p[sym])) for sym, _ in INT_DEFAULTS]
     out.append(" ;\n".join(lines))
     out.append("    ] .\n")

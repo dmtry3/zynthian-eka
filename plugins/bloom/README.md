@@ -41,30 +41,22 @@ played notes, a keyboard for the key and the chords of the scale, and an editor 
 
 ## Installation
 
-On Zynthian (SSH as root):
+Requires Zynthian with `zyngui:widget` support (Tomita).
+From an existing checkout of the monorepository:
 
 ```bash
-git clone https://github.com/dmtry3/zynthian-eka.git
-cd zynthian-eka/plugins/bloom
-sudo make install
+cd /root/zynthian-eka
+git pull
+sudo make install-bloom
 systemctl restart zynthian
 ```
 
-`install.sh` builds the plugin and creates two symlinks:
-- `/usr/local/lib/lv2/eka-bloom.lv2` → `build/eka-bloom.lv2`;
-- the widget into `/zynthian/zynthian-ui/zyngui/widgets_user/`.
-
-It also refreshes Zynthian's preset list for this plugin. Nothing else in Zynthian is changed.
-Remove it with `sudo make uninstall`, which only deletes the links.
-
-Update in one line:
-
-```bash
-cd /root/zynthian-eka && git pull && sudo make install-bloom && systemctl restart zynthian
-```
-
-In Zynthian, add **Eka Bloom** to a chain as a MIDI tool in front of a synth. Zynthian shows it in
-the *Other* category: the category can't be set from the plugin, but you can change it in webconf → Engines.
+Installation builds only this plugin and copies the complete bundle to
+`/usr/local/lib/lv2/eka-bloom.lv2/`. Its widget, factory presets and samples live
+inside the bundle. Zynthian files and user data are left alone.
+The host manages user presets and file selection.
+Remove it with `sudo make uninstall-bloom` from the monorepository root.
+On first installation, refresh the LV2 plugin list and enable the plugin in webconf.
 
 ## How it plays
 

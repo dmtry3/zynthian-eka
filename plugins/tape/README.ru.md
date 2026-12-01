@@ -39,26 +39,22 @@
 
 ## Установка
 
-На Zynthian (SSH под root):
+Нужен Zynthian с поддержкой `zyngui:widget` (Tomita).
+Из корня уже загруженного монорепозитория:
 
 ```bash
-git clone https://github.com/dmtry3/zynthian-eka.git
-cd zynthian-eka/plugins/tape
-sudo make install
+cd /root/zynthian-eka
+git pull
+sudo make install-tape
 systemctl restart zynthian
 ```
 
-Обновление одной строкой:
-
-```bash
-cd /root/zynthian-eka && git pull && sudo make install-tape && systemctl restart zynthian
-```
-
-`make install` собирает плагин на устройстве (g++) и создаёт две ссылки: `/usr/local/lib/lv2/eka-tape.lv2` →
-`build/eka-tape.lv2` и виджет в `zyngui/widgets_user/`. Файлы самого Zynthian не меняются. Удаление:
-`sudo make uninstall`.
-
-Добавьте **Eka Tape** в аудиоцепочку как эффект. Запись идёт только при запущенном транспорте Zynthian.
+Установка собирает только этот плагин и копирует полный бандл в
+`/usr/local/lib/lv2/eka-tape.lv2/`. Виджет, заводские пресеты и сэмплы находятся
+внутри бандла. Файлы Zynthian и пользовательские данные не меняются.
+Пользовательские пресеты и выбор файлов обслуживает хост.
+Удаление: `sudo make uninstall-tape` из корня монорепозитория.
+При первой установке обновите список LV2-плагинов и включите плагин в webconf.
 
 ## Управление
 

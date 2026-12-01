@@ -30,30 +30,22 @@
 
 ## Установка
 
-На Zynthian (SSH под root):
+Нужен Zynthian с поддержкой `zyngui:widget` (Tomita).
+Из корня уже загруженного монорепозитория:
 
 ```bash
-git clone https://github.com/dmtry3/zynthian-eka.git
-cd zynthian-eka/plugins/press
-sudo make install
+cd /root/zynthian-eka
+git pull
+sudo make install-press
 systemctl restart zynthian
 ```
 
-Обновление одной строкой:
-
-```bash
-cd /root/zynthian-eka && git pull && sudo make install-press && systemctl restart zynthian
-```
-
-| Ссылка или папка | Содержимое |
-|---|---|
-| `/usr/local/lib/lv2/eka-press.lv2` | бандл LV2 (`eka_press.so`, `manifest.ttl`, `eka_press.ttl`, `presets.ttl`) |
-| `zyngui/widgets_user/zynthian_widget_eka_press.py` | сенсорный виджет (`ui/`) |
-| `zynthian-my-data/presets/lv2/Eka_Press.presets.lv2` | папка пользовательских пресетов |
-
-`install.sh` автоматически обновляет кэш пресетов Zynthian. Файлы самого Zynthian не меняются. Удаление: `sudo make uninstall`.
-
-При первом запуске включи **Eka Press** в webconf (*Software → LV2 Plugins*) и добавь его в цепочку как *Audio Effect*.
+Установка собирает только этот плагин и копирует полный бандл в
+`/usr/local/lib/lv2/eka-press.lv2/`. Виджет, заводские пресеты и сэмплы находятся
+внутри бандла. Файлы Zynthian и пользовательские данные не меняются.
+Пользовательские пресеты и выбор файлов обслуживает хост.
+Удаление: `sudo make uninstall-press` из корня монорепозитория.
+При первой установке обновите список LV2-плагинов и включите плагин в webconf.
 
 ## Управление
 

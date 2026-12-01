@@ -39,26 +39,22 @@ sound goes through a fade or a crossfade.
 
 ## Installation
 
-On the Zynthian (SSH as root):
+Requires Zynthian with `zyngui:widget` support (Tomita).
+From an existing checkout of the monorepository:
 
 ```bash
-git clone https://github.com/dmtry3/zynthian-eka.git
-cd zynthian-eka/plugins/tape
-sudo make install
+cd /root/zynthian-eka
+git pull
+sudo make install-tape
 systemctl restart zynthian
 ```
 
-Update later with one line:
-
-```bash
-cd /root/zynthian-eka && git pull && sudo make install-tape && systemctl restart zynthian
-```
-
-`make install` builds on the device (g++) and creates two links: `/usr/local/lib/lv2/eka-tape.lv2` →
-`build/eka-tape.lv2` and the widget in `zyngui/widgets_user/`. Nothing in Zynthian's own files is changed. To remove:
-`sudo make uninstall`.
-
-Add **Eka Tape** to an audio chain as an effect. Recording needs the Zynthian transport running.
+Installation builds only this plugin and copies the complete bundle to
+`/usr/local/lib/lv2/eka-tape.lv2/`. Its widget, factory presets and samples live
+inside the bundle. Zynthian files and user data are left alone.
+The host manages user presets and file selection.
+Remove it with `sudo make uninstall-tape` from the monorepository root.
+On first installation, refresh the LV2 plugin list and enable the plugin in webconf.
 
 ## Controls
 

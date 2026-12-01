@@ -16,4 +16,5 @@ CPU=""
 [ "$(uname -m)" = "aarch64" ] && CPU="${EKA_AARCH64_CPU--mcpu=cortex-a76}"  # CI: cortex-a72, runs on Pi 4 and Pi 5
 gcc -std=c11 -O3 $CPU -fPIC -shared -Wall -Wextra -Werror $LV2_CFLAGS \
     -o "$B/eka_q4.so" "$ROOT/src/eka_q4.c" "$ROOT/src/q4_core.c" -lm
+python3 "$ROOT/../../tools/bundle.py" q4
 echo "Built: $B"

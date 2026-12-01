@@ -33,20 +33,22 @@
 
 ## Installation
 
-On Zynthian (SSH as root):
+Requires Zynthian with `zyngui:widget` support (Tomita).
+From an existing checkout of the monorepository:
 
 ```bash
-git clone https://github.com/dmtry3/zynthian-eka.git
-cd zynthian-eka/plugins/prism
-sudo make install
+cd /root/zynthian-eka
+git pull
+sudo make install-prism
 systemctl restart zynthian
 ```
 
-One-line update:
-
-```bash
-cd /root/zynthian-eka && git pull && sudo make install-prism && systemctl restart zynthian
-```
+Installation builds only this plugin and copies the complete bundle to
+`/usr/local/lib/lv2/eka-prism.lv2/`. Its widget, factory presets and samples live
+inside the bundle. Zynthian files and user data are left alone.
+The host manages user presets and file selection.
+Remove it with `sudo make uninstall-prism` from the monorepository root.
+On first installation, refresh the LV2 plugin list and enable the plugin in webconf.
 
 ## Controls
 

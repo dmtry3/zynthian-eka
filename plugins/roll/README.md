@@ -52,31 +52,22 @@ a loop to a Standard MIDI File and straight into a `zynseq` pattern.
 
 ## Installation
 
-On Zynthian (SSH as root):
+Requires Zynthian with `zyngui:widget` support (Tomita).
+From an existing checkout of the monorepository:
 
 ```bash
-git clone https://github.com/dmtry3/zynthian-eka.git
-cd zynthian-eka/plugins/roll
-sudo make install              # builds the plugin and creates two symlinks (see below)
+cd /root/zynthian-eka
+git pull
+sudo make install-roll
 systemctl restart zynthian
 ```
 
-Update in one line:
-
-```bash
-cd /root/zynthian-eka && git pull && sudo make install-roll && systemctl restart zynthian
-```
-
-The script creates:
-
-| Link | Target |
-|---|---|
-| `/usr/local/lib/lv2/eka-roll.lv2` | `build/eka-roll.lv2` |
-| `/zynthian/zynthian-ui/zyngui/widgets_user/zynthian_widget_eka_roll.py` | `ui/zynthian_widget_eka_roll.py` |
-
-Nothing in Zynthian's own files is modified. To remove: `sudo make uninstall`.
-
-Add **Eka Roll** to a chain as a *MIDI tool* placed before the synth.
+Installation builds only this plugin and copies the complete bundle to
+`/usr/local/lib/lv2/eka-roll.lv2/`. Its widget, factory presets and samples live
+inside the bundle. Zynthian files and user data are left alone.
+The host manages user presets and file selection.
+Remove it with `sudo make uninstall-roll` from the monorepository root.
+On first installation, refresh the LV2 plugin list and enable the plugin in webconf.
 
 ## Controls
 
@@ -157,7 +148,7 @@ they can be mapped to hardware buttons.
 |---|---|
 | Plugin not listed | `lv2ls \| grep zynthian-eka/roll`, restart Zynthian |
 | CC are not recorded | Enable *Route CC* in the chain; check with `jack_midi_dump` on the chain's router output |
-| No widget | Symlink exists in `widgets_user`; `journalctl -u zynthian \| grep -i widget` |
+| No widget | Widget is declared in the installed bundle manifest; `journalctl -u zynthian \| grep -i widget` |
 | Piano roll is empty | `ls /dev/shm \| grep eka_roll` |
 | Loop does not play | The transport must be running (press Play in zynseq) |
 

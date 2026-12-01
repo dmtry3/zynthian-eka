@@ -30,30 +30,22 @@
 
 ## Установка
 
-На Zynthian (SSH под root):
+Нужен Zynthian с поддержкой `zyngui:widget` (Tomita).
+Из корня уже загруженного монорепозитория:
 
 ```bash
-git clone https://github.com/dmtry3/zynthian-eka.git
-cd zynthian-eka/plugins/q4
-sudo make install
+cd /root/zynthian-eka
+git pull
+sudo make install-q4
 systemctl restart zynthian
 ```
 
-Обновление одной строкой:
-
-```bash
-cd /root/zynthian-eka && git pull && sudo make install-q4 && systemctl restart zynthian
-```
-
-| Ссылка или папка | Что внутри |
-|---|---|
-| `/usr/local/lib/lv2/eka-q4.lv2` | LV2-бандл (`eka_q4.so`, `manifest.ttl`, `eka_q4.ttl`, `presets.ttl`) |
-| `zyngui/widgets_user/zynthian_widget_eka_q-4.py` | Тач-виджет (`ui/zynthian_widget_eka_q4.py`) |
-| `zynthian-my-data/presets/lv2/Eka_Q-4.presets.lv2` | Папка пользовательских пресетов |
-
-`install.sh` обновляет кэш пресетов Zynthian и задаёт категорию **Filter & EQ**. Удаление: `sudo make uninstall`.
-
-При первом добавлении включите **Eka Q-4** в webconf Zynthian (*Software → LV2 Plugins*), затем добавьте его в цепочку как *Audio Effect*.
+Установка собирает только этот плагин и копирует полный бандл в
+`/usr/local/lib/lv2/eka-q4.lv2/`. Виджет, заводские пресеты и сэмплы находятся
+внутри бандла. Файлы Zynthian и пользовательские данные не меняются.
+Пользовательские пресеты и выбор файлов обслуживает хост.
+Удаление: `sudo make uninstall-q4` из корня монорепозитория.
+При первой установке обновите список LV2-плагинов и включите плагин в webconf.
 
 ## Управление
 

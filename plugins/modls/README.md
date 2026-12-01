@@ -38,30 +38,22 @@ Built for Zynthian's four encoders across six logical pages — from classic lus
 
 ## Installation
 
-On Zynthian (SSH as root):
+Requires Zynthian with `zyngui:widget` support (Tomita).
+From an existing checkout of the monorepository:
 
 ```bash
-git clone https://github.com/dmtry3/zynthian-eka.git
-cd zynthian-eka/plugins/modls
-sudo make install
+cd /root/zynthian-eka
+git pull
+sudo make install-modls
 systemctl restart zynthian
 ```
 
-One-line update:
-
-```bash
-cd /root/zynthian-eka && git pull && sudo make install-modls && systemctl restart zynthian
-```
-
-| Link or folder | Contents |
-|---|---|
-| `/usr/local/lib/lv2/eka-modls.lv2` | LV2 bundle (`eka_modls.so`, `manifest.ttl`, `eka_modls.ttl`, `presets.ttl`) |
-| `zyngui/widgets_user/zynthian_widget_eka_modls.py` | Touch widget (`ui/`) |
-| `zynthian-my-data/presets/lv2/Eka_Modls.presets.lv2` | User presets folder |
-
-`install.sh` refreshes the preset cache and sets the category to **Modulation**. Uninstall: `sudo make uninstall`.
-
-On first install, enable **Eka Modls** in Zynthian webconf (*Software → LV2 Plugins*), then add it as an *Audio Effect*.
+Installation builds only this plugin and copies the complete bundle to
+`/usr/local/lib/lv2/eka-modls.lv2/`. Its widget, factory presets and samples live
+inside the bundle. Zynthian files and user data are left alone.
+The host manages user presets and file selection.
+Remove it with `sudo make uninstall-modls` from the monorepository root.
+On first installation, refresh the LV2 plugin list and enable the plugin in webconf.
 
 ## Controls
 

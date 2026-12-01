@@ -52,31 +52,22 @@ MIDI-лупер для [Zynthian](https://zynthian.org): **LV2-плагин (MID
 
 ## Установка
 
-На Zynthian (SSH под root):
+Нужен Zynthian с поддержкой `zyngui:widget` (Tomita).
+Из корня уже загруженного монорепозитория:
 
 ```bash
-git clone https://github.com/dmtry3/zynthian-eka.git
-cd zynthian-eka/plugins/roll
-sudo make install              # собирает плагин и создаёт две ссылки (см. ниже)
+cd /root/zynthian-eka
+git pull
+sudo make install-roll
 systemctl restart zynthian
 ```
 
-Обновление одной строкой:
-
-```bash
-cd /root/zynthian-eka && git pull && sudo make install-roll && systemctl restart zynthian
-```
-
-Скрипт создаёт:
-
-| Ссылка | Куда ведёт |
-|---|---|
-| `/usr/local/lib/lv2/eka-roll.lv2` | `build/eka-roll.lv2` |
-| `/zynthian/zynthian-ui/zyngui/widgets_user/zynthian_widget_eka_roll.py` | `ui/zynthian_widget_eka_roll.py` |
-
-Файлы самого Zynthian не изменяются. Удалить: `sudo make uninstall`.
-
-Добавьте **Eka Roll** в цепочку как *MIDI-инструмент* перед синтом.
+Установка собирает только этот плагин и копирует полный бандл в
+`/usr/local/lib/lv2/eka-roll.lv2/`. Виджет, заводские пресеты и сэмплы находятся
+внутри бандла. Файлы Zynthian и пользовательские данные не меняются.
+Пользовательские пресеты и выбор файлов обслуживает хост.
+Удаление: `sudo make uninstall-roll` из корня монорепозитория.
+При первой установке обновите список LV2-плагинов и включите плагин в webconf.
 
 ## Управление
 
@@ -158,7 +149,7 @@ Half, Double, оба Apply и Export срабатывают только на н
 |---|---|
 | Плагина нет в списке | `lv2ls \| grep zynthian-eka/roll`, перезапуск Zynthian |
 | CC не записываются | Включить *Route CC* в цепочке; проверить `jack_midi_dump` на выходе роутера цепочки |
-| Нет виджета | Есть ли ссылка в `widgets_user`; `journalctl -u zynthian \| grep -i widget` |
+| Нет виджета | Объявлен ли виджет в manifest установленного бандла; `journalctl -u zynthian \| grep -i widget` |
 | Пустой piano roll | `ls /dev/shm \| grep eka_roll` |
 | Луп не играет | Транспорт должен идти (нажмите Play в zynseq) |
 

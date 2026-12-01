@@ -2064,15 +2064,34 @@ static const LV2_Worker_Interface worker_iface = { work, work_response, NULL };
 
 /* ---------- LV2 State ---------- */
 
+static const void* state_feature(const LV2_Feature* const* features, const char* uri) {
+  for (int i = 0; features && features[i]; ++i)
+    if (!strcmp(features[i]->URI, uri)) return features[i]->data;
+  return NULL;
+}
+
+static void state_free_path(const LV2_State_Free_Path* fp, char* path) {
+  if (!path) return;
+  if (fp) fp->free_path(fp->handle, path);
+  else free(path);
+}
+
 static LV2_State_Status state_save(LV2_Handle h, LV2_State_Store_Function store,
                                    LV2_State_Handle handle, uint32_t flags,
                                    const LV2_Feature* const* features) {
-  (void)flags; (void)features;
+  (void)flags;
+  const LV2_State_Map_Path* mp = state_feature(features, LV2_STATE__mapPath);
+  const LV2_State_Free_Path* fp = state_feature(features, LV2_STATE__freePath);
   EkaPads* P = (EkaPads*)h;
   for (int i = 0; i < EP_PADS; i++) {
     if (P->paths[i][0]) {
-      store(handle, P->p_sample[i], P->paths[i], strlen(P->paths[i]) + 1,
-            P->atom_Path, LV2_STATE_IS_POD | LV2_STATE_IS_PORTABLE);
+      char* abstract = mp ? mp->abstract_path(mp->handle, P->paths[i]) : NULL;
+      if (mp && !abstract) return LV2_STATE_ERR_UNKNOWN;
+      const char* path = abstract ? abstract : P->paths[i];
+      LV2_State_Status status = store(handle, P->p_sample[i], path, strlen(path) + 1,
+            P->atom_Path, LV2_STATE_IS_POD | (abstract ? LV2_STATE_IS_PORTABLE : 0));
+      state_free_path(fp, abstract);
+      if (status) return status;
     }
   }
   int32_t bpm_i = (int32_t)lrint(P->core.seq.bpm);
@@ -2107,7 +2126,9 @@ static LV2_State_Status state_save(LV2_Handle h, LV2_State_Store_Function store,
 static LV2_State_Status state_restore(LV2_Handle h, LV2_State_Retrieve_Function retrieve,
                                       LV2_State_Handle handle, uint32_t flags,
                                       const LV2_Feature* const* features) {
-  (void)flags; (void)features;
+  (void)flags;
+  const LV2_State_Map_Path* mp = state_feature(features, LV2_STATE__mapPath);
+  const LV2_State_Free_Path* fp = state_feature(features, LV2_STATE__freePath);
   EkaPads* P = (EkaPads*)h;
   size_t sz; uint32_t type, fl;
 
@@ -2282,8 +2303,12 @@ static LV2_State_Status state_restore(LV2_Handle h, LV2_State_Retrieve_Function 
       buf[n] = '\0';
       if (buf[0] && strcmp(buf, "_") != 0) {
         int err = EP_LOAD_OK;
-        EpSample* s = ep_sample_load(buf, EP_MAX_SECONDS, &err);
-        snprintf(P->paths[i], EP_PATH_MAX, "%s", buf);
+        char* absolute = mp ? mp->absolute_path(mp->handle, buf) : NULL;
+        if (mp && !absolute) return LV2_STATE_ERR_UNKNOWN;
+        const char* path = absolute ? absolute : buf;
+        EpSample* s = ep_sample_load(path, EP_MAX_SECONDS, &err);
+        snprintf(P->paths[i], EP_PATH_MAX, "%s", path);
+        state_free_path(fp, absolute);
         atomic_fetch_add_explicit(&P->req_seq[i], 1, memory_order_relaxed);
         swap_sample(P, i, (err == EP_LOAD_OK && s) ? s : NULL);
         continue;

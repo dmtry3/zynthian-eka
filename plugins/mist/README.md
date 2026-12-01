@@ -44,35 +44,22 @@ CPU load stays bounded however you play.
 
 ## Installation
 
-On the Zynthian (SSH as root):
+Requires Zynthian with `zyngui:widget` support (Tomita).
+From an existing checkout of the monorepository:
 
 ```bash
-git clone https://github.com/dmtry3/zynthian-eka.git
-cd zynthian-eka/plugins/mist
-sudo make install
+cd /root/zynthian-eka
+git pull
+sudo make install-mist
 systemctl restart zynthian
 ```
 
-Update later with one line:
-
-```bash
-cd /root/zynthian-eka && git pull && sudo make install-mist && systemctl restart zynthian
-```
-
-`make install` builds on the device (gcc, `lv2-dev`, `libsndfile`; all on Zynthian) and creates:
-
-| Link or folder | What |
-|---|---|
-| `/usr/local/lib/lv2/eka-mist.lv2` | the plugin (`build/eka-mist.lv2`) |
-| `zyngui/widgets_user/zynthian_widget_eka_mist.py` | the widget (`ui/`) |
-| `zynthian-my-data/files/Samples/eka-mist` | the factory samples (`samples/`) |
-| `zynthian-my-data/files/Samples/eka-mist-user` | an empty folder for your own samples |
-| `zynthian-my-data/presets/lv2/Eka_Mist.presets.lv2` | the folder for your own presets |
-
-It also refreshes Zynthian's preset list. Nothing in Zynthian's own files is changed. To remove:
-`sudo make uninstall`.
-
-Add **Eka Mist** to a chain as a synth (Instrument). Choose the sample on the Wave tab (tap its name).
+Installation builds only this plugin and copies the complete bundle to
+`/usr/local/lib/lv2/eka-mist.lv2/`. Its widget, factory presets and samples live
+inside the bundle. Zynthian files and user data are left alone.
+The host manages user presets and file selection.
+Remove it with `sudo make uninstall-mist` from the monorepository root.
+On first installation, refresh the LV2 plugin list and enable the plugin in webconf.
 
 ## Controls
 

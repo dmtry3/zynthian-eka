@@ -11,3 +11,6 @@ TZ.md
 # Packages (tools/package.sh)
 dist/
 plugins/*/build/
+
+# Python build/check helpers
+__pycache__/

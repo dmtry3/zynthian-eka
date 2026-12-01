@@ -44,34 +44,22 @@
 
 ## Установка
 
-На Zynthian (SSH под root):
+Нужен Zynthian с поддержкой `zyngui:widget` (Tomita).
+Из корня уже загруженного монорепозитория:
 
 ```bash
-git clone https://github.com/dmtry3/zynthian-eka.git
-cd zynthian-eka/plugins/mist
-sudo make install
+cd /root/zynthian-eka
+git pull
+sudo make install-mist
 systemctl restart zynthian
 ```
 
-Обновление одной строкой:
-
-```bash
-cd /root/zynthian-eka && git pull && sudo make install-mist && systemctl restart zynthian
-```
-
-`make install` собирает плагин на устройстве (gcc, `lv2-dev`, `libsndfile` — всё есть на Zynthian) и создаёт:
-
-| Ссылка или папка | Что |
-|---|---|
-| `/usr/local/lib/lv2/eka-mist.lv2` | плагин (`build/eka-mist.lv2`) |
-| `zyngui/widgets_user/zynthian_widget_eka_mist.py` | виджет (`ui/`) |
-| `zynthian-my-data/files/Samples/eka-mist` | заводские сэмплы (`samples/`) |
-| `zynthian-my-data/files/Samples/eka-mist-user` | пустая папка для своих сэмплов |
-| `zynthian-my-data/presets/lv2/Eka_Mist.presets.lv2` | папка для своих пресетов |
-
-Ещё он обновляет список пресетов Zynthian. Файлы самого Zynthian не меняются. Удаление: `sudo make uninstall`.
-
-Добавьте **Eka Mist** в цепочку как синт (Instrument). Сэмпл выбирается на вкладке Wave (тап по его имени).
+Установка собирает только этот плагин и копирует полный бандл в
+`/usr/local/lib/lv2/eka-mist.lv2/`. Виджет, заводские пресеты и сэмплы находятся
+внутри бандла. Файлы Zynthian и пользовательские данные не меняются.
+Пользовательские пресеты и выбор файлов обслуживает хост.
+Удаление: `sudo make uninstall-mist` из корня монорепозитория.
+При первой установке обновите список LV2-плагинов и включите плагин в webconf.
 
 ## Управление
 

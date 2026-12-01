@@ -7,9 +7,8 @@ VER="${1:-0.8.0}"
 NAME="eka_roll-$VER-aarch64"
 OUT="$ROOT/dist/$NAME"
 rm -rf "$OUT"
-mkdir -p "$OUT/ui"
+mkdir -p "$OUT"
 cp -r "$ROOT/build/eka-roll.lv2" "$OUT/"
-cp "$ROOT/ui/zynthian_widget_eka_roll.py" "$OUT/ui/"
 cp "$ROOT/README.md" "$ROOT/README.ru.md" "$ROOT/CHANGELOG.md" "$OUT/"
 [ -f "$ROOT/LICENSE" ] && cp "$ROOT/LICENSE" "$OUT/"
 
@@ -18,20 +17,16 @@ cat > "$OUT/install.sh" <<'EOS'
 set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"
 LV2_DIR="${LV2_DIR:-/usr/local/lib/lv2}"
-UI_DIR="${ZYNTHIAN_UI_DIR:-/zynthian/zynthian-ui}"
-mkdir -p "$LV2_DIR" "$UI_DIR/zyngui/widgets_user"
+mkdir -p "$LV2_DIR"
 rm -rf "$LV2_DIR/eka-roll.lv2"
 cp -r "$HERE/eka-roll.lv2" "$LV2_DIR/"
-cp "$HERE/ui/zynthian_widget_eka_roll.py" "$UI_DIR/zyngui/widgets_user/"
 echo "Installed. Restart Zynthian: systemctl restart zynthian"
 EOS
 
 cat > "$OUT/uninstall.sh" <<'EOS'
 #!/bin/bash
 LV2_DIR="${LV2_DIR:-/usr/local/lib/lv2}"
-UI_DIR="${ZYNTHIAN_UI_DIR:-/zynthian/zynthian-ui}"
 rm -rf "$LV2_DIR/eka-roll.lv2"
-rm -f  "$UI_DIR/zyngui/widgets_user/zynthian_widget_eka_roll.py"
 echo "Removed."
 EOS
 chmod +x "$OUT/install.sh" "$OUT/uninstall.sh"

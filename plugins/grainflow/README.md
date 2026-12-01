@@ -50,31 +50,22 @@ Made for four encoders and a footswitch: four knob pages, three of them set the 
 
 ## Installation
 
-On Zynthian (SSH as root):
+Requires Zynthian with `zyngui:widget` support (Tomita).
+From an existing checkout of the monorepository:
 
 ```bash
-git clone https://github.com/dmtry3/zynthian-eka.git
-cd zynthian-eka/plugins/grainflow
-sudo make install
+cd /root/zynthian-eka
+git pull
+sudo make install-grainflow
 systemctl restart zynthian
 ```
 
-Update in one line:
-
-```bash
-cd /root/zynthian-eka && git pull && sudo make install-grainflow && systemctl restart zynthian
-```
-
-| Link or folder | What |
-|---|---|
-| `/usr/local/lib/lv2/eka-grainflow.lv2` | the plugin (`build/eka-grainflow.lv2`) |
-| `zyngui/widgets_user/zynthian_widget_eka_grain_flow.py` | the widget (`ui/`) |
-| `zynthian-my-data/presets/lv2/Eka_Grain_Flow.presets.lv2` | a folder for your presets |
-
-It also refreshes Zynthian's preset list. Zynthian's own files are not changed. Remove: `sudo make uninstall`.
-
-Add **Eka Grain Flow** to a chain as an audio effect, after a synth or an audio input. If it is not in the list,
-enable it in webconf: Software → LV2 Plugins.
+Installation builds only this plugin and copies the complete bundle to
+`/usr/local/lib/lv2/eka-grainflow.lv2/`. Its widget, factory presets and samples live
+inside the bundle. Zynthian files and user data are left alone.
+The host manages user presets and file selection.
+Remove it with `sudo make uninstall-grainflow` from the monorepository root.
+On first installation, refresh the LV2 plugin list and enable the plugin in webconf.
 
 ## Controls
 

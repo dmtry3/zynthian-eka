@@ -35,7 +35,7 @@
         [ lv2:symbol "env1_time" ; pset:value 1.0 ] ,
         [ lv2:symbol "env2_time" ; pset:value 2.0 ] ;
     state:state [
-        <http://dmtry3.github.io/zynthian-eka/mist#sample> <file:///zynthian/zynthian-my-data/files/Samples/eka-mist/kalimba_c.wav> ;
+        <http://dmtry3.github.io/zynthian-eka/mist#sample> <samples/kalimba_c.wav> ;
         <http://dmtry3.github.io/zynthian-eka/mist#voices> 8 ;
         <http://dmtry3.github.io/zynthian-eka/mist#scale> 0 ;
         <http://dmtry3.github.io/zynthian-eka/mist#key> 0 ;
@@ -212,7 +212,7 @@
         [ lv2:symbol "env1_time" ; pset:value 1.0 ] ,
         [ lv2:symbol "env2_time" ; pset:value 2.0 ] ;
     state:state [
-        <http://dmtry3.github.io/zynthian-eka/mist#sample> <file:///zynthian/zynthian-my-data/files/Samples/eka-mist/cello_d2.wav> ;
+        <http://dmtry3.github.io/zynthian-eka/mist#sample> <samples/cello_d2.wav> ;
         <http://dmtry3.github.io/zynthian-eka/mist#voices> 8 ;
         <http://dmtry3.github.io/zynthian-eka/mist#scale> 0 ;
         <http://dmtry3.github.io/zynthian-eka/mist#key> 0 ;
@@ -389,7 +389,7 @@
         [ lv2:symbol "env1_time" ; pset:value 1.0 ] ,
         [ lv2:symbol "env2_time" ; pset:value 2.0 ] ;
     state:state [
-        <http://dmtry3.github.io/zynthian-eka/mist#sample> <file:///zynthian/zynthian-my-data/files/Samples/eka-mist/cello_d2.wav> ;
+        <http://dmtry3.github.io/zynthian-eka/mist#sample> <samples/cello_d2.wav> ;
         <http://dmtry3.github.io/zynthian-eka/mist#voices> 8 ;
         <http://dmtry3.github.io/zynthian-eka/mist#scale> 0 ;
         <http://dmtry3.github.io/zynthian-eka/mist#key> 0 ;
@@ -566,7 +566,7 @@
         [ lv2:symbol "env1_time" ; pset:value 1.0 ] ,
         [ lv2:symbol "env2_time" ; pset:value 2.0 ] ;
     state:state [
-        <http://dmtry3.github.io/zynthian-eka/mist#sample> <file:///zynthian/zynthian-my-data/files/Samples/eka-mist/cello_d2.wav> ;
+        <http://dmtry3.github.io/zynthian-eka/mist#sample> <samples/cello_d2.wav> ;
         <http://dmtry3.github.io/zynthian-eka/mist#voices> 0 ;
         <http://dmtry3.github.io/zynthian-eka/mist#scale> 0 ;
         <http://dmtry3.github.io/zynthian-eka/mist#key> 0 ;
@@ -743,7 +743,7 @@
         [ lv2:symbol "env1_time" ; pset:value 1.0 ] ,
         [ lv2:symbol "env2_time" ; pset:value 2.0 ] ;
     state:state [
-        <http://dmtry3.github.io/zynthian-eka/mist#sample> <file:///zynthian/zynthian-my-data/files/Samples/eka-mist/kalimba_c.wav> ;
+        <http://dmtry3.github.io/zynthian-eka/mist#sample> <samples/kalimba_c.wav> ;
         <http://dmtry3.github.io/zynthian-eka/mist#voices> 8 ;
         <http://dmtry3.github.io/zynthian-eka/mist#scale> 9 ;
         <http://dmtry3.github.io/zynthian-eka/mist#key> 0 ;
@@ -920,7 +920,7 @@
         [ lv2:symbol "env1_time" ; pset:value 1.0 ] ,
         [ lv2:symbol "env2_time" ; pset:value 2.0 ] ;
     state:state [
-        <http://dmtry3.github.io/zynthian-eka/mist#sample> <file:///zynthian/zynthian-my-data/files/Samples/eka-mist/kalimba_c.wav> ;
+        <http://dmtry3.github.io/zynthian-eka/mist#sample> <samples/kalimba_c.wav> ;
         <http://dmtry3.github.io/zynthian-eka/mist#voices> 8 ;
         <http://dmtry3.github.io/zynthian-eka/mist#scale> 0 ;
         <http://dmtry3.github.io/zynthian-eka/mist#key> 0 ;
@@ -1097,7 +1097,7 @@
         [ lv2:symbol "env1_time" ; pset:value 1.0 ] ,
         [ lv2:symbol "env2_time" ; pset:value 2.0 ] ;
     state:state [
-        <http://dmtry3.github.io/zynthian-eka/mist#sample> <file:///zynthian/zynthian-my-data/files/Samples/eka-mist/kalimba_scale.wav> ;
+        <http://dmtry3.github.io/zynthian-eka/mist#sample> <samples/kalimba_scale.wav> ;
         <http://dmtry3.github.io/zynthian-eka/mist#voices> 8 ;
         <http://dmtry3.github.io/zynthian-eka/mist#scale> 0 ;
         <http://dmtry3.github.io/zynthian-eka/mist#key> 0 ;
@@ -1274,7 +1274,7 @@
         [ lv2:symbol "env1_time" ; pset:value 1.0 ] ,
         [ lv2:symbol "env2_time" ; pset:value 2.0 ] ;
     state:state [
-        <http://dmtry3.github.io/zynthian-eka/mist#sample> <file:///zynthian/zynthian-my-data/files/Samples/eka-mist/singing_bowl.wav> ;
+        <http://dmtry3.github.io/zynthian-eka/mist#sample> <samples/singing_bowl.wav> ;
         <http://dmtry3.github.io/zynthian-eka/mist#voices> 8 ;
         <http://dmtry3.github.io/zynthian-eka/mist#scale> 0 ;
         <http://dmtry3.github.io/zynthian-eka/mist#key> 0 ;
@@ -1451,7 +1451,7 @@
         [ lv2:symbol "env1_time" ; pset:value 1.0 ] ,
         [ lv2:symbol "env2_time" ; pset:value 2.0 ] ;
     state:state [
-        <http://dmtry3.github.io/zynthian-eka/mist#sample> <file:///zynthian/zynthian-my-data/files/Samples/eka-mist/singing_bowl.wav> ;
+        <http://dmtry3.github.io/zynthian-eka/mist#sample> <samples/singing_bowl.wav> ;
         <http://dmtry3.github.io/zynthian-eka/mist#voices> 8 ;
         <http://dmtry3.github.io/zynthian-eka/mist#scale> 10 ;
         <http://dmtry3.github.io/zynthian-eka/mist#key> 3 ;
@@ -1628,7 +1628,7 @@
         [ lv2:symbol "env1_time" ; pset:value 1.0 ] ,
         [ lv2:symbol "env2_time" ; pset:value 2.0 ] ;
     state:state [
-        <http://dmtry3.github.io/zynthian-eka/mist#sample> <file:///zynthian/zynthian-my-data/files/Samples/eka-mist/cymbal_bow.wav> ;
+        <http://dmtry3.github.io/zynthian-eka/mist#sample> <samples/cymbal_bow.wav> ;
         <http://dmtry3.github.io/zynthian-eka/mist#voices> 8 ;
         <http://dmtry3.github.io/zynthian-eka/mist#scale> 0 ;
         <http://dmtry3.github.io/zynthian-eka/mist#key> 0 ;
@@ -1805,7 +1805,7 @@
         [ lv2:symbol "env1_time" ; pset:value 1.0 ] ,
         [ lv2:symbol "env2_time" ; pset:value 2.0 ] ;
     state:state [
-        <http://dmtry3.github.io/zynthian-eka/mist#sample> <file:///zynthian/zynthian-my-data/files/Samples/eka-mist/cymbal_bow.wav> ;
+        <http://dmtry3.github.io/zynthian-eka/mist#sample> <samples/cymbal_bow.wav> ;
         <http://dmtry3.github.io/zynthian-eka/mist#voices> 8 ;
         <http://dmtry3.github.io/zynthian-eka/mist#scale> 0 ;
         <http://dmtry3.github.io/zynthian-eka/mist#key> 0 ;
@@ -1982,7 +1982,7 @@
         [ lv2:symbol "env1_time" ; pset:value 1.0 ] ,
         [ lv2:symbol "env2_time" ; pset:value 2.0 ] ;
     state:state [
-        <http://dmtry3.github.io/zynthian-eka/mist#sample> <file:///zynthian/zynthian-my-data/files/Samples/eka-mist/breakbeat_140.wav> ;
+        <http://dmtry3.github.io/zynthian-eka/mist#sample> <samples/breakbeat_140.wav> ;
         <http://dmtry3.github.io/zynthian-eka/mist#voices> 1 ;
         <http://dmtry3.github.io/zynthian-eka/mist#scale> 0 ;
         <http://dmtry3.github.io/zynthian-eka/mist#key> 0 ;
@@ -2159,7 +2159,7 @@
         [ lv2:symbol "env1_time" ; pset:value 1.0 ] ,
         [ lv2:symbol "env2_time" ; pset:value 2.0 ] ;
     state:state [
-        <http://dmtry3.github.io/zynthian-eka/mist#sample> <file:///zynthian/zynthian-my-data/files/Samples/eka-mist/breakbeat_140.wav> ;
+        <http://dmtry3.github.io/zynthian-eka/mist#sample> <samples/breakbeat_140.wav> ;
         <http://dmtry3.github.io/zynthian-eka/mist#voices> 1 ;
         <http://dmtry3.github.io/zynthian-eka/mist#scale> 0 ;
         <http://dmtry3.github.io/zynthian-eka/mist#key> 0 ;
@@ -2336,7 +2336,7 @@
         [ lv2:symbol "env1_time" ; pset:value 1.0 ] ,
         [ lv2:symbol "env2_time" ; pset:value 2.0 ] ;
     state:state [
-        <http://dmtry3.github.io/zynthian-eka/mist#sample> <file:///zynthian/zynthian-my-data/files/Samples/eka-mist/breakbeat_140.wav> ;
+        <http://dmtry3.github.io/zynthian-eka/mist#sample> <samples/breakbeat_140.wav> ;
         <http://dmtry3.github.io/zynthian-eka/mist#voices> 1 ;
         <http://dmtry3.github.io/zynthian-eka/mist#scale> 0 ;
         <http://dmtry3.github.io/zynthian-eka/mist#key> 0 ;
@@ -2513,7 +2513,7 @@
         [ lv2:symbol "env1_time" ; pset:value 1.0 ] ,
         [ lv2:symbol "env2_time" ; pset:value 2.0 ] ;
     state:state [
-        <http://dmtry3.github.io/zynthian-eka/mist#sample> <file:///zynthian/zynthian-my-data/files/Samples/eka-mist/spoken_word.wav> ;
+        <http://dmtry3.github.io/zynthian-eka/mist#sample> <samples/spoken_word.wav> ;
         <http://dmtry3.github.io/zynthian-eka/mist#voices> 8 ;
         <http://dmtry3.github.io/zynthian-eka/mist#scale> 2 ;
         <http://dmtry3.github.io/zynthian-eka/mist#key> 9 ;
@@ -2690,7 +2690,7 @@
         [ lv2:symbol "env1_time" ; pset:value 1.0 ] ,
         [ lv2:symbol "env2_time" ; pset:value 2.0 ] ;
     state:state [
-        <http://dmtry3.github.io/zynthian-eka/mist#sample> <file:///zynthian/zynthian-my-data/files/Samples/eka-mist/spoken_word.wav> ;
+        <http://dmtry3.github.io/zynthian-eka/mist#sample> <samples/spoken_word.wav> ;
         <http://dmtry3.github.io/zynthian-eka/mist#voices> 8 ;
         <http://dmtry3.github.io/zynthian-eka/mist#scale> 0 ;
         <http://dmtry3.github.io/zynthian-eka/mist#key> 0 ;
@@ -2867,7 +2867,7 @@
         [ lv2:symbol "env1_time" ; pset:value 1.0 ] ,
         [ lv2:symbol "env2_time" ; pset:value 2.0 ] ;
     state:state [
-        <http://dmtry3.github.io/zynthian-eka/mist#sample> <file:///zynthian/zynthian-my-data/files/Samples/eka-mist/whisper.wav> ;
+        <http://dmtry3.github.io/zynthian-eka/mist#sample> <samples/whisper.wav> ;
         <http://dmtry3.github.io/zynthian-eka/mist#voices> 8 ;
         <http://dmtry3.github.io/zynthian-eka/mist#scale> 0 ;
         <http://dmtry3.github.io/zynthian-eka/mist#key> 0 ;
@@ -3044,7 +3044,7 @@
         [ lv2:symbol "env1_time" ; pset:value 1.0 ] ,
         [ lv2:symbol "env2_time" ; pset:value 2.0 ] ;
     state:state [
-        <http://dmtry3.github.io/zynthian-eka/mist#sample> <file:///zynthian/zynthian-my-data/files/Samples/eka-mist/whisper.wav> ;
+        <http://dmtry3.github.io/zynthian-eka/mist#sample> <samples/whisper.wav> ;
         <http://dmtry3.github.io/zynthian-eka/mist#voices> 8 ;
         <http://dmtry3.github.io/zynthian-eka/mist#scale> 0 ;
         <http://dmtry3.github.io/zynthian-eka/mist#key> 0 ;

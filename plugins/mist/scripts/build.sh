@@ -14,4 +14,5 @@ CPU=""
 gcc -O3 $CPU -fPIC -shared -Wall -Wextra $(pkg-config --cflags lv2 sndfile) \
     -o "$B/eka_mist.so" "$ROOT/src/eka_mist.c" "$ROOT/src/grain_core.c" "$ROOT/src/sample.c" \
     $(pkg-config --libs sndfile) -lm
+python3 "$ROOT/../../tools/bundle.py" mist
 echo "Built: $B"

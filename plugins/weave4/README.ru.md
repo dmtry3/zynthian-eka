@@ -43,33 +43,22 @@
 
 ## Установка
 
-На Zynthian (SSH под root):
+Нужен Zynthian с поддержкой `zyngui:widget` (Tomita).
+Из корня уже загруженного монорепозитория:
 
 ```bash
-git clone https://github.com/dmtry3/zynthian-eka.git
-cd zynthian-eka/plugins/weave4
-sudo make install              # собирает, устанавливает LV2-бандл и виджет, регистрирует фабричные пресеты
+cd /root/zynthian-eka
+git pull
+sudo make install-weave4
 systemctl restart zynthian
 ```
 
-Обновление одной строкой:
-
-```bash
-cd /root/zynthian-eka && git pull && sudo make install-weave4 && systemctl restart zynthian
-```
-
-`install.sh` собирает и устанавливает:
-
-| Путь | Содержимое |
-|---|---|
-| `/usr/local/lib/lv2/eka-weave4.lv2/` | `eka_weave4.so`, `manifest.ttl`, `eka_weave4.ttl`, `factory-presets.ttl`, лицензии |
-| `/zynthian/zynthian-ui/zyngui/widgets_user/zynthian_widget_eka_weave-4.py` | Сенсорный виджет (и алиас совместимости `zynthian_widget_eka_weave4.py`) |
-
-Также скрипт регистрирует 9 фабричных пресетов в `/zynthian/config/jalv/presets_Eka_Weave-4.json` (сохраняя все существующие пользовательские банки) и инициализирует бандл пользовательских пресетов, чтобы сохранение в новый банк работало сразу.
-
-Файлы самого Zynthian не изменяются. Удалить: `sudo make uninstall`.
-
-При первой установке обновите/включите **Eka Weave-4** в webconf Zynthian (*Software → LV2 Plugins*), затем добавьте плагин в цепочку как *Audio Effect* (Pitch). Для режима **MIDI** направьте MIDI-вход в эту цепочку.
+Установка собирает только этот плагин и копирует полный бандл в
+`/usr/local/lib/lv2/eka-weave4.lv2/`. Виджет, заводские пресеты и сэмплы находятся
+внутри бандла. Файлы Zynthian и пользовательские данные не меняются.
+Пользовательские пресеты и выбор файлов обслуживает хост.
+Удаление: `sudo make uninstall-weave4` из корня монорепозитория.
+При первой установке обновите список LV2-плагинов и включите плагин в webconf.
 
 ## Управление
 
@@ -138,9 +127,8 @@ cd /root/zynthian-eka && git pull && sudo make install-weave4 && systemctl resta
 | Проблема | Что проверить |
 |---|---|
 | Плагин не виден в списке | `lv2ls \| grep zynthian-eka/weave4`, обновить LV2-плагины в webconf, перезапустить Zynthian |
-| Нет виджета | Проверить `/zynthian/zynthian-ui/zyngui/widgets_user/zynthian_widget_eka_weave-4.py`; `journalctl -u zynthian \| grep -i widget` |
+| Нет виджета | Проверить объявление виджета в manifest установленного бандла; `journalctl -u zynthian \| grep -i widget` |
 | В режиме MIDI нет нот | Подключить MIDI-источник (клавиатура / `Eka Roll` / `zynseq`) к цепочке; проверить `MIDI Ch` на странице Harmony |
-| Не сохраняется пресет в новый банк | Запустить `sudo python3 scripts/register-factory-presets.py` — он инициализирует `/zynthian/zynthian-my-data/presets/lv2/Eka_Weave-4.presets.lv2/manifest.ttl` |
 | На карточках написано `WAIT` | Нормально в режимах Scale/MIDI, пока на аудиовходе не определится устойчивая одиночная нота |
 
 ## Как устроен и стабильные идентификаторы

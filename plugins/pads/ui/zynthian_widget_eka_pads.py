@@ -1115,9 +1115,8 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         folder = os.path.dirname(cur) if cur else ""
         if not folder or not os.path.isdir(folder):
             for cand in (
-                "/zynthian/zynthian-my-data/files/Samples/eka-pads-user",
-                "/zynthian/zynthian-my-data/files/Samples/eka-pads",
-                os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "samples"),
+                os.path.join(os.environ.get("ZYNTHIAN_MY_DATA_DIR", "/zynthian/zynthian-my-data"), "files/Samples"),
+                os.path.join(os.path.dirname(os.path.abspath(__file__)), "samples"),
             ):
                 if os.path.isdir(cand):
                     folder = cand
@@ -1147,10 +1146,8 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
     def _scan_kit_folders(self):
         """Find directories containing audio samples for 1-tap Folder Kit loading."""
         roots = [
-            "/zynthian/zynthian-my-data/files/Samples/eka-pads-user",
-            "/zynthian/zynthian-my-data/files/Samples/eka-pads",
-            "/zynthian/zynthian-my-data/files/Samples",
-            os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "samples"),
+            os.path.join(os.environ.get("ZYNTHIAN_MY_DATA_DIR", "/zynthian/zynthian-my-data"), "files/Samples"),
+            os.path.join(os.path.dirname(os.path.abspath(__file__)), "samples"),
         ]
         cur = self._pad_path(self.sel_pad)
         if cur:
@@ -1268,7 +1265,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         self._toast("Sliced %d pads (P%d..P%d)" % (applied, base_pad + 1, base_pad + applied), secs=2.5)
 
     def _load_factory_kit(self):
-        kit_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "samples")
+        kit_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "samples")
         if not os.path.isdir(kit_dir):
             return
         wavs = sorted(f for f in os.listdir(kit_dir) if f.lower().endswith(".wav"))

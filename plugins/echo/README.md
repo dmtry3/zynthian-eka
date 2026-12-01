@@ -32,30 +32,22 @@ Made for four encoders: six clean knob pages covering time, mode/routing, loop t
 
 ## Installation
 
-On Zynthian (SSH as root):
+Requires Zynthian with `zyngui:widget` support (Tomita).
+From an existing checkout of the monorepository:
 
 ```bash
-git clone https://github.com/dmtry3/zynthian-eka.git
-cd zynthian-eka/plugins/echo
-sudo make install
+cd /root/zynthian-eka
+git pull
+sudo make install-echo
 systemctl restart zynthian
 ```
 
-Update in one line:
-
-```bash
-cd /root/zynthian-eka && git pull && sudo make install-echo && systemctl restart zynthian
-```
-
-| Link or folder | Contents |
-|---|---|
-| `/usr/local/lib/lv2/eka-echo.lv2` | LV2 bundle (`eka_echo.so`, `manifest.ttl`, `eka_echo.ttl`, `presets.ttl`) |
-| `zyngui/widgets_user/zynthian_widget_eka_echo.py` | Touch widget (`ui/`) |
-| `zynthian-my-data/presets/lv2/Eka_Echo.presets.lv2` | User presets folder |
-
-`install.sh` refreshes Zynthian's preset cache and sets the category to **Delay**. To remove: `sudo make uninstall`.
-
-If adding for the first time, enable **Eka Echo** in Zynthian webconf (*Software → LV2 Plugins*), then add it to a chain as an *Audio Effect*.
+Installation builds only this plugin and copies the complete bundle to
+`/usr/local/lib/lv2/eka-echo.lv2/`. Its widget, factory presets and samples live
+inside the bundle. Zynthian files and user data are left alone.
+The host manages user presets and file selection.
+Remove it with `sudo make uninstall-echo` from the monorepository root.
+On first installation, refresh the LV2 plugin list and enable the plugin in webconf.
 
 ## Controls
 

@@ -32,6 +32,7 @@ ZYNTHIAN_UI_DIR ?= /zynthian/zynthian-ui
 
 .PHONY: all install uninstall test status
 all: $(BUNDLE)/eka_weave4.so
+	python3 ../../tools/bundle.py weave4
 
 build/objects/%.o: %.c $(HEADERS)
 	mkdir -p $(dir $@)
@@ -49,18 +50,10 @@ $(BUNDLE)/eka_weave4.so: $(TRACK_LIBS) $(C_OBJS) $(BACKEND_OBJ) $(BUNGEE_LIB) lv
 	python3 scripts/factory-presets.py $(BUNDLE)
 
 install: all
-	install -d "$(DESTDIR)$(LV2_DIR)/eka-weave4.lv2"
-	install -m 755 $(BUNDLE)/eka_weave4.so "$(DESTDIR)$(LV2_DIR)/eka-weave4.lv2/"
-	install -m 644 $(BUNDLE)/*.ttl build/bungee/notices/* "$(DESTDIR)$(LV2_DIR)/eka-weave4.lv2/"
-	install -m 644 third_party/aubio/COPYING "$(DESTDIR)$(LV2_DIR)/eka-weave4.lv2/LICENSE-aubio.txt"
-	install -d "$(DESTDIR)$(ZYNTHIAN_UI_DIR)/zyngui/widgets_user"
-	install -m 644 ui/zynthian_widget_eka_weave4.py "$(DESTDIR)$(ZYNTHIAN_UI_DIR)/zyngui/widgets_user/"
-	install -m 644 ui/zynthian_widget_eka_weave4.py "$(DESTDIR)$(ZYNTHIAN_UI_DIR)/zyngui/widgets_user/zynthian_widget_eka_weave-4.py"
-	@if [ -d "$${ZYNTHIAN_CONFIG_DIR:-/zynthian/config}" ]; then python3 scripts/register-factory-presets.py; fi
+	LV2_DIR="$(LV2_DIR)" DESTDIR="$(DESTDIR)" python3 ../../tools/source-install.py install weave4
 
 uninstall:
-	rm -f "$(DESTDIR)$(ZYNTHIAN_UI_DIR)/zyngui/widgets_user/zynthian_widget_eka_weave4.py" "$(DESTDIR)$(ZYNTHIAN_UI_DIR)/zyngui/widgets_user/zynthian_widget_eka_weave-4.py"
-	rm -rf "$(DESTDIR)$(LV2_DIR)/eka-weave4.lv2"
+	LV2_DIR="$(LV2_DIR)" DESTDIR="$(DESTDIR)" python3 ../../tools/source-install.py uninstall weave4
 
 test: all build/tracker-rt build/bungee-rt build/bungee-stream
 	./build/tracker-rt

@@ -30,30 +30,22 @@ Made for four encoders: six clean knob pages covering the four parametric bands,
 
 ## Installation
 
-On Zynthian (SSH as root):
+Requires Zynthian with `zyngui:widget` support (Tomita).
+From an existing checkout of the monorepository:
 
 ```bash
-git clone https://github.com/dmtry3/zynthian-eka.git
-cd zynthian-eka/plugins/q4
-sudo make install
+cd /root/zynthian-eka
+git pull
+sudo make install-q4
 systemctl restart zynthian
 ```
 
-Update in one line:
-
-```bash
-cd /root/zynthian-eka && git pull && sudo make install-q4 && systemctl restart zynthian
-```
-
-| Link or folder | Contents |
-|---|---|
-| `/usr/local/lib/lv2/eka-q4.lv2` | LV2 bundle (`eka_q4.so`, `manifest.ttl`, `eka_q4.ttl`, `presets.ttl`) |
-| `zyngui/widgets_user/zynthian_widget_eka_q-4.py` | Touch widget (`ui/zynthian_widget_eka_q4.py`) |
-| `zynthian-my-data/presets/lv2/Eka_Q-4.presets.lv2` | User presets folder |
-
-`install.sh` refreshes Zynthian's preset cache and sets the category to **Filter & EQ**. To remove: `sudo make uninstall`.
-
-If adding for the first time, enable **Eka Q-4** in Zynthian webconf (*Software → LV2 Plugins*), then add it to a chain as an *Audio Effect*.
+Installation builds only this plugin and copies the complete bundle to
+`/usr/local/lib/lv2/eka-q4.lv2/`. Its widget, factory presets and samples live
+inside the bundle. Zynthian files and user data are left alone.
+The host manages user presets and file selection.
+Remove it with `sudo make uninstall-q4` from the monorepository root.
+On first installation, refresh the LV2 plugin list and enable the plugin in webconf.
 
 ## Controls
 

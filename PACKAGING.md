@@ -23,13 +23,18 @@ The package script uses the catalog's library (`zynpackage_lib.sh`, type `lv2_pl
 
 - downloads `eka-<plugin>-lv2-<arch>.tar.gz` from the release `VERSION` and unpacks it into
   `/zynthian/zynthian-plugins/lv2`, then enables the plugin in the engine list;
-- on zynthian versions that load widgets from `zyngui/widgets_user` (Vangelis), links the widget there; newer
-  versions find it in the bundle (`zyngui:widget`);
-- Mist and Pads: links the factory samples as `zynthian-my-data/files/Samples/eka-<plugin>` and creates
-  `eka-<plugin>-user` for the user's samples (the factory presets use those paths);
-- creates the user presets bank, as `make install` does, and refreshes the plugin's preset list.
+- uses the widget declared in the bundle (`zyngui:widget`, requires Tomita), with factory presets and
+  samples contained in that same bundle. No widget links, sample links, user folders or preset-cache overrides
+  are created by our package scripts; engine enabling and cache invalidation use the catalog library.
 
-Uninstall removes the bundle and the links; the user's samples and presets are kept.
+Uninstall removes only the bundle; user samples and presets are kept. Source installation also copies a complete
+bundle, so it remains usable without the source checkout. `tools/bundle.py` completes each independent plugin
+build; `tools/package.sh` archives that same output. `tools/source-install.py` installs/removes that output.
+
+Mist factory presets use relative `samples/...` URIs. Pads maps saved sample paths through the host's LV2
+`state:mapPath` / `state:freePath` features. User audio belongs in Zynthian's normal sample folders and user presets
+are managed by the host. Existing user folders, legacy sample links and presets are left alone during upgrades:
+older snapshots may still refer to them. New installs do not create them.
 
 Don't install the same plugin both ways: a plugin installed with `make install` (in `/usr/local/lib/lv2`) and from
 the store would be listed twice. Run `sudo make uninstall-<plugin>` before installing it from the store.
@@ -92,3 +97,17 @@ the store would be listed twice. Run `sudo make uninstall-<plugin>` before insta
 
 A new plugin gets its store entry the next time `tools/package_version.py` runs, as long as it has its
 `### [Eka Name](plugins/<plugin>): …` section in `README.md` and, for the icon, a `docs/1-*.png` screenshot.
+
+## Validation
+
+After `tools/package.sh`, run `python3 tools/check-bundles.py` (also run in CI).
+It relocates all bundles to a directory with spaces, checks their widgets with lilv, verifies
+source install/upgrade/uninstall without creating user folders, and loads all 18 Mist factory
+states through lilv to check sample paths. Pads LV2 State mapping is covered by the same check.
+
+### Host limitation: first user bank
+
+The current Tomita `zynthian_engine_jalv.create_user_bank()` opens the user's manifest before
+ensuring its directory exists. A brand-new user bank can therefore fail before the first user
+preset has been saved. This is a host issue; the package no longer creates user folders to hide it.
+Existing user banks are preserved. Save a user preset first, then create additional banks.

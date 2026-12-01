@@ -13,4 +13,5 @@ CPU=""
 gcc -O3 $CPU -fPIC -shared -Wall -Wextra $(pkg-config --cflags lv2 sndfile) \
     -o "$B/eka_pads.so" "$ROOT/src/eka_pads.c" "$ROOT/src/pads_core.c" "$ROOT/src/sample.c" "$ROOT/src/aux_jack.c" \
     $(pkg-config --libs sndfile) -lpthread -ldl -lm
+python3 "$ROOT/../../tools/bundle.py" pads
 echo "Built: $B"

@@ -41,30 +41,22 @@
 
 ## Установка
 
-На Zynthian (SSH под root):
+Нужен Zynthian с поддержкой `zyngui:widget` (Tomita).
+Из корня уже загруженного монорепозитория:
 
 ```bash
-git clone https://github.com/dmtry3/zynthian-eka.git
-cd zynthian-eka/plugins/bloom
-sudo make install
+cd /root/zynthian-eka
+git pull
+sudo make install-bloom
 systemctl restart zynthian
 ```
 
-`install.sh` собирает плагин и ставит две ссылки:
-- `/usr/local/lib/lv2/eka-bloom.lv2` → `build/eka-bloom.lv2`;
-- виджет в `/zynthian/zynthian-ui/zyngui/widgets_user/`.
-
-Ещё он обновляет кэш списка пресетов Zynthian для этого плагина. Больше в Zynthian ничего не меняется.
-Удаление: `sudo make uninstall`, он удаляет только ссылки.
-
-Обновление одной строкой:
-
-```bash
-cd /root/zynthian-eka && git pull && sudo make install-bloom && systemctl restart zynthian
-```
-
-В Zynthian добавь **Eka Bloom** в цепочку как MIDI tool перед синтом. Он будет в категории *Other*:
-плагин не может задать категорию сам, её можно поменять в webconf → Engines.
+Установка собирает только этот плагин и копирует полный бандл в
+`/usr/local/lib/lv2/eka-bloom.lv2/`. Виджет, заводские пресеты и сэмплы находятся
+внутри бандла. Файлы Zynthian и пользовательские данные не меняются.
+Пользовательские пресеты и выбор файлов обслуживает хост.
+Удаление: `sudo make uninstall-bloom` из корня монорепозитория.
+При первой установке обновите список LV2-плагинов и включите плагин в webconf.
 
 ## Как играет
 

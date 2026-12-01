@@ -64,7 +64,7 @@
     doap:license <https://www.gnu.org/licenses/gpl-3.0.en.html> ;
     lv2:project <http://dmtry3.github.io/zynthian-eka> ;
     lv2:requiredFeature urid:map , work:schedule ;
-    lv2:optionalFeature lv2:hardRTCapable , state:loadDefaultState ;
+    lv2:optionalFeature lv2:hardRTCapable , state:loadDefaultState , state:mapPath , state:freePath ;
     lv2:extensionData work:interface , state:interface ;
 
     patch:writable

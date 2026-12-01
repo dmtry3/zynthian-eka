@@ -51,31 +51,22 @@
 
 ## Установка
 
-На Zynthian (SSH под root):
+Нужен Zynthian с поддержкой `zyngui:widget` (Tomita).
+Из корня уже загруженного монорепозитория:
 
 ```bash
-git clone https://github.com/dmtry3/zynthian-eka.git
-cd zynthian-eka/plugins/grainflow
-sudo make install
+cd /root/zynthian-eka
+git pull
+sudo make install-grainflow
 systemctl restart zynthian
 ```
 
-Обновление одной строкой:
-
-```bash
-cd /root/zynthian-eka && git pull && sudo make install-grainflow && systemctl restart zynthian
-```
-
-| Ссылка или папка | Что |
-|---|---|
-| `/usr/local/lib/lv2/eka-grainflow.lv2` | плагин (`build/eka-grainflow.lv2`) |
-| `zyngui/widgets_user/zynthian_widget_eka_grain_flow.py` | виджет (`ui/`) |
-| `zynthian-my-data/presets/lv2/Eka_Grain_Flow.presets.lv2` | папка для своих пресетов |
-
-Ещё он обновляет список пресетов Zynthian. Файлы самого Zynthian не меняются. Удаление: `sudo make uninstall`.
-
-Добавьте **Eka Grain Flow** в цепочку как аудио-эффект: после синта или после аудио-входа. Если его нет в списке,
-включите его в webconf: Software → LV2 Plugins.
+Установка собирает только этот плагин и копирует полный бандл в
+`/usr/local/lib/lv2/eka-grainflow.lv2/`. Виджет, заводские пресеты и сэмплы находятся
+внутри бандла. Файлы Zynthian и пользовательские данные не меняются.
+Пользовательские пресеты и выбор файлов обслуживает хост.
+Удаление: `sudo make uninstall-grainflow` из корня монорепозитория.
+При первой установке обновите список LV2-плагинов и включите плагин в webconf.
 
 ## Управление
 

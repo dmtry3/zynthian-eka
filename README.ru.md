@@ -129,9 +129,9 @@ systemctl restart zynthian
 cd /root/zynthian-eka && git pull && sudo make install && systemctl restart zynthian
 ```
 
-Каждый плагин собирается на устройстве и ставит бандл LV2 в `/usr/local/lib/lv2`, а виджет в
-`zyngui/widgets_user`; файлы самого Zynthian не меняются. `sudo make uninstall-<плагин>` или
-`sudo make uninstall` удаляют их. Подробности — в README каждого плагина.
+Каждый плагин устанавливается полным LV2-бандлом в `/usr/local/lib/lv2`: виджет, заводские
+пресеты и сэмплы находятся внутри. Нужен Zynthian с поддержкой `zyngui:widget` (Tomita).
+`sudo make uninstall-<плагин>` удаляет только бандл; пользовательские данные сохраняются.
 
 ## Сборка на любом Linux
 

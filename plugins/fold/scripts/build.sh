@@ -22,4 +22,5 @@ g++ -shared -Wl,--no-undefined -o "$B/eka_fold.so" "$O/eka_fold.o" "$O/fold_core
 # the engine tables for the widget (Osc and Fold tabs)
 gcc -O2 -Wall -Wextra -o "$O/dump_waves" "$ROOT/scripts/dump_waves.c" "$O/tables.o"
 "$O/dump_waves" "$B/engine_tables.bin"
+python3 "$ROOT/../../tools/bundle.py" fold
 echo "Built: $B"

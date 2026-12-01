@@ -57,32 +57,22 @@ lopass gate на модели вактрола, два функциональн�
 
 ## Установка
 
-На Zynthian (по SSH под root):
+Нужен Zynthian с поддержкой `zyngui:widget` (Tomita).
+Из корня уже загруженного монорепозитория:
 
 ```bash
-git clone https://github.com/dmtry3/zynthian-eka.git
-cd zynthian-eka/plugins/fold
-sudo make install              # собирает плагин и подключает его к Zynthian (см. ниже)
+cd /root/zynthian-eka
+git pull
+sudo make install-fold
 systemctl restart zynthian
 ```
 
-Обновление одной строкой:
-
-```bash
-cd /root/zynthian-eka && git pull && sudo make install-fold && systemctl restart zynthian
-```
-
-`make install` собирает на самом устройстве (gcc, g++, `lv2-dev` — всё есть в Zynthian) и создаёт:
-
-| Ссылка | Куда |
-|---|---|
-| `/usr/local/lib/lv2/eka-fold.lv2` | `build/eka-fold.lv2` |
-| `/zynthian/zynthian-ui/zyngui/widgets_user/zynthian_widget_eka_fold.py` | `ui/zynthian_widget_eka_fold.py` |
-
-Ещё он создаёт папку для своих пресетов (`zynthian-my-data/presets/lv2/Eka_Fold.presets.lv2`) и обновляет список
-пресетов Zynthian. Файлы самого Zynthian не меняются. Удаление: `sudo make uninstall`.
-
-Добавьте **Eka Fold** в цепочку как синтезатор (Instrument).
+Установка собирает только этот плагин и копирует полный бандл в
+`/usr/local/lib/lv2/eka-fold.lv2/`. Виджет, заводские пресеты и сэмплы находятся
+внутри бандла. Файлы Zynthian и пользовательские данные не меняются.
+Пользовательские пресеты и выбор файлов обслуживает хост.
+Удаление: `sudo make uninstall-fold` из корня монорепозитория.
+При первой установке обновите список LV2-плагинов и включите плагин в webconf.
 
 ## Управление
 
