@@ -120,7 +120,12 @@ def _fmt_sync_ms(ms, bpm):
 class zynthian_widget_eka_echo(zynthian_widget_base.zynthian_widget_base):
     def __init__(self, parent):
         super().__init__(parent)
-        self.next_tick = 0.0
+        self._next_sample = 0.0
+        self._telemetry = None
+        self._render_key = None
+        self._items = {}
+        self._visible = set()
+        self._seen = set()
         self.wet_l_ring = [FLOOR_DB] * TRACE_STEPS
         self.wet_r_ring = [FLOOR_DB] * TRACE_STEPS
         self.hold_in = FLOOR_DB
@@ -134,7 +139,6 @@ class zynthian_widget_eka_echo(zynthian_widget_base.zynthian_widget_base):
         self.fx_view = False   # False = Tap Map, True = dedicated Live Effects screen
         self.fx_snap = False   # False = HOLD, True = SNAP 0 (elastic spring-return on release)
         self._spring = {}      # sym -> {"pos", "vel", "last_sent", "omega", "zeta", "bipolar"}
-        self._spring_job = None
         self._spring_last_t = None
         self.handle_pos = {}
         self.hit_rects = {}
@@ -152,9 +156,103 @@ class zynthian_widget_eka_echo(zynthian_widget_base.zynthian_widget_base):
         self.widget_canvas.bind("<B1-Motion>", self._on_motion)
         self.widget_canvas.bind("<ButtonRelease-1>", self._on_release)
         self.widget_canvas.bind("<Destroy>", self._on_destroy)
+        self._build_items()
+
+    def _build_items(self):
+        """Allocate both screens and the maximum tap/history counts once, in drawing order."""
+        def add(key, kind):
+            coords = (0, 0) if kind == "text" else (0, 0, 0, 0)
+            options = {"state": "hidden"}
+            item = getattr(self.widget_canvas, "create_" + kind)(*coords, **options)
+            self._items[key] = (item, coords, options)
+
+        add("main_bg", "rectangle")
+        add("main_mid", "line")
+        for label in ("1/16", "1/8", "1/4", "1/2", "1 bar"):
+            add(f"sync_grid_{label}", "line")
+            add(f"sync_label_{label}", "text")
+        for ms in (100, 250, 500, 1000, 1500, 2000):
+            add(f"free_grid_{ms}", "line")
+            add(f"free_label_{ms}", "text")
+        for i in range(TRACE_STEPS):
+            add(f"main_wet_l_{i}", "line")
+            add(f"main_wet_r_{i}", "line")
+        for up in (True, False):
+            for tap in range(16):
+                add(f"tap_{up}_{tap}", "line")
+                add(f"tap_dot_{up}_{tap}", "oval")
+        for tap in range(18):
+            add(f"pp_{tap}", "line")
+            add(f"pp_dot_{tap}", "oval")
+        for key in ("L", "R"):
+            add(f"handle_{key}", "oval")
+            add(f"handle_label_{key}", "text")
+            add(f"handle_sync_{key}", "text")
+        for key in ("main_header", "main_badge"):
+            add(key, "text")
+        for key in ("tone_bg", "tone_fill"):
+            add(key, "rectangle")
+        for key in ("tone_hpf", "tone_lpf"):
+            add(key, "line")
+        add("tone_label", "text")
+
+        add("fx_bg", "rectangle")
+        add("fx_header", "text")
+        add("fx_badge", "text")
+        add("xy_bg", "rectangle")
+        for i in range(TRACE_STEPS):
+            add(f"fx_wet_l_{i}", "line")
+            add(f"fx_wet_r_{i}", "line")
+        for frac in (-.5, 0.0, .5):
+            add(f"xy_grid_{frac}", "line")
+            add(f"xy_grid_label_{frac}", "text")
+        add("xy_mid", "line")
+        for key in ("xy_hpf", "xy_lpf", "xy_min", "xy_max"):
+            add(key, "text")
+        for key in ("xy_cross_x", "xy_cross_y", "xy_vector"):
+            add(key, "line")
+        add("xy_dot", "oval")
+        add("xy_dot_center", "oval")
+        add("xy_readout", "text")
+        add("xy_spring", "text")
+        for prefix in ("wash", "smooth"):
+            add(prefix + "_bg", "rectangle")
+            add(prefix + "_fill", "rectangle")
+            add(prefix + "_head", "line")
+            add(prefix + "_label", "text")
+            if prefix == "wash":
+                add("wash_zero_bg", "rectangle")
+                add("wash_zero_label", "text")
+        for mi in range(3):
+            for part in ("bg", "duck", "bar"):
+                add(f"meter_{part}_{mi}", "rectangle")
+            add(f"meter_hold_{mi}", "line")
+            add(f"meter_label_{mi}", "text")
+        for i in range(6):
+            add(f"button_bg_{i}", "rectangle")
+            add(f"button_label_{i}", "text")
+
+    def _item(self, key, *coords, **options):
+        item, old_coords, old_options = self._items[key]
+        options["state"] = "normal"
+        if coords != old_coords:
+            self.widget_canvas.coords(item, *coords)
+        changed = {k: v for k, v in options.items() if old_options.get(k) != v}
+        if changed:
+            self.widget_canvas.itemconfigure(item, **changed)
+        self._items[key] = (item, coords, options)
+        self._seen.add(key)
+
+    def _finish_draw(self, render_key):
+        for key in self._visible - self._seen:
+            item, coords, options = self._items[key]
+            self.widget_canvas.itemconfigure(item, state="hidden")
+            self._items[key] = (item, coords, dict(options, state="hidden"))
+        self._visible = self._seen
+        self._render_key = render_key
 
     def _on_destroy(self, _event=None):
-        self._cancel_spring()
+        self._settle_returns()
 
     def _cancel_spring(self, syms=None):
         if syms is None:
@@ -162,13 +260,7 @@ class zynthian_widget_eka_echo(zynthian_widget_base.zynthian_widget_base):
         else:
             for s in syms:
                 self._spring.pop(s, None)
-        if not self._spring and self._spring_job is not None:
-            try:
-                if hasattr(self.widget_canvas, "after_cancel"):
-                    self.widget_canvas.after_cancel(self._spring_job)
-            except Exception:
-                pass
-            self._spring_job = None
+        if not self._spring:
             self._spring_last_t = None
 
     def _start_spring(self, syms):
@@ -191,19 +283,8 @@ class zynthian_widget_eka_echo(zynthian_widget_base.zynthian_widget_base):
             started = True
         if started:
             self._spring_last_t = time.monotonic()
-            self._schedule_spring()
         elif not self._spring:
             self._cancel_spring()
-
-    def _schedule_spring(self):
-        if self._spring_job is not None or not self._spring:
-            return
-        if not hasattr(self.widget_canvas, "after"):
-            return
-        try:
-            self._spring_job = self.widget_canvas.after(SPRING_DT_MS, self._on_spring_tick)
-        except Exception:
-            self._spring_job = None
 
     def _step_spring(self, dt):
         if not self._spring:
@@ -249,28 +330,24 @@ class zynthian_widget_eka_echo(zynthian_widget_base.zynthian_widget_base):
             self._spring_last_t = None
         return changed
 
-    def _on_spring_tick(self):
-        self._spring_job = None
-        if not self._spring:
-            return
-        now = time.monotonic()
-        dt = (now - self._spring_last_t) if self._spring_last_t is not None else (SPRING_DT_MS * 0.001)
-        self._spring_last_t = now
-        self._step_spring(dt)
-        try:
-            self.refresh_gui()
-        except Exception:
-            self._cancel_spring()
-            return
-        if self._spring:
-            self._schedule_spring()
+    def _settle_returns(self):
+        # Complete active returns before the host stops calling refresh_gui().
+        # An encoder / MIDI edit retains ownership, as it does in _step_spring().
+        for sym, st in self._spring.items():
+            if abs(self._get(sym, st["last_sent"]) - st["last_sent"]) <= 2.0:
+                self._set(sym, 0.0)
+        if self.fx_snap and self.drag_mode:
+            if self.drag_mode[0] == "xy":
+                self._set("time_fx", 0.0)
+                self._set("filter_fx", 0.0)
+            elif self.drag_mode[0] == "fx" and self.drag_mode[1] != "time_smooth":
+                self._set(self.drag_mode[1], 0.0)
+        self._cancel_spring()
+        self.drag_mode = None
 
-    def update(self):
-        now = time.monotonic()
-        if now < self.next_tick:
-            return
-        self.next_tick = now + REFRESH_SEC
-        super().update()
+    def hide(self):
+        self._settle_returns()
+        super().hide()
 
     def on_size(self, event):
         if not super().on_size(event):
@@ -384,14 +461,15 @@ class zynthian_widget_eka_echo(zynthian_widget_base.zynthian_widget_base):
         return F_MIN * ((F_MAX / F_MIN) ** t)
 
     def _pull_telemetry(self, st):
-        in_db = _clamp(float(self.monitors.get("in_peak", FLOOR_DB)), FLOOR_DB, 12.0)
-        out_db = _clamp(float(self.monitors.get("out_peak", FLOOR_DB)), FLOOR_DB, 12.0)
-        wl_db = _clamp(float(self.monitors.get("wet_l_db", FLOOR_DB)), FLOOR_DB, 12.0)
-        wr_db = _clamp(float(self.monitors.get("wet_r_db", FLOOR_DB)), FLOOR_DB, 12.0)
-        dk_db = _clamp(float(self.monitors.get("duck_db", 0.0)), 0.0, 24.0)
-        bpm = _clamp(float(self.monitors.get("host_bpm", 120.0)), 20.0, 400.0)
-        act_l = _clamp(float(self.monitors.get("actual_ms_l", st["time_l"])), MIN_MS, MAX_MS)
-        act_r = _clamp(float(self.monitors.get("actual_ms_r", st["time_r"])), MIN_MS, MAX_MS)
+        monitors = self.monitors or {}
+        in_db = _clamp(float(monitors.get("in_peak", FLOOR_DB)), FLOOR_DB, 12.0)
+        out_db = _clamp(float(monitors.get("out_peak", FLOOR_DB)), FLOOR_DB, 12.0)
+        wl_db = _clamp(float(monitors.get("wet_l_db", FLOOR_DB)), FLOOR_DB, 12.0)
+        wr_db = _clamp(float(monitors.get("wet_r_db", FLOOR_DB)), FLOOR_DB, 12.0)
+        dk_db = _clamp(float(monitors.get("duck_db", 0.0)), 0.0, 24.0)
+        bpm = _clamp(float(monitors.get("host_bpm", 120.0)), 20.0, 400.0)
+        act_l = _clamp(float(monitors.get("actual_ms_l", st["time_l"])), MIN_MS, MAX_MS)
+        act_r = _clamp(float(monitors.get("actual_ms_r", st["time_r"])), MIN_MS, MAX_MS)
 
         self.hold_in = in_db if in_db >= self.hold_in else max(in_db, self.hold_in - 1.2)
         self.hold_out = out_db if out_db >= self.hold_out else max(out_db, self.hold_out - 1.2)
@@ -404,6 +482,14 @@ class zynthian_widget_eka_echo(zynthian_widget_base.zynthian_widget_base):
         return in_db, out_db, dk_db, bpm, act_l, act_r
 
     def refresh_gui(self):
+        if not self.processor:
+            return
+        now = time.monotonic()
+        if self._spring:
+            dt = now - self._spring_last_t if self._spring_last_t is not None else SPRING_DT_MS * .001
+            if dt >= .005:
+                self._spring_last_t = now
+                self._step_spring(dt)
         cv = self.widget_canvas
         w = max(240, int(self.width or cv.winfo_width() or 640))
         h = max(180, int(self.height or cv.winfo_height() or 380))
@@ -419,11 +505,18 @@ class zynthian_widget_eka_echo(zynthian_widget_base.zynthian_widget_base):
             st["wash_fx"] = 0.0
             st["fx_zero"] = False
         byp = st["bypass"]
-        in_db, out_db, dk_db, bpm, act_l, act_r = self._pull_telemetry(st)
+        if self._telemetry is None or now >= self._next_sample:
+            self._next_sample = now + REFRESH_SEC
+            self._telemetry = self._pull_telemetry(st)
+        in_db, out_db, dk_db, bpm, act_l, act_r = self._telemetry
 
         self._sync_encoder_labels(st, bpm)
-
-        cv.delete("all")
+        render_key = (w, h, self.fx_view, self.fx_snap, tuple(st.values()), self._telemetry,
+                      self.hold_in, self.hold_out, self.hold_duck,
+                      tuple(self.wet_l_ring), tuple(self.wet_r_ring))
+        if render_key == self._render_key:
+            return
+        self._seen = set()
         self.hit_rects.clear()
         self.handle_pos.clear()
         self.fx_sliders.clear()
@@ -461,6 +554,7 @@ class zynthian_widget_eka_echo(zynthian_widget_base.zynthian_widget_base):
                 ("freeze", "FREEZE",                          BYP_MID if byp else FREEZE_COL, st["freeze"] and not byp),
             )
             self._draw_buttons(cv, buttons, w, pad, by0, by1)
+            self._finish_draw(render_key)
             return
 
         mid_y = (gy0 + gy1) * 0.5
@@ -470,8 +564,8 @@ class zynthian_widget_eka_echo(zynthian_widget_base.zynthian_widget_base):
         r_col = BYP_MID if byp else (FREEZE_COL if st["freeze"] else RIGHT_COL)
 
         # 1. Tap Map panel background & time grid
-        cv.create_rectangle(gx0, gy0, gx1, gy1, fill=PANEL_BG, outline=LINE_DIM, width=1)
-        cv.create_line(gx0, mid_y, gx1, mid_y, fill=ZERO_COL, width=1.4)
+        self._item("main_bg", gx0, gy0, gx1, gy1, fill=PANEL_BG, outline=LINE_DIM, width=1)
+        self._item("main_mid", gx0, mid_y, gx1, mid_y, fill=ZERO_COL, width=1.4)
         if st["sync"]:
             q_ms = 60000.0 / bpm
             ticks = []
@@ -484,14 +578,14 @@ class zynthian_widget_eka_echo(zynthian_widget_base.zynthian_widget_base):
                         ticks.append((xx, lbl))
                         last_xx = xx
             for xx, lbl in ticks:
-                cv.create_line(xx, gy0 + 18, xx, gy1 - 14, fill=GRID_COL, width=1)
-                cv.create_text(xx, gy1 - 3, text=lbl, anchor="s", fill=SYNC_COL if not byp else LABEL_DIM,
+                self._item(f"sync_grid_{lbl}", xx, gy0 + 18, xx, gy1 - 14, fill=GRID_COL, width=1)
+                self._item(f"sync_label_{lbl}", xx, gy1 - 3, text=lbl, anchor="s", fill=SYNC_COL if not byp else LABEL_DIM,
                                font=("TkDefaultFont", 8))
         else:
             for ms_tick, lbl in ((100, "100"), (250, "250"), (500, "500"), (1000, "1s"), (1500, "1.5s"), (2000, "2s")):
                 xx = self._ms_to_x(ms_tick, gx0, gx1)
-                cv.create_line(xx, gy0 + 18, xx, gy1 - 14, fill=GRID_COL, width=1)
-                cv.create_text(xx, gy1 - 3, text=lbl, anchor="s", fill=LABEL_DIM, font=("TkDefaultFont", 8))
+                self._item(f"free_grid_{ms_tick}", xx, gy0 + 18, xx, gy1 - 14, fill=GRID_COL, width=1)
+                self._item(f"free_label_{ms_tick}", xx, gy1 - 3, text=lbl, anchor="s", fill=LABEL_DIM, font=("TkDefaultFont", 8))
 
         # Live scrolling wet envelope ribbon (L up, R down)
         step_x = (gx1 - gx0) / float(max(1, TRACE_STEPS - 1))
@@ -500,10 +594,10 @@ class zynthian_widget_eka_echo(zynthian_widget_base.zynthian_widget_base):
             nl = _clamp((self.wet_l_ring[i] - FLOOR_DB) / (0.0 - FLOOR_DB), 0.0, 1.0)
             nr = _clamp((self.wet_r_ring[i] - FLOOR_DB) / (0.0 - FLOOR_DB), 0.0, 1.0)
             if nl > 0.03:
-                cv.create_line(xx, mid_y, xx, mid_y - nl * half_h * 0.55,
+                self._item(f"main_wet_l_{i}", xx, mid_y, xx, mid_y - nl * half_h * 0.55,
                                fill=BYP_FILL if byp else "#1e3852", width=2)
             if nr > 0.03:
-                cv.create_line(xx, mid_y, xx, mid_y + nr * half_h * 0.55,
+                self._item(f"main_wet_r_{i}", xx, mid_y, xx, mid_y + nr * half_h * 0.55,
                                fill=BYP_FILL if byp else "#1a3c35", width=2)
 
         # Echo tap decay impulses (L above midline, R below midline)
@@ -522,14 +616,14 @@ class zynthian_widget_eka_echo(zynthian_widget_base.zynthian_widget_base):
         def _draw_taps(t_ms, up, col, start_t=0.0):
             amp = 0.92
             t = start_t + t_ms
-            for _ in range(16):
+            for tap in range(16):
                 if t > MAX_MS or amp < 0.05:
                     break
                 xx = self._ms_to_x(t, gx0, gx1)
                 h_px = amp * half_h * 0.82
                 y2 = mid_y - h_px if up else mid_y + h_px
-                cv.create_line(xx, mid_y, xx, y2, fill=col, width=2.4)
-                cv.create_oval(xx - 2.5, y2 - 2.5, xx + 2.5, y2 + 2.5, fill=col, outline="")
+                self._item(f"tap_{up}_{tap}", xx, mid_y, xx, y2, fill=col, width=2.4)
+                self._item(f"tap_dot_{up}_{tap}", xx - 2.5, y2 - 2.5, xx + 2.5, y2 + 2.5, fill=col, outline="")
                 amp *= min(fb, 0.94)
                 t += t_ms
 
@@ -539,15 +633,15 @@ class zynthian_widget_eka_echo(zynthian_widget_base.zynthian_widget_base):
             is_left = True
             pp_lr = min(0.70 + 0.30 * fb, 0.94)
             pp_rl = min(fb, 0.94)
-            for _ in range(18):
+            for tap in range(18):
                 if t > MAX_MS or amp < 0.05:
                     break
                 xx = self._ms_to_x(t, gx0, gx1)
                 h_px = amp * half_h * 0.82
                 y2 = (mid_y - h_px) if is_left else (mid_y + h_px)
                 col = l_col if is_left else r_col
-                cv.create_line(xx, mid_y, xx, y2, fill=col, width=2.4)
-                cv.create_oval(xx - 2.5, y2 - 2.5, xx + 2.5, y2 + 2.5, fill=col, outline="")
+                self._item(f"pp_{tap}", xx, mid_y, xx, y2, fill=col, width=2.4)
+                self._item(f"pp_dot_{tap}", xx - 2.5, y2 - 2.5, xx + 2.5, y2 + 2.5, fill=col, outline="")
                 amp *= (pp_lr if is_left else pp_rl)
                 t += (ms_r if is_left else ms_l)
                 is_left = not is_left
@@ -566,14 +660,14 @@ class zynthian_widget_eka_echo(zynthian_widget_base.zynthian_widget_base):
             ("L", lx, ly, l_col, "L", ms_l),
             ("R", rx, ry, r_col, "R", ms_r),
         ):
-            cv.create_oval(hx - 12, hy - 12, hx + 12, hy + 12,
+            self._item(f"handle_{key}", hx - 12, hy - 12, hx + 12, hy + 12,
                            fill=col, outline=BYP_HI if byp else LABEL_HI, width=1.8)
-            cv.create_text(hx, hy, text=lbl, fill="#101318", font=("TkDefaultFont", 9, "bold"))
+            self._item(f"handle_label_{key}", hx, hy, text=lbl, fill="#101318", font=("TkDefaultFont", 9, "bold"))
             if st["sync"]:
                 tag = _fmt_sync_ms(t_ms, bpm)
                 tx = hx + 16 if hx < (gx1 - 46) else hx - 16
                 anc = "w" if hx < (gx1 - 46) else "e"
-                cv.create_text(tx, hy, text=tag, anchor=anc, fill=col, font=("TkDefaultFont", 8, "bold"))
+                self._item(f"handle_sync_{key}", tx, hy, text=tag, anchor=anc, fill=col, font=("TkDefaultFont", 8, "bold"))
             self.handle_pos[key] = (hx, hy)
 
         # Header info inside Tap Map
@@ -584,7 +678,7 @@ class zynthian_widget_eka_echo(zynthian_widget_base.zynthian_widget_base):
             hdr_l = f"L {lbl_l} · R {lbl_r}{fx_tag} · FB {st['feedback']:.0f}% · MIX {st['mix']:.0f}%"
         else:
             hdr_l = f"L {ms_l:.0f}ms · R {ms_r:.0f}ms{fx_tag} · FB {st['feedback']:.0f}% · MIX {st['mix']:.0f}%"
-        cv.create_text(gx0 + 6, gy0 + 4, text=hdr_l, anchor="nw",
+        self._item("main_header", gx0 + 6, gy0 + 4, text=hdr_l, anchor="nw",
                        fill=BYP_HI if byp else LABEL_HI, font=("TkDefaultFont", 8, "bold"))
 
         if byp:
@@ -595,7 +689,7 @@ class zynthian_widget_eka_echo(zynthian_widget_base.zynthian_widget_base):
             badge_txt, badge_col = "TRAILS (MUTE IN)", TRAILS_COL
         else:
             badge_txt, badge_col = f"{mode_name} · {bpm:.0f} BPM", mode_col
-        cv.create_text(gx1 - 6, gy0 + 4, text=badge_txt, anchor="ne",
+        self._item("main_badge", gx1 - 6, gy0 + 4, text=badge_txt, anchor="ne",
                        fill=badge_col, font=("TkDefaultFont", 8, "bold"))
 
         # 2. Interactive Loop Filter bar (HPF — LPF, reflecting active Filter FX)
@@ -603,7 +697,7 @@ class zynthian_widget_eka_echo(zynthian_widget_base.zynthian_widget_base):
         tx0 = gx0
         tx1 = gx1
         self.tone_box = (tx0, ty0, tx1, ty1)
-        cv.create_rectangle(tx0, ty0, tx1, ty1, fill=PANEL_BG, outline=LINE_DIM, width=1)
+        self._item("tone_bg", tx0, ty0, tx1, ty1, fill=PANEL_BG, outline=LINE_DIM, width=1)
         base_hx = self._freq_to_x(st["hpf_hz"], tx0 + 8, tx1 - 8)
         base_lx = self._freq_to_x(st["lpf_hz"], tx0 + 8, tx1 - 8)
         eff_hpf = _clamp(st["hpf_hz"], 20.0, 1000.0)
@@ -619,16 +713,16 @@ class zynthian_widget_eka_echo(zynthian_widget_base.zynthian_widget_base):
         lx_f = self._freq_to_x(eff_lpf, tx0 + 8, tx1 - 8)
         if lx_f < hx + 4:
             lx_f = hx + 4
-        cv.create_rectangle(hx, ty0 + 2, lx_f, ty1 - 2,
+        self._item("tone_fill", hx, ty0 + 2, lx_f, ty1 - 2,
                             fill=BYP_FILL if byp else BAND_FILL, outline="")
-        cv.create_line(hx, ty0 + 2, hx, ty1 - 2, fill=BYP_MID if byp else BAND_LINE, width=2.2)
-        cv.create_line(lx_f, ty0 + 2, lx_f, ty1 - 2, fill=BYP_MID if byp else RIGHT_COL, width=2.2)
+        self._item("tone_hpf", hx, ty0 + 2, hx, ty1 - 2, fill=BYP_MID if byp else BAND_LINE, width=2.2)
+        self._item("tone_lpf", lx_f, ty0 + 2, lx_f, ty1 - 2, fill=BYP_MID if byp else RIGHT_COL, width=2.2)
         self.handle_pos["hpf"] = (base_hx, (ty0 + ty1) * 0.5)
         self.handle_pos["lpf"] = (base_lx, (ty0 + ty1) * 0.5)
 
         fx_flt_tag = " [FX]" if abs(ffx) > 0.005 else ""
         tone_lbl = f"LOOP HPF {_fmt_freq(eff_hpf)} — LPF {_fmt_freq(eff_lpf)}{fx_flt_tag}  ·  DRV {st['drive_pct']:.0f}%  ·  MOD {st['mod_depth']:.0f}%"
-        cv.create_text((tx0 + tx1) * 0.5, (ty0 + ty1) * 0.5, text=tone_lbl,
+        self._item("tone_label", (tx0 + tx1) * 0.5, (ty0 + ty1) * 0.5, text=tone_lbl,
                        fill=BYP_HI if byp else LABEL_HI, font=("TkDefaultFont", 8, "bold"))
 
         # 3. Vertical Meters on the right: IN | DK | OUT
@@ -648,6 +742,7 @@ class zynthian_widget_eka_echo(zynthian_widget_base.zynthian_widget_base):
             ("freeze", "FREEZE",                           BYP_MID if byp else FREEZE_COL, st["freeze"] and not byp),
         )
         self._draw_buttons(cv, buttons, w, pad, by0, by1)
+        self._finish_draw(render_key)
 
     def _draw_meters(self, cv, byp, in_db, out_db, dk_db, gx1, gy0, ty1, w, pad):
         mx0 = gx1 + 6
@@ -661,21 +756,21 @@ class zynthian_widget_eka_echo(zynthian_widget_base.zynthian_widget_base):
             bx0 = mx0 + mi * (mw + 4)
             bx1 = bx0 + mw
             bar_bot = my1 - 12
-            cv.create_rectangle(bx0, gy0, bx1, bar_bot, fill=PANEL_BG, outline=LINE_DIM, width=1)
+            self._item(f"meter_bg_{mi}", bx0, gy0, bx1, bar_bot, fill=PANEL_BG, outline=LINE_DIM, width=1)
             if is_duck:
                 norm = _clamp(val / 24.0, 0.0, 1.0)
                 my = gy0 + norm * (bar_bot - gy0)
                 if norm > 0.01:
-                    cv.create_rectangle(bx0 + 1, gy0 + 1, bx1 - 1, my, fill=col, outline="")
+                    self._item(f"meter_duck_{mi}", bx0 + 1, gy0 + 1, bx1 - 1, my, fill=col, outline="")
             else:
                 norm = _clamp((val - FLOOR_DB) / (6.0 - FLOOR_DB), 0.0, 1.0)
                 my = bar_bot - norm * (bar_bot - gy0)
                 bcol = BYP_MID if byp else (HOT_RED if val > -0.5 else col)
-                cv.create_rectangle(bx0 + 1, my, bx1 - 1, bar_bot - 1, fill=bcol, outline="")
+                self._item(f"meter_bar_{mi}", bx0 + 1, my, bx1 - 1, bar_bot - 1, fill=bcol, outline="")
                 hnorm = _clamp((hold - FLOOR_DB) / (6.0 - FLOOR_DB), 0.0, 1.0)
                 hy = bar_bot - hnorm * (bar_bot - gy0)
-                cv.create_line(bx0 + 1, hy, bx1 - 1, hy, fill=BYP_HI if byp else LABEL_HI, width=2)
-            cv.create_text((bx0 + bx1) * 0.5, my1 - 5, text=lbl, fill=LABEL_DIM, font=("TkDefaultFont", 7, "bold"))
+                self._item(f"meter_hold_{mi}", bx0 + 1, hy, bx1 - 1, hy, fill=BYP_HI if byp else LABEL_HI, width=2)
+            self._item(f"meter_label_{mi}", (bx0 + bx1) * 0.5, my1 - 5, text=lbl, fill=LABEL_DIM, font=("TkDefaultFont", 7, "bold"))
 
     def _draw_buttons(self, cv, buttons, w, pad, by0, by1):
         gap = 5
@@ -686,12 +781,12 @@ class zynthian_widget_eka_echo(zynthian_widget_base.zynthian_widget_base):
             self.hit_rects[key] = (bx0, by0, bx1, by1)
             fill = col if active else BUTTON_BG
             txt_col = "#101318" if active else col
-            cv.create_rectangle(bx0, by0, bx1, by1, fill=fill, outline=col, width=1.6)
-            cv.create_text((bx0 + bx1) * 0.5, (by0 + by1) * 0.5, text=lbl,
+            self._item(f"button_bg_{i}", bx0, by0, bx1, by1, fill=fill, outline=col, width=1.6)
+            self._item(f"button_label_{i}", (bx0 + bx1) * 0.5, (by0 + by1) * 0.5, text=lbl,
                            fill=txt_col, font=("TkDefaultFont", 9, "bold"))
 
     def _draw_fx_screen(self, cv, st, byp, bpm, act_l, act_r, x0, y0, x1, y1, mode_name, mode_col):
-        cv.create_rectangle(x0, y0, x1, y1, fill=PANEL_BG, outline=LINE_DIM, width=1)
+        self._item("fx_bg", x0, y0, x1, y1, fill=PANEL_BG, outline=LINE_DIM, width=1)
         link_txt = "LINK" if st["time_link"] else "L ONLY"
         if st["sync"]:
             bl, _ = nearest_division(st["time_l"], bpm)
@@ -701,7 +796,7 @@ class zynthian_widget_eka_echo(zynthian_widget_base.zynthian_widget_base):
             hdr = f"FX · {bl}/{br} → {nl}/{nr} · {link_txt}"
         else:
             hdr = f"FX · {st['time_l']:.0f}/{st['time_r']:.0f}ms → {act_l:.0f}/{act_r:.0f}ms · {link_txt}"
-        cv.create_text(x0 + 8, y0 + 5, text=hdr, anchor="nw",
+        self._item("fx_header", x0 + 8, y0 + 5, text=hdr, anchor="nw",
                        fill=BYP_HI if byp else LABEL_HI, font=("TkDefaultFont", 8, "bold"))
         if byp:
             badge, badge_col = "BYPASS", BYP_HI
@@ -711,7 +806,7 @@ class zynthian_widget_eka_echo(zynthian_widget_base.zynthian_widget_base):
             badge, badge_col = "TRAILS (MUTE IN)", TRAILS_COL
         else:
             badge, badge_col = f"{mode_name} · {bpm:.0f} BPM", mode_col
-        cv.create_text(x1 - 8, y0 + 5, text=badge, anchor="ne",
+        self._item("fx_badge", x1 - 8, y0 + 5, text=badge, anchor="ne",
                        fill=badge_col, font=("TkDefaultFont", 8, "bold"))
 
         inner_x0 = x0 + 8
@@ -722,7 +817,7 @@ class zynthian_widget_eka_echo(zynthian_widget_base.zynthian_widget_base):
         self.xy_box = (inner_x0, pad_y0, inner_x1, pad_y1)
 
         # 1. X-Y Pad: X = TIME FX (-100..+100%), Y = FILTER FX (down=LPF -100%, up=HPF +100%)
-        cv.create_rectangle(inner_x0, pad_y0, inner_x1, pad_y1, fill=BUTTON_BG, outline=LINE_DIM, width=1.2)
+        self._item("xy_bg", inner_x0, pad_y0, inner_x1, pad_y1, fill=BUTTON_BG, outline=LINE_DIM, width=1.2)
         cx = (inner_x0 + inner_x1) * 0.5
         cy = (pad_y0 + pad_y1) * 0.5
         pw = max(1.0, inner_x1 - inner_x0)
@@ -735,30 +830,30 @@ class zynthian_widget_eka_echo(zynthian_widget_base.zynthian_widget_base):
             nl = _clamp((self.wet_l_ring[i] - FLOOR_DB) / (0.0 - FLOOR_DB), 0.0, 1.0)
             nr = _clamp((self.wet_r_ring[i] - FLOOR_DB) / (0.0 - FLOOR_DB), 0.0, 1.0)
             if nl > 0.04:
-                cv.create_line(xx, cy, xx, cy - nl * ph * 0.34,
+                self._item(f"fx_wet_l_{i}", xx, cy, xx, cy - nl * ph * 0.34,
                                fill=BYP_FILL if byp else "#1c3044", width=2)
             if nr > 0.04:
-                cv.create_line(xx, cy, xx, cy + nr * ph * 0.34,
+                self._item(f"fx_wet_r_{i}", xx, cy, xx, cy + nr * ph * 0.34,
                                fill=BYP_FILL if byp else "#19352f", width=2)
 
         # Reference grid lines: 0.5x (-50%), 1x (0%), 2x (+50%) and FLAT (0%)
         for frac, lbl in ((-0.5, "0.5x"), (0.0, "1x"), (0.5, "2x")):
             gx = cx + frac * pw * 0.5
-            cv.create_line(gx, pad_y0 + 1, gx, pad_y1 - 1,
+            self._item(f"xy_grid_{frac}", gx, pad_y0 + 1, gx, pad_y1 - 1,
                            fill=ZERO_COL if frac == 0.0 else GRID_COL,
                            width=1.4 if frac == 0.0 else 1.0)
-            cv.create_text(gx, pad_y1 - 3, text=lbl, anchor="s",
+            self._item(f"xy_grid_label_{frac}", gx, pad_y1 - 3, text=lbl, anchor="s",
                            fill=LABEL_DIM, font=("TkDefaultFont", 7, "bold"))
-        cv.create_line(inner_x0 + 1, cy, inner_x1 - 1, cy, fill=ZERO_COL, width=1.4)
+        self._item("xy_mid", inner_x0 + 1, cy, inner_x1 - 1, cy, fill=ZERO_COL, width=1.4)
 
         # Axis direction hints
-        cv.create_text(cx, pad_y0 + 3, text="▲ HPF", anchor="n",
+        self._item("xy_hpf", cx, pad_y0 + 3, text="▲ HPF", anchor="n",
                        fill=BYP_DIM if byp else RIGHT_COL, font=("TkDefaultFont", 7, "bold"))
-        cv.create_text(cx, pad_y1 - 14, text="▼ LPF", anchor="s",
+        self._item("xy_lpf", cx, pad_y1 - 14, text="▼ LPF", anchor="s",
                        fill=BYP_DIM if byp else BAND_LINE, font=("TkDefaultFont", 7, "bold"))
-        cv.create_text(inner_x0 + 5, cy - 3, text="0.25x", anchor="sw",
+        self._item("xy_min", inner_x0 + 5, cy - 3, text="0.25x", anchor="sw",
                        fill=LABEL_DIM, font=("TkDefaultFont", 7))
-        cv.create_text(inner_x1 - 5, cy - 3, text="4x", anchor="se",
+        self._item("xy_max", inner_x1 - 5, cy - 3, text="4x", anchor="se",
                        fill=LABEL_DIM, font=("TkDefaultFont", 7))
 
         tfx = st["time_fx"]
@@ -778,21 +873,21 @@ class zynthian_widget_eka_echo(zynthian_widget_base.zynthian_widget_base):
             p_col = LABEL_HI
 
         if xy_active:
-            cv.create_line(px, pad_y0 + 2, px, pad_y1 - 2, fill=GRID_COL, width=1.2)
-            cv.create_line(inner_x0 + 2, py, inner_x1 - 2, py, fill=GRID_COL, width=1.2)
-            cv.create_line(cx, cy, px, py, fill=p_col, width=2.2)
+            self._item("xy_cross_x", px, pad_y0 + 2, px, pad_y1 - 2, fill=GRID_COL, width=1.2)
+            self._item("xy_cross_y", inner_x0 + 2, py, inner_x1 - 2, py, fill=GRID_COL, width=1.2)
+            self._item("xy_vector", cx, cy, px, py, fill=p_col, width=2.2)
 
         r = 12.0
-        cv.create_oval(px - r, py - r, px + r, py + r,
+        self._item("xy_dot", px - r, py - r, px + r, py + r,
                        fill=p_col, outline=BYP_HI if byp else LABEL_HI, width=2.0)
-        cv.create_oval(px - 3, py - 3, px + 3, py + 3, fill="#101318", outline="")
+        self._item("xy_dot_center", px - 3, py - 3, px + 3, py + 3, fill="#101318", outline="")
 
         flt_txt = f"HPF {ffx:+.0f}%" if ffx > 0.5 else (f"LPF {ffx:+.0f}%" if ffx < -0.5 else "FLAT")
         xy_readout = f"TIME {tfx:+.0f}% ({mult:.2f}x) · {flt_txt}"
-        cv.create_text(inner_x0 + 6, pad_y0 + 4, text=xy_readout, anchor="nw",
+        self._item("xy_readout", inner_x0 + 6, pad_y0 + 4, text=xy_readout, anchor="nw",
                        fill=BYP_HI if byp else LABEL_HI, font=("TkDefaultFont", 8, "bold"))
         if self.fx_snap:
-            cv.create_text(inner_x1 - 6, pad_y0 + 4, text="SPRING", anchor="ne",
+            self._item("xy_spring", inner_x1 - 6, pad_y0 + 4, text="SPRING", anchor="ne",
                            fill=BYP_MID if byp else SYNC_COL, font=("TkDefaultFont", 7, "bold"))
 
         # 2. Bottom row: WASH FX slider + "0" button (left) & Time FX SMOOTH slider (right)
@@ -808,36 +903,36 @@ class zynthian_widget_eka_echo(zynthian_widget_base.zynthian_widget_base):
         self.fx_sliders["wash_fx"] = (inner_x0, wy0, bar_x1, wy1, False)
         c_act = BYP_MID if byp else LINK_COL
 
-        cv.create_rectangle(inner_x0, wy0, bar_x1, wy1, fill=BUTTON_BG, outline=LINE_DIM, width=1.2)
+        self._item("wash_bg", inner_x0, wy0, bar_x1, wy1, fill=BUTTON_BG, outline=LINE_DIM, width=1.2)
         norm = _clamp(wfx / 100.0, 0.0, 1.0)
         vx = inner_x0 + norm * (bar_x1 - inner_x0)
         if norm > 0.005:
-            cv.create_rectangle(inner_x0 + 1, wy0 + 2, vx, wy1 - 2,
+            self._item("wash_fill", inner_x0 + 1, wy0 + 2, vx, wy1 - 2,
                                 fill=BYP_FILL if byp else c_act, outline="")
-        cv.create_line(vx, wy0 + 2, vx, wy1 - 2, fill=LABEL_HI, width=2.4)
-        cv.create_text((inner_x0 + bar_x1) * 0.5, (wy0 + wy1) * 0.5,
+        self._item("wash_head", vx, wy0 + 2, vx, wy1 - 2, fill=LABEL_HI, width=2.4)
+        self._item("wash_label", (inner_x0 + bar_x1) * 0.5, (wy0 + wy1) * 0.5,
                        text=f"WASH FX  {wfx:.0f}%",
                        fill=LABEL_HI, font=("TkDefaultFont", 9, "bold"))
 
         self.hit_rects["z_wash_fx"] = (zx0, wy0, zx1, wy1)
         active_z = (wfx >= 0.75) and not byp
-        cv.create_rectangle(zx0, wy0, zx1, wy1,
+        self._item("wash_zero_bg", zx0, wy0, zx1, wy1,
                             fill=c_act if active_z else BUTTON_BG,
                             outline=c_act, width=1.4)
-        cv.create_text((zx0 + zx1) * 0.5, (wy0 + wy1) * 0.5, text="0",
+        self._item("wash_zero_label", (zx0 + zx1) * 0.5, (wy0 + wy1) * 0.5, text="0",
                        fill="#101318" if active_z else LABEL_HI, font=("TkDefaultFont", 10, "bold"))
 
         tsm = _clamp(st["time_smooth"], 0.0, 100.0)
         self.fx_sliders["time_smooth"] = (sm_x0, wy0, inner_x1, wy1, False)
         sm_col = BYP_MID if byp else LEFT_COL
-        cv.create_rectangle(sm_x0, wy0, inner_x1, wy1, fill=BUTTON_BG, outline=LINE_DIM, width=1.2)
+        self._item("smooth_bg", sm_x0, wy0, inner_x1, wy1, fill=BUTTON_BG, outline=LINE_DIM, width=1.2)
         snorm = tsm / 100.0
         svx = sm_x0 + snorm * (inner_x1 - sm_x0)
         if snorm > 0.005:
-            cv.create_rectangle(sm_x0 + 1, wy0 + 2, svx, wy1 - 2,
+            self._item("smooth_fill", sm_x0 + 1, wy0 + 2, svx, wy1 - 2,
                                 fill=BYP_FILL if byp else "#203b54", outline="")
-        cv.create_line(svx, wy0 + 2, svx, wy1 - 2, fill=sm_col, width=2.4)
-        cv.create_text((sm_x0 + inner_x1) * 0.5, (wy0 + wy1) * 0.5,
+        self._item("smooth_head", svx, wy0 + 2, svx, wy1 - 2, fill=sm_col, width=2.4)
+        self._item("smooth_label", (sm_x0 + inner_x1) * 0.5, (wy0 + wy1) * 0.5,
                        text=f"SMOOTH {tsm:.0f}%",
                        fill=BYP_HI if byp else LABEL_HI, font=("TkDefaultFont", 8, "bold"))
 
@@ -845,7 +940,7 @@ class zynthian_widget_eka_echo(zynthian_widget_base.zynthian_widget_base):
         gx0, gy0, gx1, gy1 = self.tap_box
         ms = self._x_to_ms(x, gx0, gx1)
         synced = self._get("sync", 1.0) >= 0.5
-        bpm = _clamp(float(self.monitors.get("host_bpm", 120.0)), 20.0, 400.0)
+        bpm = _clamp(float((self.monitors or {}).get("host_bpm", 120.0)), 20.0, 400.0)
         if synced:
             _, ms = nearest_division(ms, bpm)
         sym = "time_l" if which == "L" else "time_r"

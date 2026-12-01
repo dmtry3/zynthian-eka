@@ -128,6 +128,11 @@ idle frames send no canvas commands, and telemetry changes do not recalculate th
 Q-4 uses the host's monitor/update lifecycle. This does not yet resolve the separate shared-memory
 transports and redraw issues in other Eka widgets.
 
+`python3 tools/check-echo-widget.py` covers Echo gestures, both retained canvas views,
+the 48-column stereo history, mode changes, resize and host-driven FX springs. Its
+display uses the same fixed items throughout; settled data sends no drawing commands.
+Active returns complete when the widget is hidden; held values stay unchanged.
+
 ### Host limitation: first user bank
 
 The current Tomita `zynthian_engine_jalv.create_user_bank()` opens the user's manifest before

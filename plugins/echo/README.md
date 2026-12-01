@@ -64,6 +64,10 @@ Six pages of 4 encoders:
 
 ## Widget & Gestures
 
+The host drives monitor reads and FX spring returns. Both views keep their canvas
+items; unchanged data sends no drawing commands to Tk. Hiding the widget completes
+active returns to zero while keeping HOLD values and Time Smooth unchanged.
+
 - **Tap Map (top):** drag `L` (upper half) or `R` (lower half) left/right to set delay time (moves both channels proportionally when `LINK` is on; snaps to note divisions when `Sync` is on) and up/down to set `Feedback`; switches encoders to `Time`.
 - **Loop Filter bar (middle):** drag left/right edges to adjust `HPF` / `LPF`; switches encoders to `Tone`.
 - **Dedicated `FX` screen:** tap `FX` on the bottom bar to open the live **Effects** touch screen (and switch encoders to `Effects`) with a large **X-Y pad** (`X = TIME FX`, `-100..0..+100%`; `Y = FILTER FX`, resonant DJ-style down LPF / up HPF), bottom `WASH FX` slider with `0` reset and `SMOOTH` slider (`Time Smooth`, adjustable 2-pole `Time FX` modulation glide), `HOLD / SNAP 0` toggle (soft elastic spring-return to zero on release), `LINK / L ONLY`, and `ZERO 0` (soft reset to zero without losing original `Time L`/`Time R`; tap again while returning for instant zero).
