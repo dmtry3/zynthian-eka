@@ -14,4 +14,4 @@ gcc -std=c11 $OPT -Wall -Wextra -Werror $LV2_CFLAGS -o "$ROOT/build_test/test_pl
 cd "$ROOT/build_test"
 ./test_core
 ./test_plugin "$ROOT/build/eka-modls.lv2/eka_modls.so"
-python3 "$ROOT/test/widget_check.py"
+python3 "$ROOT/../../tools/check-modls-widget.py"

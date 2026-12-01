@@ -15,20 +15,10 @@ from zyngui import zynthian_widget_base
 MULTI_INSTANCE = True
 
 REFRESH_SEC = 0.10
-KNOB_ACTIVE_HOLD_SEC = 0.30
-KNOB_MONITOR_SEC = 0.25
 DRAG_INTERVAL = 0.033
 TRAIL_STEPS = 40
 PHASER_STEPS = 36
 
-PARAM_KEYS = (
-    "mode", "depth", "feedback", "mix",
-    "shape", "rate", "sync", "stereo",
-    "delay_ms", "spread", "diffuse", "overmod",
-    "low_cut", "high_cut", "drive", "env_mod",
-    "rate_fx", "warp_fx", "comb_fx", "fx_zero",
-    "width", "lfo_freeze", "output_db", "bypass",
-)
 RATE_MIN = 0.02
 RATE_MAX = 20.0
 F_MIN = 20.0
@@ -146,9 +136,8 @@ def nearest_rate_division(hz, bpm):
 class zynthian_widget_eka_modls(zynthian_widget_base.zynthian_widget_base):
     def __init__(self, parent):
         super().__init__(parent)
-        self._last_monitor_ts = 0.0
-        self._last_param_ts = 0.0
-        self._last_update_params = None
+        self._next_sample = 0.0
+        self._render_key = None
         self.trail = deque(maxlen=TRAIL_STEPS)  # (lfo_l, lfo_r)
         self._trail_ver = 0
         self._last_trail_pt = None
@@ -193,42 +182,12 @@ class zynthian_widget_eka_modls(zynthian_widget_base.zynthian_widget_base):
         self.widget_canvas.bind("<B1-Motion>", self._on_motion)
         self.widget_canvas.bind("<ButtonRelease-1>", self._on_release)
 
-    def _read_param_snapshot(self):
-        proc = self.processor
-        if proc is None:
-            return None
-        ctrls = getattr(proc, "controllers_dict", None)
-        if not ctrls:
-            return None
-        return tuple(ctrls[k].value if k in ctrls else None for k in PARAM_KEYS)
-
-    def update(self):
-        if self.processor is None:
-            return
-        now = time.monotonic()
-        snap = self._read_param_snapshot()
-        params_changed = (snap != self._last_update_params)
-        if params_changed:
-            self._last_update_params = snap
-            self._last_param_ts = now
-
-        knob_active = (self.drag_mode is not None) or ((now - self._last_param_ts) < KNOB_ACTIVE_HOLD_SEC)
-        interval = KNOB_MONITOR_SEC if knob_active else REFRESH_SEC
-
-        if (now - self._last_monitor_ts) >= interval:
-            self._last_monitor_ts = now
-            super().update()
-        elif params_changed and self._scene_key is not None:
-            # Fast incremental redraw without blocking on Jalv monitor IPC
-            self.refresh_gui(sample_telemetry=False)
-
     def set_processor(self, processor):
         if hasattr(super(), "set_processor"):
             super().set_processor(processor)
         else:
             self.processor = processor
-        self._last_update_params = None
-        self._last_monitor_ts = 0.0
+        self._next_sample = 0.0
 
     def on_size(self, event):
         if not super().on_size(event):
@@ -646,6 +605,8 @@ class zynthian_widget_eka_modls(zynthian_widget_base.zynthian_widget_base):
     # ---------- incremental per-layer updates ----------
 
     def refresh_gui(self, sample_telemetry=True):
+        if self.processor is None:
+            return
         cv = self.widget_canvas
         w = max(240, int(self.width or cv.winfo_width() or 640))
         h = max(180, int(self.height or cv.winfo_height() or 380))
@@ -660,12 +621,19 @@ class zynthian_widget_eka_modls(zynthian_widget_base.zynthian_widget_base):
             st["comb_fx"] = 0.0
             st["fx_zero"] = False
         byp = st["bypass"]
+        now = time.monotonic()
+        sample_telemetry = sample_telemetry and now >= self._next_sample
         if sample_telemetry:
+            self._next_sample = now + REFRESH_SEC
             in_db, out_db, lfo_l, lfo_r, env_lvl, eff_mod, fb_en, bpm = self._pull_telemetry(st)
         else:
             in_db, out_db, lfo_l, lfo_r, env_lvl, eff_mod, fb_en, bpm = self._telemetry
 
         self._sync_encoder_labels(st, bpm)
+        render_key = (w, h, self.fx_view, self.fx_snap, tuple(st.values()), self._telemetry,
+                      self.hold_in, self.hold_out, self.hold_mod, self.hold_fb, self._trail_ver)
+        if self._scene_key == (w, h, self.fx_view) and render_key == self._render_key:
+            return
         self._ensure_scene(cv, w, h)
 
         mode_name, mode_col = MODES[st["mode"]]
@@ -683,6 +651,7 @@ class zynthian_widget_eka_modls(zynthian_widget_base.zynthian_widget_base):
             if sample_telemetry or "m_byp" not in self._cache or self._cache["m_byp"] != byp:
                 self._update_meters(cv, byp, in_db, out_db, eff_mod, fb_en)
             self._update_main_buttons(cv, st, byp, mode_name, mode_col, shape_name, shape_col)
+        self._render_key = render_key
 
     def _update_scope(self, cv, st, byp, bpm, lfo_l, lfo_r, env_lvl, fb_en,
                       mode_name, mode_col, shape_name, sample_telemetry):

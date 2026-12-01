@@ -138,6 +138,12 @@ the 28-position motion trail, all mode / shape / audition combinations and resiz
 The host owns monitor updates; touch redraws do not sample the trail. Its 95 canvas
 items are reused throughout and settled data sends no drawing commands.
 
+`python3 tools/check-modls-widget.py` covers Modls gestures and all six engines /
+both views. It verifies retained live updates, an idle frame that skips rendering
+layers, immediate control edits without extra trail samples, and the host's monitor
+cadence and visibility guard. Existing scene builders handle layout/view changes
+and engine topology changes.
+
 ### Host limitation: first user bank
 
 The current Tomita `zynthian_engine_jalv.create_user_bank()` opens the user's manifest before

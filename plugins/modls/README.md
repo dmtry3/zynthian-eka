@@ -70,6 +70,11 @@ Six pages of 4 encoders:
 
 ## Widget & Gestures
 
+The host owns monitor requests and the visible/hidden update lifecycle, including
+while knobs are moving. An unchanged frame skips layer calculations and Tk drawing.
+Peak holds and the 40-point LFO trail sample about every 100 ms; touch redraws do not
+add history samples. Parameter edits redraw immediately using the latest monitor data.
+
 - **Main Modulation Scope (top):** drag horizontally for `Rate` and vertically for `Depth` (selects `LFO` page); **double-tap** resets `OverMod`, `Warp FX`, and `Comb FX` to `0%`.
 - **Tone & OverMod strip (middle):** drag left/right edges on the left half for `Low Cut` / `High Cut` (`Tone`); drag the right bar for `OverMod` (`Uber`).
 - **Live `FX` screen:** tap `FX PAD` to open the playable X-Y pad (`X = Comb FX`, `Y = Warp FX`) and bottom `Rate FX` slider with `0` reset, `HOLD / SNAP 0` spring return, and `ZERO 0`.
