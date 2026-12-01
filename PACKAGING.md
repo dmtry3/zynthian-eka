@@ -133,6 +133,11 @@ the 48-column stereo history, mode changes, resize and host-driven FX springs. I
 display uses the same fixed items throughout; settled data sends no drawing commands.
 Active returns complete when the widget is hidden; held values stay unchanged.
 
+`python3 tools/check-space-widget.py` covers Space gestures, both retained views,
+the 28-position motion trail, all mode / shape / audition combinations and resize.
+The host owns monitor updates; touch redraws do not sample the trail. Its 95 canvas
+items are reused throughout and settled data sends no drawing commands.
+
 ### Host limitation: first user bank
 
 The current Tomita `zynthian_engine_jalv.create_user_bank()` opens the user's manifest before

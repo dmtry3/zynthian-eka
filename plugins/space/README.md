@@ -77,6 +77,10 @@ Six pages of 4 encoders:
 
 ## Widget & Gestures
 
+The host drives monitor reads. Stage and FX reuse the same canvas items across
+mode changes and resizes; unchanged data sends no drawing commands to Tk.
+The motion trail samples positions about every 80 ms, independently of touch redraws.
+
 - **Soundstage Radar (top):** drag the center `S` node left/right for `Pan` and up/down for `Depth` (switches encoders to `Stage`); drag the `W` wing handles outward/inward to set `Width` (`0..300%`); **double-tap** inside the radar to reset `Pan = 0%`, `Width = 100%`, `Depth = 0%`.
 - **Bass Mono & Side Air bar (middle):** drag left markers for `Bass Mono` / `Side HPF`, or drag the right `Air` node vertically for `Side Air` (`-12..+12 dB`); switches encoders to `Bass & Air`.
 - **Dedicated `FX` screen:** tap `FX` on the bottom bar to open the live **Live FX** touch screen (and switch encoders to `Live FX`) with a large **X-Y pad** (`X = PAN FX`, `Y = WIDTH FX`), bottom `SPIN FX` slider with `0` reset, `HOLD / SNAP 0` spring-return toggle, and `ZERO 0`.

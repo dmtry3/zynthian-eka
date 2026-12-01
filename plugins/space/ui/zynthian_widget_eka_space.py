@@ -119,7 +119,12 @@ def nearest_rate_division(hz, bpm):
 class zynthian_widget_eka_space(zynthian_widget_base.zynthian_widget_base):
     def __init__(self, parent):
         super().__init__(parent)
-        self.next_tick = 0.0
+        self._next_sample = 0.0
+        self._telemetry = None
+        self._render_key = None
+        self._items = {}
+        self._visible = set()
+        self._seen = set()
         self.trail = []  # list of (pan_pct, width_pct, depth_pct)
         self.hold_in = FLOOR_DB
         self.hold_out = FLOOR_DB
@@ -148,13 +153,96 @@ class zynthian_widget_eka_space(zynthian_widget_base.zynthian_widget_base):
         self.widget_canvas.bind("<ButtonPress-1>", self._on_press)
         self.widget_canvas.bind("<B1-Motion>", self._on_motion)
         self.widget_canvas.bind("<ButtonRelease-1>", self._on_release)
+        self._build_items()
 
-    def update(self):
-        now = time.monotonic()
-        if now < self.next_tick:
-            return
-        self.next_tick = now + REFRESH_SEC
-        super().update()
+    def _build_items(self):
+        """Allocate both views once, including hidden optional decorations."""
+        def add(key, kind):
+            coords = (0, 0) if kind == "text" else (0, 0, 0, 0)
+            options = {"state": "hidden"}
+            item = getattr(self.widget_canvas, "create_" + kind)(*coords, **options)
+            self._items[key] = (item, coords, options)
+
+        add("stage_bg", "rectangle")
+        for frac in (.33, .66, 1.0):
+            add(f"stage_arc_{frac}", "arc")
+        add("stage_axis_v", "line")
+        add("stage_axis_h", "line")
+        for angle in (-60, -30, 30, 60):
+            add(f"stage_spoke_{angle}", "line")
+            add(f"stage_label_{angle}", "text")
+        add("listener", "oval")
+        add("cloud", "oval")
+        add("trail", "line")
+        add("width_line", "line")
+        add("satellite_line", "line")
+        add("satellite", "oval")
+        for key in ("wing_l", "wing_r"):
+            add(f"wing_{key}", "oval")
+            add(f"wing_label_{key}", "text")
+        add("stage_node", "oval")
+        add("stage_node_label", "text")
+        add("corr_bg", "rectangle")
+        add("corr_zero", "line")
+        add("corr_fill", "rectangle")
+        for key in ("corr_label_min", "corr_label_max", "stage_header", "stage_badge"):
+            add(key, "text")
+        for key in ("focus_bg", "focus_mono", "focus_band", "focus_air"):
+            add(key, "rectangle")
+        add("focus_mono_line", "line")
+        add("focus_hpf_line", "line")
+        add("focus_air_node", "oval")
+        add("focus_label", "text")
+
+        add("fx_bg", "rectangle")
+        add("fx_header", "text")
+        add("fx_badge", "text")
+        add("xy_bg", "rectangle")
+        for frac in (-.5, 0.0, .5):
+            add(f"xy_grid_{frac}", "line")
+            add(f"xy_grid_label_{frac}", "text")
+        add("xy_mid", "line")
+        add("xy_wide", "text")
+        add("xy_mono", "text")
+        for key in ("xy_cross_x", "xy_cross_y", "xy_vector"):
+            add(key, "line")
+        add("xy_dot", "oval")
+        add("xy_dot_center", "oval")
+        add("xy_readout", "text")
+        add("xy_snap", "text")
+        add("spin_bg", "rectangle")
+        add("spin_fill", "rectangle")
+        add("spin_head", "line")
+        add("spin_label", "text")
+        add("spin_zero_bg", "rectangle")
+        add("spin_zero_label", "text")
+        for mi in range(4):
+            add(f"meter_bg_{mi}", "rectangle")
+            add(f"meter_bar_{mi}", "rectangle")
+            add(f"meter_hold_{mi}", "line")
+            add(f"meter_label_{mi}", "text")
+        for i in range(6):
+            add(f"button_bg_{i}", "rectangle")
+            add(f"button_label_{i}", "text")
+
+    def _item(self, key, *coords, **options):
+        item, old_coords, old_options = self._items[key]
+        options["state"] = "normal"
+        if coords != old_coords:
+            self.widget_canvas.coords(item, *coords)
+        changed = {k: v for k, v in options.items() if old_options.get(k) != v}
+        if changed:
+            self.widget_canvas.itemconfigure(item, **changed)
+        self._items[key] = (item, coords, options)
+        self._seen.add(key)
+
+    def _finish_draw(self, render_key):
+        for key in self._visible - self._seen:
+            item, coords, options = self._items[key]
+            self.widget_canvas.itemconfigure(item, state="hidden")
+            self._items[key] = (item, coords, dict(options, state="hidden"))
+        self._visible = self._seen
+        self._render_key = render_key
 
     def on_size(self, event):
         if not super().on_size(event):
@@ -282,16 +370,17 @@ class zynthian_widget_eka_space(zynthian_widget_base.zynthian_widget_base):
         return _clamp(pan_pct, -100.0, 100.0), _clamp(depth_pct, 0.0, 100.0)
 
     def _pull_telemetry(self, st):
-        in_db   = _clamp(float(self.monitors.get("in_peak", FLOOR_DB)), FLOOR_DB, 12.0)
-        out_db  = _clamp(float(self.monitors.get("out_peak", FLOOR_DB)), FLOOR_DB, 12.0)
-        mid_db  = _clamp(float(self.monitors.get("mid_db", FLOOR_DB)), FLOOR_DB, 12.0)
-        side_db = _clamp(float(self.monitors.get("side_db", FLOOR_DB)), FLOOR_DB, 12.0)
-        corr    = _clamp(float(self.monitors.get("corr", 1.0)), -1.0, 1.0)
-        bal     = _clamp(float(self.monitors.get("balance", 0.0)), -1.0, 1.0)
-        eff_pan = _clamp(float(self.monitors.get("eff_pan", st["pan"] + st["pan_fx"])), -100.0, 100.0)
-        eff_wid = _clamp(float(self.monitors.get("eff_width", st["width"] + st["width_fx"] * 1.5)), 0.0, 300.0)
-        eff_dep = _clamp(float(self.monitors.get("eff_depth", st["depth"] + st["spin_fx"] * 0.35)), 0.0, 100.0)
-        bpm     = _clamp(float(self.monitors.get("host_bpm", 120.0)), 20.0, 400.0)
+        monitors = self.monitors or {}
+        in_db   = _clamp(float(monitors.get("in_peak", FLOOR_DB)), FLOOR_DB, 12.0)
+        out_db  = _clamp(float(monitors.get("out_peak", FLOOR_DB)), FLOOR_DB, 12.0)
+        mid_db  = _clamp(float(monitors.get("mid_db", FLOOR_DB)), FLOOR_DB, 12.0)
+        side_db = _clamp(float(monitors.get("side_db", FLOOR_DB)), FLOOR_DB, 12.0)
+        corr    = _clamp(float(monitors.get("corr", 1.0)), -1.0, 1.0)
+        bal     = _clamp(float(monitors.get("balance", 0.0)), -1.0, 1.0)
+        eff_pan = _clamp(float(monitors.get("eff_pan", st["pan"] + st["pan_fx"])), -100.0, 100.0)
+        eff_wid = _clamp(float(monitors.get("eff_width", st["width"] + st["width_fx"] * 1.5)), 0.0, 300.0)
+        eff_dep = _clamp(float(monitors.get("eff_depth", st["depth"] + st["spin_fx"] * 0.35)), 0.0, 100.0)
+        bpm     = _clamp(float(monitors.get("host_bpm", 120.0)), 20.0, 400.0)
 
         self.hold_in   = in_db   if in_db   >= self.hold_in   else max(in_db,   self.hold_in   - 1.2)
         self.hold_out  = out_db  if out_db  >= self.hold_out  else max(out_db,  self.hold_out  - 1.2)
@@ -304,6 +393,8 @@ class zynthian_widget_eka_space(zynthian_widget_base.zynthian_widget_base):
         return in_db, out_db, mid_db, side_db, corr, bal, eff_pan, eff_wid, eff_dep, bpm
 
     def refresh_gui(self):
+        if not self.processor:
+            return
         cv = self.widget_canvas
         w = max(240, int(self.width or cv.winfo_width() or 640))
         h = max(180, int(self.height or cv.winfo_height() or 380))
@@ -318,11 +409,18 @@ class zynthian_widget_eka_space(zynthian_widget_base.zynthian_widget_base):
             st["spin_fx"] = 0.0
             st["fx_zero"] = False
         byp = st["bypass"]
-        in_db, out_db, mid_db, side_db, corr, bal, eff_pan, eff_wid, eff_dep, bpm = self._pull_telemetry(st)
+        now = time.monotonic()
+        if self._telemetry is None or now >= self._next_sample:
+            self._next_sample = now + REFRESH_SEC
+            self._telemetry = self._pull_telemetry(st)
+        in_db, out_db, mid_db, side_db, corr, bal, eff_pan, eff_wid, eff_dep, bpm = self._telemetry
 
         self._sync_encoder_labels(st, bpm)
-
-        cv.delete("all")
+        render_key = (w, h, self.fx_view, self.fx_snap, tuple(st.values()), self._telemetry,
+                      self.hold_in, self.hold_out, self.hold_mid, self.hold_side, tuple(self.trail))
+        if render_key == self._render_key:
+            return
+        self._seen = set()
         self.hit_rects.clear()
         self.handle_pos.clear()
         self.fx_sliders.clear()
@@ -360,10 +458,11 @@ class zynthian_widget_eka_space(zynthian_widget_base.zynthian_widget_base):
                           BYP_HI if byp else SAFE_COL,       byp or st["safe_phase"]),
             )
             self._draw_buttons(cv, buttons, w, pad, by0, by1)
+            self._finish_draw(render_key)
             return
 
         # 1. Soundstage Radar panel
-        cv.create_rectangle(gx0, gy0, gx1, gy1, fill=PANEL_BG, outline=LINE_DIM, width=1)
+        self._item("stage_bg", gx0, gy0, gx1, gy1, fill=PANEL_BG, outline=LINE_DIM, width=1)
         cx = (gx0 + gx1) * 0.5
         listener_y = gy1 - 24
         max_rx = max(20.0, (gx1 - gx0) * 0.45)
@@ -373,19 +472,19 @@ class zynthian_widget_eka_space(zynthian_widget_base.zynthian_widget_base):
         for frac in (0.33, 0.66, 1.0):
             rx = max_rx * frac
             ry = max_ry * frac
-            cv.create_arc(cx - rx, listener_y - ry, cx + rx, listener_y + ry,
+            self._item(f"stage_arc_{frac}", cx - rx, listener_y - ry, cx + rx, listener_y + ry,
                           start=0, extent=180, style="arc", outline=GRID_COL, width=1)
-        cv.create_line(cx, gy0 + 20, cx, listener_y + 4, fill=ZERO_COL, width=1.3)
-        cv.create_line(gx0 + 14, listener_y, gx1 - 14, listener_y, fill=ZERO_COL, width=1.3)
+        self._item("stage_axis_v", cx, gy0 + 20, cx, listener_y + 4, fill=ZERO_COL, width=1.3)
+        self._item("stage_axis_h", gx0 + 14, listener_y, gx1 - 14, listener_y, fill=ZERO_COL, width=1.3)
         for ang_deg, lbl in ((-60, "L"), (-30, "30°"), (30, "30°"), (60, "R")):
             rad = math.radians(ang_deg)
             x_end = cx + math.sin(rad) * max_rx
             y_end = listener_y - math.cos(rad) * max_ry
-            cv.create_line(cx, listener_y, x_end, y_end, fill=GRID_COL, width=1)
-            cv.create_text(x_end, y_end - 2, text=lbl, anchor="s", fill=LABEL_DIM, font=("TkDefaultFont", 7))
+            self._item(f"stage_spoke_{ang_deg}", cx, listener_y, x_end, y_end, fill=GRID_COL, width=1)
+            self._item(f"stage_label_{ang_deg}", x_end, y_end - 2, text=lbl, anchor="s", fill=LABEL_DIM, font=("TkDefaultFont", 7))
 
         # Listener head marker at bottom center
-        cv.create_oval(cx - 5, listener_y - 5, cx + 5, listener_y + 5,
+        self._item("listener", cx - 5, listener_y - 5, cx + 5, listener_y + 5,
                        fill=BYP_DIM if byp else LABEL_DIM, outline="")
 
         # Animated M/S stereo cloud aura + motion trail
@@ -393,7 +492,7 @@ class zynthian_widget_eka_space(zynthian_widget_base.zynthian_widget_base):
         wing_span = _clamp(eff_wid / 300.0, 0.0, 1.0) * (max_rx * 0.78)
         cloud_ry = max(10.0, 14.0 + _clamp(st["room_pct"] / 100.0, 0.0, 1.0) * 26.0)
         if wing_span > 3.0:
-            cv.create_oval(eff_x - wing_span, eff_y - cloud_ry, eff_x + wing_span, eff_y + cloud_ry,
+            self._item("cloud", eff_x - wing_span, eff_y - cloud_ry, eff_x + wing_span, eff_y + cloud_ry,
                            fill=BYP_FILL if byp else "#192d3e",
                            outline=BYP_MID if byp else mode_col, width=1.2)
 
@@ -404,7 +503,7 @@ class zynthian_widget_eka_space(zynthian_widget_base.zynthian_widget_base):
                 tx, ty = self._stage_to_xy(tp, td, gx0, gy0, gx1, gy1)
                 pts.extend((tx, ty))
             if len(pts) >= 4:
-                cv.create_line(*pts, fill=BYP_DIM if byp else shape_col, width=1.6)
+                self._item("trail", *pts, fill=BYP_DIM if byp else shape_col, width=1.6)
 
         # Base Stage Anchor + Left/Right Width Wing Handles
         bx, by = self._stage_to_xy(st["pan"], st["depth"], gx0, gy0, gx1, gy1)
@@ -414,25 +513,25 @@ class zynthian_widget_eka_space(zynthian_widget_base.zynthian_widget_base):
 
         p_col = BYP_MID if byp else mode_col
         w_col = BYP_MID if byp else RIGHT_COL
-        cv.create_line(wl_x, by, wr_x, by, fill=w_col, width=2.2)
+        self._item("width_line", wl_x, by, wr_x, by, fill=w_col, width=2.2)
 
         # Live modulated position satellite dot if modulated away from base
         if abs(eff_x - bx) > 2.5 or abs(eff_y - by) > 2.5:
-            cv.create_line(bx, by, eff_x, eff_y, fill=BYP_DIM if byp else shape_col, width=1.4)
-            cv.create_oval(eff_x - 5, eff_y - 5, eff_x + 5, eff_y + 5,
+            self._item("satellite_line", bx, by, eff_x, eff_y, fill=BYP_DIM if byp else shape_col, width=1.4)
+            self._item("satellite", eff_x - 5, eff_y - 5, eff_x + 5, eff_y + 5,
                            fill=BYP_MID if byp else shape_col, outline="")
 
         # Width wing handles (L & R)
         for key, wx, tag in (("wing_l", wl_x, "W"), ("wing_r", wr_x, "W")):
-            cv.create_oval(wx - 8, by - 8, wx + 8, by + 8,
+            self._item(f"wing_{key}", wx - 8, by - 8, wx + 8, by + 8,
                            fill=BUTTON_BG, outline=w_col, width=1.8)
-            cv.create_text(wx, by, text=tag, fill=w_col, font=("TkDefaultFont", 7, "bold"))
+            self._item(f"wing_label_{key}", wx, by, text=tag, fill=w_col, font=("TkDefaultFont", 7, "bold"))
             self.handle_pos[key] = (wx, by)
 
         # Center Stage node (Pan & Depth)
-        cv.create_oval(bx - 12, by - 12, bx + 12, by + 12,
+        self._item("stage_node", bx - 12, by - 12, bx + 12, by + 12,
                        fill=p_col, outline=BYP_HI if byp else LABEL_HI, width=2.0)
-        cv.create_text(bx, by, text="S", fill="#101318", font=("TkDefaultFont", 9, "bold"))
+        self._item("stage_node_label", bx, by, text="S", fill="#101318", font=("TkDefaultFont", 9, "bold"))
         self.handle_pos["pos"] = (bx, by)
 
         # Embedded Phase Correlation bar (-1 .. 0 .. +1) at bottom of Stage panel
@@ -441,17 +540,17 @@ class zynthian_widget_eka_space(zynthian_widget_base.zynthian_widget_base):
         cb_y0 = gy1 - 13
         cb_y1 = gy1 - 5
         cb_mid = (cb_x0 + cb_x1) * 0.5
-        cv.create_rectangle(cb_x0, cb_y0, cb_x1, cb_y1, fill=BUTTON_BG, outline=LINE_DIM, width=1)
-        cv.create_line(cb_mid, cb_y0, cb_mid, cb_y1, fill=ZERO_COL, width=1.4)
+        self._item("corr_bg", cb_x0, cb_y0, cb_x1, cb_y1, fill=BUTTON_BG, outline=LINE_DIM, width=1)
+        self._item("corr_zero", cb_mid, cb_y0, cb_mid, cb_y1, fill=ZERO_COL, width=1.4)
         cx_corr = cb_mid + corr * ((cb_x1 - cb_x0) * 0.5)
         c_col = BYP_MID if byp else (HOT_RED if corr < -0.15 else (WARN_COL if corr < 0.15 else SAFE_COL))
         if cx_corr >= cb_mid:
-            cv.create_rectangle(cb_mid, cb_y0 + 1, cx_corr, cb_y1 - 1, fill=c_col, outline="")
+            self._item("corr_fill", cb_mid, cb_y0 + 1, cx_corr, cb_y1 - 1, fill=c_col, outline="")
         else:
-            cv.create_rectangle(cx_corr, cb_y0 + 1, cb_mid, cb_y1 - 1, fill=c_col, outline="")
-        cv.create_text(cb_x0 - 4, (cb_y0 + cb_y1) * 0.5, text="CORR -1", anchor="e",
+            self._item("corr_fill", cx_corr, cb_y0 + 1, cb_mid, cb_y1 - 1, fill=c_col, outline="")
+        self._item("corr_label_min", cb_x0 - 4, (cb_y0 + cb_y1) * 0.5, text="CORR -1", anchor="e",
                        fill=LABEL_DIM, font=("TkDefaultFont", 7, "bold"))
-        cv.create_text(cb_x1 + 4, (cb_y0 + cb_y1) * 0.5, text=f"+1 ({corr:+.2f})", anchor="w",
+        self._item("corr_label_max", cb_x1 + 4, (cb_y0 + cb_y1) * 0.5, text=f"+1 ({corr:+.2f})", anchor="w",
                        fill=c_col, font=("TkDefaultFont", 7, "bold"))
 
         # Stage header info
@@ -459,7 +558,7 @@ class zynthian_widget_eka_space(zynthian_widget_base.zynthian_widget_base):
         fx_tag = " [FX]" if (abs(st["pan_fx"]) >= 0.75 or abs(st["width_fx"]) >= 0.75 or st["spin_fx"] >= 0.75) else ""
         hdr_l = (f"PAN {pan_txt} · WID {eff_wid:.0f}% · DEP {eff_dep:.0f}%{fx_tag} · "
                  f"SPR {st['spread_ms']:.1f}ms · RM {st['room_pct']:.0f}%")
-        cv.create_text(gx0 + 6, gy0 + 4, text=hdr_l, anchor="nw",
+        self._item("stage_header", gx0 + 6, gy0 + 4, text=hdr_l, anchor="nw",
                        fill=BYP_HI if byp else LABEL_HI, font=("TkDefaultFont", 8, "bold"))
 
         if byp:
@@ -475,7 +574,7 @@ class zynthian_widget_eka_space(zynthian_widget_base.zynthian_widget_base):
             badge_col = mode_col
         else:
             badge_txt, badge_col = f"{mode_name} · WIDEN {st['widen']:.0f}%", mode_col
-        cv.create_text(gx1 - 6, gy0 + 4, text=badge_txt, anchor="ne",
+        self._item("stage_badge", gx1 - 6, gy0 + 4, text=badge_txt, anchor="ne",
                        fill=badge_col, font=("TkDefaultFont", 8, "bold"))
 
         # 2. Interactive Bass Mono & Side Air bar
@@ -483,26 +582,26 @@ class zynthian_widget_eka_space(zynthian_widget_base.zynthian_widget_base):
         fx0 = gx0
         fx1 = gx1
         self.focus_box = (fx0, fy0, fx1, fy1)
-        cv.create_rectangle(fx0, fy0, fx1, fy1, fill=PANEL_BG, outline=LINE_DIM, width=1)
+        self._item("focus_bg", fx0, fy0, fx1, fy1, fill=PANEL_BG, outline=LINE_DIM, width=1)
 
         mx = self._freq_to_x(_clamp(st["mono_low"], MONO_MIN, MONO_MAX), fx0 + 8, fx1 - 8)
         hx = self._freq_to_x(_clamp(st["side_hpf"], F_MIN, SIDE_HPF_MAX), fx0 + 8, fx1 - 8)
         ax = self._freq_to_x(6500.0, fx0 + 8, fx1 - 8)
 
         # Bass Mono zone shaded on left, active stereo side band in middle, Side Air shelf on right
-        cv.create_rectangle(fx0 + 2, fy0 + 2, mx, fy1 - 2,
+        self._item("focus_mono", fx0 + 2, fy0 + 2, mx, fy1 - 2,
                             fill=BYP_FILL if byp else MONO_FILL, outline="")
-        cv.create_rectangle(max(mx, hx), fy0 + 2, fx1 - 2, fy1 - 2,
+        self._item("focus_band", max(mx, hx), fy0 + 2, fx1 - 2, fy1 - 2,
                             fill=BYP_FILL if byp else BAND_FILL, outline="")
         if abs(st["side_air"]) > 0.2:
-            cv.create_rectangle(ax, fy0 + 2, fx1 - 2, fy1 - 2,
+            self._item("focus_air", ax, fy0 + 2, fx1 - 2, fy1 - 2,
                                 fill=BYP_FILL if byp else AIR_FILL, outline="")
 
-        cv.create_line(mx, fy0 + 2, mx, fy1 - 2, fill=BYP_MID if byp else "#b197fc", width=2.2)
-        cv.create_line(hx, fy0 + 2, hx, fy1 - 2, fill=BYP_MID if byp else LEFT_COL, width=2.2)
+        self._item("focus_mono_line", mx, fy0 + 2, mx, fy1 - 2, fill=BYP_MID if byp else "#b197fc", width=2.2)
+        self._item("focus_hpf_line", hx, fy0 + 2, hx, fy1 - 2, fill=BYP_MID if byp else LEFT_COL, width=2.2)
         air_norm = _clamp((st["side_air"] + 12.0) / 24.0, 0.0, 1.0)
         ay = (fy1 - 4) - air_norm * (fy1 - fy0 - 8)
-        cv.create_oval(ax - 5, ay - 5, ax + 5, ay + 5,
+        self._item("focus_air_node", ax - 5, ay - 5, ax + 5, ay + 5,
                        fill=BYP_MID if byp else RIGHT_COL, outline="")
 
         self.handle_pos["mono"] = (mx, (fy0 + fy1) * 0.5)
@@ -513,7 +612,7 @@ class zynthian_widget_eka_space(zynthian_widget_base.zynthian_widget_base):
                      f"SIDE HPF {_fmt_freq(st['side_hpf'])} · "
                      f"AIR {st['side_air']:+.1f}dB · "
                      f"TILT {st['tilt']:+.0f}%")
-        cv.create_text((fx0 + fx1) * 0.5, (fy0 + fy1) * 0.5, text=focus_lbl,
+        self._item("focus_label", (fx0 + fx1) * 0.5, (fy0 + fy1) * 0.5, text=focus_lbl,
                        fill=BYP_HI if byp else LABEL_HI, font=("TkDefaultFont", 8, "bold"))
 
         # 3. Right Vertical Meters: IN | M | S | OUT
@@ -533,6 +632,7 @@ class zynthian_widget_eka_space(zynthian_widget_base.zynthian_widget_base):
                       BYP_HI if byp else SAFE_COL,        byp or st["safe_phase"]),
         )
         self._draw_buttons(cv, buttons, w, pad, by0, by1)
+        self._finish_draw(render_key)
 
     def _draw_meters(self, cv, byp, in_db, out_db, mid_db, side_db, gx1, gy0, fy1, w, pad):
         mx0 = gx1 + 6
@@ -547,15 +647,15 @@ class zynthian_widget_eka_space(zynthian_widget_base.zynthian_widget_base):
             bx0 = mx0 + mi * (mw + 3)
             bx1 = bx0 + mw
             bar_bot = my1 - 12
-            cv.create_rectangle(bx0, gy0, bx1, bar_bot, fill=PANEL_BG, outline=LINE_DIM, width=1)
+            self._item(f"meter_bg_{mi}", bx0, gy0, bx1, bar_bot, fill=PANEL_BG, outline=LINE_DIM, width=1)
             norm = _clamp((val - FLOOR_DB) / (6.0 - FLOOR_DB), 0.0, 1.0)
             my = bar_bot - norm * (bar_bot - gy0)
             bcol = BYP_MID if byp else (HOT_RED if val > -0.5 else col)
-            cv.create_rectangle(bx0 + 1, my, bx1 - 1, bar_bot - 1, fill=bcol, outline="")
+            self._item(f"meter_bar_{mi}", bx0 + 1, my, bx1 - 1, bar_bot - 1, fill=bcol, outline="")
             hnorm = _clamp((hold - FLOOR_DB) / (6.0 - FLOOR_DB), 0.0, 1.0)
             hy = bar_bot - hnorm * (bar_bot - gy0)
-            cv.create_line(bx0 + 1, hy, bx1 - 1, hy, fill=BYP_HI if byp else LABEL_HI, width=2)
-            cv.create_text((bx0 + bx1) * 0.5, my1 - 5, text=lbl, fill=LABEL_DIM, font=("TkDefaultFont", 7, "bold"))
+            self._item(f"meter_hold_{mi}", bx0 + 1, hy, bx1 - 1, hy, fill=BYP_HI if byp else LABEL_HI, width=2)
+            self._item(f"meter_label_{mi}", (bx0 + bx1) * 0.5, my1 - 5, text=lbl, fill=LABEL_DIM, font=("TkDefaultFont", 7, "bold"))
 
     def _draw_buttons(self, cv, buttons, w, pad, by0, by1):
         gap = 5
@@ -566,17 +666,17 @@ class zynthian_widget_eka_space(zynthian_widget_base.zynthian_widget_base):
             self.hit_rects[key] = (bx0, by0, bx1, by1)
             fill = col if active else BUTTON_BG
             txt_col = "#101318" if active else col
-            cv.create_rectangle(bx0, by0, bx1, by1, fill=fill, outline=col, width=1.6)
-            cv.create_text((bx0 + bx1) * 0.5, (by0 + by1) * 0.5, text=lbl,
+            self._item(f"button_bg_{i}", bx0, by0, bx1, by1, fill=fill, outline=col, width=1.6)
+            self._item(f"button_label_{i}", (bx0 + bx1) * 0.5, (by0 + by1) * 0.5, text=lbl,
                            fill=txt_col, font=("TkDefaultFont", 9, "bold"))
 
     def _draw_fx_screen(self, cv, st, byp, bpm, eff_pan, eff_wid, _eff_dep, corr, x0, y0, x1, y1, mode_name, mode_col):
-        cv.create_rectangle(x0, y0, x1, y1, fill=PANEL_BG, outline=LINE_DIM, width=1)
+        self._item("fx_bg", x0, y0, x1, y1, fill=PANEL_BG, outline=LINE_DIM, width=1)
         hdr = f"LIVE FX · PAN {eff_pan:+.0f}% · WIDTH {eff_wid:.0f}% · CORR {corr:+.2f}"
-        cv.create_text(x0 + 8, y0 + 5, text=hdr, anchor="nw",
+        self._item("fx_header", x0 + 8, y0 + 5, text=hdr, anchor="nw",
                        fill=BYP_HI if byp else LABEL_HI, font=("TkDefaultFont", 8, "bold"))
         badge = "BYPASS" if byp else f"{mode_name} · {bpm:.0f} BPM"
-        cv.create_text(x1 - 8, y0 + 5, text=badge, anchor="ne",
+        self._item("fx_badge", x1 - 8, y0 + 5, text=badge, anchor="ne",
                        fill=BYP_HI if byp else mode_col, font=("TkDefaultFont", 8, "bold"))
 
         inner_x0 = x0 + 8
@@ -587,7 +687,7 @@ class zynthian_widget_eka_space(zynthian_widget_base.zynthian_widget_base):
         self.xy_box = (inner_x0, pad_y0, inner_x1, pad_y1)
 
         # 1. X-Y Pad: X = PAN FX (-100..+100%), Y = WIDTH FX (-100..+100%)
-        cv.create_rectangle(inner_x0, pad_y0, inner_x1, pad_y1, fill=BUTTON_BG, outline=LINE_DIM, width=1.2)
+        self._item("xy_bg", inner_x0, pad_y0, inner_x1, pad_y1, fill=BUTTON_BG, outline=LINE_DIM, width=1.2)
         cx = (inner_x0 + inner_x1) * 0.5
         cy = (pad_y0 + pad_y1) * 0.5
         pw = max(1.0, inner_x1 - inner_x0)
@@ -595,16 +695,16 @@ class zynthian_widget_eka_space(zynthian_widget_base.zynthian_widget_base):
 
         for frac, lbl in ((-0.5, "L50"), (0.0, "CENTER"), (0.5, "R50")):
             gx = cx + frac * pw * 0.5
-            cv.create_line(gx, pad_y0 + 1, gx, pad_y1 - 1,
+            self._item(f"xy_grid_{frac}", gx, pad_y0 + 1, gx, pad_y1 - 1,
                            fill=ZERO_COL if frac == 0.0 else GRID_COL,
                            width=1.4 if frac == 0.0 else 1.0)
-            cv.create_text(gx, pad_y1 - 3, text=lbl, anchor="s",
+            self._item(f"xy_grid_label_{frac}", gx, pad_y1 - 3, text=lbl, anchor="s",
                            fill=LABEL_DIM, font=("TkDefaultFont", 7, "bold"))
-        cv.create_line(inner_x0 + 1, cy, inner_x1 - 1, cy, fill=ZERO_COL, width=1.4)
+        self._item("xy_mid", inner_x0 + 1, cy, inner_x1 - 1, cy, fill=ZERO_COL, width=1.4)
 
-        cv.create_text(cx, pad_y0 + 3, text="▲ HYPER WIDE (+150%)", anchor="n",
+        self._item("xy_wide", cx, pad_y0 + 3, text="▲ HYPER WIDE (+150%)", anchor="n",
                        fill=BYP_DIM if byp else RIGHT_COL, font=("TkDefaultFont", 7, "bold"))
-        cv.create_text(cx, pad_y1 - 14, text="▼ COLLAPSE MONO (-150%)", anchor="s",
+        self._item("xy_mono", cx, pad_y1 - 14, text="▼ COLLAPSE MONO (-150%)", anchor="s",
                        fill=BYP_DIM if byp else LEFT_COL, font=("TkDefaultFont", 7, "bold"))
 
         pfx = st["pan_fx"]
@@ -615,20 +715,20 @@ class zynthian_widget_eka_space(zynthian_widget_base.zynthian_widget_base):
         xy_active = (abs(pfx) >= 0.75 or abs(wfx) >= 0.75)
         p_col = BYP_MID if byp else (FX_COL if xy_active else LABEL_HI)
         if xy_active:
-            cv.create_line(px, pad_y0 + 2, px, pad_y1 - 2, fill=GRID_COL, width=1.2)
-            cv.create_line(inner_x0 + 2, py, inner_x1 - 2, py, fill=GRID_COL, width=1.2)
-            cv.create_line(cx, cy, px, py, fill=p_col, width=2.2)
+            self._item("xy_cross_x", px, pad_y0 + 2, px, pad_y1 - 2, fill=GRID_COL, width=1.2)
+            self._item("xy_cross_y", inner_x0 + 2, py, inner_x1 - 2, py, fill=GRID_COL, width=1.2)
+            self._item("xy_vector", cx, cy, px, py, fill=p_col, width=2.2)
 
         r = 12.0
-        cv.create_oval(px - r, py - r, px + r, py + r,
+        self._item("xy_dot", px - r, py - r, px + r, py + r,
                        fill=p_col, outline=BYP_HI if byp else LABEL_HI, width=2.0)
-        cv.create_oval(px - 3, py - 3, px + 3, py + 3, fill="#101318", outline="")
+        self._item("xy_dot_center", px - 3, py - 3, px + 3, py + 3, fill="#101318", outline="")
 
         xy_readout = f"PAN FX {pfx:+.0f}% · WIDTH FX {wfx:+.0f}%"
-        cv.create_text(inner_x0 + 6, pad_y0 + 4, text=xy_readout, anchor="nw",
+        self._item("xy_readout", inner_x0 + 6, pad_y0 + 4, text=xy_readout, anchor="nw",
                        fill=BYP_HI if byp else LABEL_HI, font=("TkDefaultFont", 8, "bold"))
         if self.fx_snap:
-            cv.create_text(inner_x1 - 6, pad_y0 + 4, text="SPRING", anchor="ne",
+            self._item("xy_snap", inner_x1 - 6, pad_y0 + 4, text="SPRING", anchor="ne",
                            fill=BYP_MID if byp else RIGHT_COL, font=("TkDefaultFont", 7, "bold"))
 
         # 2. Bottom slider: SPIN FX (0..100%) + individual "0" button
@@ -640,14 +740,14 @@ class zynthian_widget_eka_space(zynthian_widget_base.zynthian_widget_base):
         self.fx_sliders["spin_fx"] = (inner_x0, sy0, bar_x1, sy1, False)
         c_act = BYP_MID if byp else FX_COL
 
-        cv.create_rectangle(inner_x0, sy0, bar_x1, sy1, fill=BUTTON_BG, outline=LINE_DIM, width=1.2)
+        self._item("spin_bg", inner_x0, sy0, bar_x1, sy1, fill=BUTTON_BG, outline=LINE_DIM, width=1.2)
         norm = _clamp(sfx / 100.0, 0.0, 1.0)
         vx = inner_x0 + norm * (bar_x1 - inner_x0)
         if norm > 0.005:
-            cv.create_rectangle(inner_x0 + 1, sy0 + 2, vx, sy1 - 2,
+            self._item("spin_fill", inner_x0 + 1, sy0 + 2, vx, sy1 - 2,
                                 fill=BYP_FILL if byp else c_act, outline="")
-        cv.create_line(vx, sy0 + 2, vx, sy1 - 2, fill=LABEL_HI, width=2.4)
-        cv.create_text((inner_x0 + bar_x1) * 0.5, (sy0 + sy1) * 0.5,
+        self._item("spin_head", vx, sy0 + 2, vx, sy1 - 2, fill=LABEL_HI, width=2.4)
+        self._item("spin_label", (inner_x0 + bar_x1) * 0.5, (sy0 + sy1) * 0.5,
                        text=f"SPIN FX (3D ORBIT & ROOM)  {sfx:.0f}%",
                        fill=LABEL_HI, font=("TkDefaultFont", 9, "bold"))
 
@@ -655,10 +755,10 @@ class zynthian_widget_eka_space(zynthian_widget_base.zynthian_widget_base):
         zx1 = inner_x1
         self.hit_rects["z_spin_fx"] = (zx0, sy0, zx1, sy1)
         active_z = (sfx >= 0.75) and not byp
-        cv.create_rectangle(zx0, sy0, zx1, sy1,
+        self._item("spin_zero_bg", zx0, sy0, zx1, sy1,
                             fill=c_act if active_z else BUTTON_BG,
                             outline=c_act, width=1.4)
-        cv.create_text((zx0 + zx1) * 0.5, (sy0 + sy1) * 0.5, text="0",
+        self._item("spin_zero_label", (zx0 + zx1) * 0.5, (sy0 + sy1) * 0.5, text="0",
                        fill="#101318" if active_z else LABEL_HI, font=("TkDefaultFont", 10, "bold"))
 
     def _apply_stage_drag(self, which, x, y):
