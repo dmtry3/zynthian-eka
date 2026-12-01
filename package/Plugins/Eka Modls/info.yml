@@ -1,10 +1,10 @@
 title: "Eka Modls"
-version: "0.1"
+version: "1.1"
 icon: "Art/eka_modls.png"
 author: "dmtry3"
 license: "GPL-3.0-or-later"
 source_url: "https://github.com/dmtry3/zynthian-eka.git"
-size: "200 KB"
+size: "195 KB"
 content: "zynthian-plugins/lv2/eka-modls.lv2"
 description: "6-engine musical-to-extreme \"Über-Mod\" modulator.<br/>
 

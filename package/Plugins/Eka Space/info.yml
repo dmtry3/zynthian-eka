@@ -1,10 +1,10 @@
 title: "Eka Space"
-version: "0.1"
+version: "1.1"
 icon: "Art/eka_space.png"
 author: "dmtry3"
 license: "GPL-3.0-or-later"
 source_url: "https://github.com/dmtry3/zynthian-eka.git"
-size: "172 KB"
+size: "143 KB"
 content: "zynthian-plugins/lv2/eka-space.lv2"
 description: "3D stereo soundstage, widener & spatial modulator.<br/>
 
