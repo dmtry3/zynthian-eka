@@ -4,7 +4,7 @@ icon: "Art/eka_weave4.png"
 author: "dmtry3"
 license: "GPL-3.0-or-later"
 source_url: "https://github.com/dmtry3/zynthian-eka.git"
-size: "690 KB"
+size: "691 KB"
 content: "zynthian-plugins/lv2/eka-weave4.lv2"
 description: "Four-voice pitch harmonizer.<br/>
 

@@ -31,6 +31,10 @@
   - Compensated asymmetric pre-filter `Drive` (`0..100%`), dry/wet `Mix`, `Output` (`-18..+12 dB`), and click-free `Bypass`.
 - **12 factory presets** (bank *Factory*).
 
+## Screenshot
+
+![Eka Prism filter view](docs/1-main.png)
+
 ## Installation
 
 Requires Zynthian with `zyngui:widget` support (Tomita).

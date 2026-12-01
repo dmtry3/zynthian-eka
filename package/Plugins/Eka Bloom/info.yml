@@ -4,7 +4,7 @@ icon: "Art/eka_bloom.png"
 author: "dmtry3"
 license: "GPL-3.0-or-later"
 source_url: "https://github.com/dmtry3/zynthian-eka.git"
-size: "232 KB"
+size: "233 KB"
 content: "zynthian-plugins/lv2/eka-bloom.lv2"
 description: "Generative arpeggiator.<br/>
 

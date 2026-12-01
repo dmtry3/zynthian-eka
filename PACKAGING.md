@@ -23,8 +23,9 @@ The package script uses the catalog's library (`zynpackage_lib.sh`, type `lv2_pl
 
 - downloads `eka-<plugin>-lv2-<arch>.tar.gz` from the release `VERSION` and unpacks it into
   `/zynthian/zynthian-plugins/lv2`, then enables the plugin in the engine list;
-- uses the widget declared in the bundle (`zyngui:widget`, requires Tomita), with factory presets and
-  samples contained in that same bundle. No widget links, sample links, user folders or preset-cache overrides
+- uses the widget declared in the bundle (`zyngui:widget`, requires Tomita), with its HTML help page
+  declared by `zyngui:help`, factory presets and samples contained in that same bundle.
+  No widget links, sample links, user folders or preset-cache overrides
   are created by our package scripts; engine enabling and cache invalidation use the catalog library.
 
 Uninstall removes only the bundle; user samples and presets are kept. Source installation also copies a complete
@@ -101,7 +102,8 @@ A new plugin gets its store entry the next time `tools/package_version.py` runs,
 ## Validation
 
 After `tools/package.sh`, run `python3 tools/check-bundles.py` (also run in CI).
-It relocates all bundles to a directory with spaces, checks their widgets with lilv, verifies
+It relocates all bundles to a directory with spaces, checks their widgets with lilv and their bundled
+HTML help fragments, requires an existing screenshot in every catalog entry, and verifies
 source install/upgrade/uninstall without creating user folders, and loads all 18 Mist factory
 states through lilv to check sample paths. Pads LV2 State mapping is covered by the same check.
 

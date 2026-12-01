@@ -4,7 +4,7 @@ icon: "Art/eka_tape.png"
 author: "dmtry3"
 license: "GPL-3.0-or-later"
 source_url: "https://github.com/dmtry3/zynthian-eka.git"
-size: "639 KB"
+size: "640 KB"
 content: "zynthian-plugins/lv2/eka-tape.lv2"
 description: "Live audio looper.<br/>
 

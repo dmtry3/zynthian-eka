@@ -4,7 +4,7 @@ icon: "Art/eka_fold.png"
 author: "dmtry3"
 license: "GPL-3.0-or-later"
 source_url: "https://github.com/dmtry3/zynthian-eka.git"
-size: "666 KB"
+size: "667 KB"
 content: "zynthian-plugins/lv2/eka-fold.lv2"
 description: "Polyphonic West Coast synth.<br/>
 

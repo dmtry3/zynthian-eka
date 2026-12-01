@@ -4,6 +4,7 @@ Run after tools/package.sh. Uses only Python's standard library and the existing
 """
 import ctypes as C
 import ctypes.util
+from html.parser import HTMLParser
 import os
 from pathlib import Path
 import re
@@ -26,6 +27,8 @@ new_uri = api('lilv_new_uri', ptr, ptr, C.c_char_p)
 node_free = api('lilv_node_free', None, ptr)
 load_bundle = api('lilv_world_load_bundle', None, ptr, ptr)
 load_resource = api('lilv_world_load_resource', C.c_int, ptr, ptr)
+world_get = api('lilv_world_get', ptr, ptr, ptr, ptr, ptr)
+node_as_uri = api('lilv_node_as_uri', C.c_char_p, ptr)
 new_state = api('lilv_state_new_from_world', ptr, ptr, ptr, ptr)
 state_string = api('lilv_state_to_string', ptr, ptr, ptr, ptr, ptr, C.c_char_p, C.c_char_p)
 state_free = api('lilv_state_free', None, ptr)
@@ -49,6 +52,17 @@ class Unmap(C.Structure):
     _fields_ = [('handle', ptr), ('unmap', UNMAP)]
 mapper, unmapper = Map(None, map_uri), Unmap(None, unmap_uri)
 
+class HelpFragment(HTMLParser):
+    """Help screens supply their own document and stylesheet."""
+    def handle_starttag(self, tag, attrs):
+        assert tag not in {'html', 'head', 'body', 'script', 'style'}, tag
+
+for entry in sorted((ROOT / 'package/Plugins').iterdir()):
+    info = (entry / 'info.yml').read_text()
+    icon = re.search(r'^icon: "([^"]+)"$', info, re.M)
+    assert icon and (entry / icon.group(1)).is_file(), f'Missing catalog screenshot: {entry}'
+print('Catalog: every package has its required screenshot')
+
 with tempfile.TemporaryDirectory(prefix='eka bundle relocation ') as tmp:
     tmp = Path(tmp)
     relocated = tmp / 'lv2'
@@ -63,6 +77,24 @@ with tempfile.TemporaryDirectory(prefix='eka bundle relocation ') as tmp:
         assert 'zyngui#widget' in info, bundle
         widget = re.search(r'ui#binary> <([^>]+)>', manifest).group(1)
         assert (bundle / widget).is_file(), bundle
+        help_page = re.search(r'zyngui#help> <([^>]+)>', manifest).group(1)
+        assert help_page == Path(widget).with_suffix('.html').name, bundle
+        help_text = (bundle / help_page).read_text()
+        assert '<h1>' in help_text and '<h2>' in help_text, bundle
+        parser = HelpFragment()
+        parser.feed(help_text)
+        parser.close()
+        # lilv must resolve the help URI inside the relocated bundle, including spaces.
+        help_world = world_new()
+        bundle_uri = new_uri(help_world, (bundle.as_uri() + '/').encode())
+        load_bundle(help_world, bundle_uri)
+        widget_uri = new_uri(help_world, (uri + '#zyngui').encode())
+        predicate = new_uri(help_world, b'http://zynthian.org/ns/lv2/zyngui#help')
+        help_uri = world_get(help_world, widget_uri, predicate, None)
+        assert help_uri and node_as_uri(help_uri).decode() == (bundle / help_page).as_uri(), bundle
+        for node in (help_uri, predicate, widget_uri, bundle_uri):
+            node_free(node)
+        world_free(help_world)
         assert not any(p.is_symlink() for p in bundle.rglob('*')), bundle
         plugin = bundle.name.removeprefix('eka-').removesuffix('.lv2')
         helper = ['python3', str(ROOT / 'tools/source-install.py')]
@@ -73,10 +105,11 @@ with tempfile.TemporaryDirectory(prefix='eka bundle relocation ') as tmp:
         installed.symlink_to(ROOT / 'plugins' / plugin / 'build' / bundle.name)
         subprocess.run(helper + ['install', plugin], env=env, check=True, stdout=subprocess.DEVNULL)
         assert not installed.is_symlink()
+        assert (installed / help_page).read_text() == help_text
         subprocess.run(helper + ['uninstall', plugin], env=env, check=True, stdout=subprocess.DEVNULL)
         assert not installed.exists()
         assert not (tmp / 'ui').exists() and not (tmp / 'user').exists()
-        print(f'{plugin}: relocated LV2/widget + install/upgrade/uninstall OK')
+        print(f'{plugin}: relocated LV2/widget/help + install/upgrade/uninstall OK')
 
     bundle = relocated / 'eka-mist.lv2'
     world = world_new()

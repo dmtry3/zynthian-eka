@@ -16,6 +16,7 @@ there; otherwise the size already in info.yml is kept.
 
 import argparse
 import glob
+import html
 import os
 import re
 import shutil
@@ -81,6 +82,19 @@ def yml_escape(s):
     return s.replace("\\", "\\\\").replace('"', '\\"')
 
 
+def description_html(text):
+    """Render the README summaries' inline code and emphasis for webconf."""
+    # Keep code spans separate so their contents cannot become HTML markup.
+    parts = re.split(r'(`[^`]+`)', text)
+    for i, part in enumerate(parts):
+        if part.startswith('`') and part.endswith('`'):
+            parts[i] = '<code>' + html.escape(part[1:-1], quote=False) + '</code>'
+        else:
+            escaped = html.escape(part, quote=False)
+            parts[i] = re.sub(r'\*\*(.+?)\*\*', r'<strong>\1</strong>', escaped)
+    return ''.join(parts)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("version", help="release tag, e.g. 0.1")
@@ -121,8 +135,8 @@ def main():
         short = subtitle[0].upper() + subtitle[1:]
         with open(info_path, "w", encoding="utf-8") as f:
             f.write(INFO.format(title=title, version=args.version, icon_line=icon_line, author=args.author,
-                                repo=args.repo, size=size, plugin=plugin, short=yml_escape(short),
-                                long=yml_escape(para)))
+                                repo=args.repo, size=size, plugin=plugin, short=yml_escape(description_html(short)),
+                                long=yml_escape(description_html(para))))
         print(f"{title}: {args.version}, {size}{'' if icon_line else ', no icon (no docs/1-*.png)'}")
 
 

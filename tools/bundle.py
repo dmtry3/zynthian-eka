@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Complete a plugin's build bundle (widget metadata, samples and licenses)."""
+"""Complete a plugin's build bundle (widget, help, samples and licenses)."""
 from pathlib import Path
 import argparse
 import shutil
@@ -18,8 +18,12 @@ def complete(plugin):
     if len(widgets) != 1:
         raise ValueError(f"Expected one widget for {plugin}, got {widgets}")
     widget = widgets[0]
+    help_page = widget.with_suffix('.html')
+    if not help_page.is_file():
+        raise ValueError(f"Missing widget help page: {help_page}")
     shutil.copy2(widget, bundle / widget.name)
-    text += f"\n\n{MARKER}\n<{uri}> <http://lv2plug.in/ns/extensions/ui#ui> <{uri}#zyngui> .\n<{uri}#zyngui>\n    a <http://zynthian.org/ns/lv2/zyngui#widget> ;\n    <http://lv2plug.in/ns/extensions/ui#binary> <{widget.name}> ;\n    <http://zynthian.org/ns/lv2/zyngui#apiVersion> 1 .\n"
+    shutil.copy2(help_page, bundle / help_page.name)
+    text += f"\n\n{MARKER}\n<{uri}> <http://lv2plug.in/ns/extensions/ui#ui> <{uri}#zyngui> .\n<{uri}#zyngui>\n    a <http://zynthian.org/ns/lv2/zyngui#widget> ;\n    <http://lv2plug.in/ns/extensions/ui#binary> <{widget.name}> ;\n    <http://zynthian.org/ns/lv2/zyngui#apiVersion> 1 ;\n    <http://zynthian.org/ns/lv2/zyngui#help> <{help_page.name}> .\n"
     manifest.write_text(text)
     if (source / "samples").is_dir():
         shutil.copytree(source / "samples", bundle / "samples", dirs_exist_ok=True)
