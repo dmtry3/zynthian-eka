@@ -117,6 +117,7 @@ typedef struct {
   float xy_x;                    /* 0..1 (Cutoff) */
   float xy_y;                    /* 0..1 (Depth / Res) */
   int   xy_on;                   /* 0..1 */
+  int   bypass;                  /* output-only bypass; transport and effects keep running */
 } PxParams;
 
 typedef struct {
@@ -190,6 +191,8 @@ typedef struct {
   float       lim_gr;            /* 0..1 gain reduction indicator (1 - g) */
   float       mix_cur;
   float       out_gain_cur;
+  float       bypass_mix;
+  int         bypass_ready;
 } PulseFx;
 
 float px_db(float db);

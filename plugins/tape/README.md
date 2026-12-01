@@ -58,6 +58,10 @@ On first installation, refresh the LV2 plugin list and enable the plugin in webc
 
 ## Controls
 
+Zynthian's processor bypass crossfades to the unprocessed stereo input in about 10 ms.
+The looper keeps playing and recording internally: bypass silences its contribution, without stopping it.
+Older presets without the new control default to inline.
+
 The settings live on the widget. The knob pages are there for the footswitch and other MIDI controllers:
 
 | Page | 1 | 2 | 3 | 4 |

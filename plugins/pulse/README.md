@@ -61,6 +61,10 @@ On first installation, refresh the LV2 plugin list and enable the plugin in webc
 
 ## Controls
 
+Zynthian's processor bypass crossfades to the unprocessed stereo input in about 10 ms.
+Slot patterns, transport and effect histories continue internally while bypassed.
+Bypass is global and is not changed by switching scenes; older presets default to inline.
+
 Five pages of 4 encoders. Pages `FX`, `Curve` and `Trigger` control the **selected** slot; `Mode`, `Param 1` and `Param 2` automatically rename to match the selected slot.
 
 | Page | Knob 1 | Knob 2 | Knob 3 | Knob 4 |

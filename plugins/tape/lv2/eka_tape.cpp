@@ -174,6 +174,7 @@ enum Param {
   PR_FBPQ0 = PR_FBPF0 + kTracks,  // fbpq1..fbpq36: BP Q (0.5..10)
   PR_FBPM0 = PR_FBPQ0 + kTracks,  // fbpm1..fbpm36: BP mix (0..100 %)
   PR_FRESET = PR_FBPM0 + kTracks, // команда виджета: сброс фильтров дорожки 1..6 текущего парта
+  PR_ENABLED,
   PR_COUNT
 };
 struct ParamDef {
@@ -261,6 +262,7 @@ void init_params() {
     std::snprintf(kParams[PR_FBPM0 + t].sym, 16, "fbpm%d", t + 1);
   }
   kParams[PR_FRESET] = ParamDef{"freset", 0.0f, 0.0f, 6.0f, false};
+  kParams[PR_ENABLED] = ParamDef{"lv2_enabled", 1.0f, 0.0f, 1.0f, false};
 }
 constexpr uint32_t kReportPerRun = 4;  // ответов на patch:Get за один run()
 
@@ -882,6 +884,7 @@ void run(LV2_Handle h, uint32_t n) {
   }
 
   handle_knobs(pl);
+  lp->set_bypass(pl->vals[PR_ENABLED] < 0.5f);
   lp->process(static_cast<const float*>(pl->ports[P_IN_L]), static_cast<const float*>(pl->ports[P_IN_R]),
               static_cast<float*>(pl->ports[P_OUT_L]), static_cast<float*>(pl->ports[P_OUT_R]), n, ti);
 
@@ -1318,8 +1321,8 @@ LV2_State_Status restore(LV2_Handle h, LV2_State_Retrieve_Function retrieve, LV2
     size_t size = 0;
     uint32_t type = 0, flags = 0;
     const void* v = retrieve(sh, pl->u.param[i], &size, &type, &flags);
-    has[i] = false;
-    val[i] = 0.0f;
+    has[i] = i == PR_ENABLED;
+    val[i] = i == PR_ENABLED ? 1.0f : 0.0f;
     if (v && type == pl->u.atom_Int && size == sizeof(int32_t)) {
       val[i] = (float)*static_cast<const int32_t*>(v);
       has[i] = true;

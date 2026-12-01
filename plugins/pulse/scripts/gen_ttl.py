@@ -175,6 +175,7 @@ def params():
     out.append(("xy_y", "XY Depth", "atom:Float", 50.0, 0.0, 100.0))
     out.append(("xy_on", "XY Active", "atom:Int", 0, 0, 1))
     out.append(("store_scene", "Store Scene", "atom:Int", 0, 0, 8))
+    out.append(("lv2_enabled", "Enabled", "atom:Int", 1, 0, 1))
     return out
 
 
@@ -212,6 +213,7 @@ def main():
     pprops:notOnGUI true ;
     lv2:portProperty pprops:notOnGUI .
 """ % (URI, sym, sym, label, rng, d, lo, hi))
+    lines.append('<%s#lv2_enabled> lv2:designation lv2:enabled ; pg:group <%s#g_main> .' % (URI, URI))
     writable = " ,\n        ".join("<%s#%s>" % (URI, p[0]) for p in plist)
     lines.append("""<%s>
     a lv2:Plugin , lv2:ModulatorPlugin ;

@@ -89,6 +89,7 @@ typedef struct {
   float lfo_rate_mod[GX_LFOS]; /* -1..1: other LFO modulates this LFO's rate */
   float env_attack_ms, env_release_ms, env_sensitivity_db; /* follower only; no audio gain */
   float mod[GX_MSRC][GX_STREAMS][GX_MDST];          /* depth -1..1 */
+  int bypass;        /* crossfade to unprocessed input; keep the engine running */
 } GxParams;
 
 typedef struct {
@@ -130,6 +131,8 @@ typedef struct {
   float    fgain[GX_STREAMS];  /* stream gains in use, ramped */
   float    dry, wet;           /* < 0: not set yet */
   float    in_peak;            /* input peak, decaying, for the widget */
+  float    bypass_mix;
+  int      bypass_ready;
   double   lfo_ph[GX_LFOS];    /* 0..1 */
   float    lfo_slew[GX_LFOS]; /* bipolar smoothing state, before polarity conversion */
   float    lfo_v[GX_LFOS];     /* -1..1, this chunk */

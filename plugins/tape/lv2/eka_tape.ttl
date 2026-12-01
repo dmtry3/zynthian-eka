@@ -18,6 +18,8 @@
 <http://dmtry3.github.io/zynthian-eka/tape#g_screens> a pg:Group ; lv2:symbol "g_screens" ; lv2:name "Screens" ; lv2:index 3 ; lv2:displayPriority 30 .
 <http://dmtry3.github.io/zynthian-eka/tape#g_mix> a pg:Group ; lv2:symbol "g_mix" ; lv2:name "Mix" ; lv2:index 4 ; lv2:displayPriority 20 .
 
+<http://dmtry3.github.io/zynthian-eka/tape> patch:writable <http://dmtry3.github.io/zynthian-eka/tape#lv2_enabled> .
+
 <http://dmtry3.github.io/zynthian-eka/tape>
     a lv2:Plugin , lv2:UtilityPlugin ;
     doap:name "Eka Tape" ;
@@ -6930,5 +6932,16 @@
     rdfs:label "Filter Reset" ;
     rdfs:range atom:Int ;
     lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 6 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#lv2_enabled>
+    a lv2:Parameter ;
+    lv2:symbol "lv2_enabled" ;
+    rdfs:label "Enabled" ;
+    rdfs:range atom:Int ;
+    lv2:default 1 ; lv2:minimum 0 ; lv2:maximum 1 ;
+    lv2:designation lv2:enabled ;
+    pg:group <http://dmtry3.github.io/zynthian-eka/tape#g_mix> ;
     pprops:notOnGUI true ;
     lv2:portProperty pprops:notOnGUI .

@@ -231,6 +231,8 @@ void px_reset(PulseFx* x) {
   x->lim_env = PX_LIM_CEILING;
   x->lim_gr = 0.0f;
   x->mix_cur = 1.0f;
+  x->bypass_mix = 0.0f;
+  x->bypass_ready = 0;
   x->out_gain_cur = 1.0f;
   if (x->time_buf && x->time_frames) {
     memset(x->time_buf, 0, (size_t)x->time_frames * 2u * sizeof(float));
@@ -514,6 +516,8 @@ void px_process(PulseFx* x, const PxParams* p,
 
   const double sr = x->sr;
   const double beats_per_sample = (double)x->bpm / (60.0 * sr);
+  const float native_bypass_target = p->bypass ? 1.0f : 0.0f;
+  const float native_bypass_step = 1.0f / (0.01f * (float)sr);
   const float  bypass_step = 1.0f / (float)(PX_BYPASS_MS * 0.001 * sr);
   const float  peak_decay = expf(-1.0f / (PX_PEAK_FALL_S * (float)sr));
   const float  punch_decay = expf(-1.0f / (0.015f * (float)sr)); /* 15 ms punch decay */
@@ -1097,6 +1101,16 @@ void px_process(PulseFx* x, const PxParams* p,
       if (gr > lim_gr_max) lim_gr_max = gr;
     }
 
+    if (!x->bypass_ready) { x->bypass_mix = native_bypass_target; x->bypass_ready = 1; }
+    if (native_bypass_target != x->bypass_mix)
+      x->bypass_mix = native_bypass_target > x->bypass_mix
+          ? fminf(native_bypass_target, x->bypass_mix + native_bypass_step)
+          : fmaxf(native_bypass_target, x->bypass_mix - native_bypass_step);
+    if (x->bypass_mix >= 1.0f) { ol = dl; or_ = dr; }
+    else if (x->bypass_mix > 0.0f) {
+      ol += x->bypass_mix * (dl - ol);
+      or_ += x->bypass_mix * (dr - or_);
+    }
     float a_out = fmaxf(fabsf(ol), fabsf(or_));
     out_pk = (a_out > out_pk) ? a_out : out_pk * peak_decay;
 

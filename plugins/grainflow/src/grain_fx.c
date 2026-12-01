@@ -132,6 +132,8 @@ void gx_reset(GrainFx* x) {
   x->rng = 0x2545F491u;
   x->dry = x->wet = -1.0f;
   x->in_peak = 0.0f;
+  x->bypass_mix = 0.0f;
+  x->bypass_ready = 0;
   for (int l = 0; l < GX_LFOS; l++) { x->lfo_ph[l] = 0.0; x->lfo_v[l] = x->lfo_slew[l] = 0.0f; x->lfo_a[l] = x->lfo_b[l] = 0.0f; }
   for (int s = 0; s < GX_STREAMS; s++) { x->pm[s] = x->pmax[s] = x->om[s] = x->lm[s] = 0.0f; x->am[s] = 1.0f; }
   memset(x->fm, 0, sizeof x->fm);
@@ -714,5 +716,19 @@ void gx_process(GrainFx* x, const GxParams* p, const float* in_l, const float* i
     memcpy(il, in_l + o, sizeof(float) * m);           /* out may be the same buffers as in */
     memcpy(ir, in_r + o, sizeof(float) * m);
     chunk(x, p, il, ir, out_l + o, out_r + o, m);
+    const float target = p->bypass ? 1.0f : 0.0f;
+    const float step = 1.0f / (0.01f * (float)x->sr);
+    if (!x->bypass_ready) { x->bypass_mix = target; x->bypass_ready = 1; }
+    if (target == 0.0f && x->bypass_mix == 0.0f) continue;
+    for (int i = 0; i < m; i++) {
+      x->bypass_mix = target > x->bypass_mix ? fminf(target, x->bypass_mix + step)
+                                             : fmaxf(target, x->bypass_mix - step);
+      float b = x->bypass_mix;
+      if (b >= 1.0f) { out_l[o + i] = il[i]; out_r[o + i] = ir[i]; }
+      else if (b > 0.0f) {
+        out_l[o + i] += b * (il[i] - out_l[o + i]);
+        out_r[o + i] += b * (ir[i] - out_r[o + i]);
+      }
+    }
   }
 }

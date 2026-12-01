@@ -2645,6 +2645,8 @@ void Looper::process(const float* in_l, const float* in_r, float* out_l, float* 
     bmax_[k] = 0.0f;
   }
   const float mg0 = master_g_;
+  const float bypass_target = bypass_ ? 1.0f : 0.0f;
+  const float bypass_step = 1.0f / (0.01f * (float)sr_);
   master_g_ += (db_gain(master_db_) - master_g_) * ks;
   const float mgs = n ? (master_g_ - mg0) / (float)n : 0.0f;
   // сухой вход — через уровень, панораму и режим канала активной дорожки (mute дорожки его не глушит)
@@ -2783,8 +2785,17 @@ void Looper::process(const float* in_l, const float* in_r, float* out_l, float* 
       orr = soft_clip(orr);
     }
     const float fi = (float)i;
-    const float tot_l = ol + il * (dcur_[0] + dstep_[0] * fi) + ir * (dcur_[1] + dstep_[1] * fi);
-    const float tot_r = orr + il * (dcur_[2] + dstep_[2] * fi) + ir * (dcur_[3] + dstep_[3] * fi);
+    float tot_l = ol + il * (dcur_[0] + dstep_[0] * fi) + ir * (dcur_[1] + dstep_[1] * fi);
+    float tot_r = orr + il * (dcur_[2] + dstep_[2] * fi) + ir * (dcur_[3] + dstep_[3] * fi);
+    if (!bypass_ready_) { bypass_mix_ = bypass_target; bypass_ready_ = true; }
+    if (bypass_target != bypass_mix_)
+      bypass_mix_ = bypass_target > bypass_mix_ ? std::fmin(bypass_target, bypass_mix_ + bypass_step)
+                                              : std::fmax(bypass_target, bypass_mix_ - bypass_step);
+    if (bypass_mix_ >= 1.0f) { tot_l = il; tot_r = ir; }
+    else if (bypass_mix_ > 0.0f) {
+      tot_l += bypass_mix_ * (il - tot_l);
+      tot_r += bypass_mix_ * (ir - tot_r);
+    }
     if (std::fabs(tot_l) > mbl) mbl = std::fabs(tot_l);
     if (std::fabs(tot_r) > mbr) mbr = std::fabs(tot_r);
     if (out_l) out_l[i] = tot_l;

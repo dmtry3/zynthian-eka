@@ -67,7 +67,7 @@ enum { Q_STREAM0 = 0, Q_PER_STREAM = NV + 4, Q_BUFFER = Q_PER_STREAM * GX_STREAM
        Q_LFO_MODE0 = Q_SCAN0 + GX_STREAMS, Q_ENV_ATTACK = Q_LFO_MODE0 + GX_LFOS,
        Q_ENV_RELEASE, Q_ENV_SENS, Q_SMOOTH0, Q_LFO_SYNC0 = Q_SMOOTH0 + GX_LFOS,
        Q_LFO_DIV0 = Q_LFO_SYNC0 + GX_LFOS, Q_CELL_EXTRA0 = Q_LFO_DIV0 + GX_LFOS,
-       NQ = Q_CELL_EXTRA0 + GX_MSRC * GX_STREAMS * 2 };
+       Q_ENABLED = Q_CELL_EXTRA0 + GX_MSRC * GX_STREAMS * 2, NQ };
 static const char* const m_names[GX_MDST] = { "pitch", "offset", "length", "level", "filter", "scan" };
 static const float lfo_rate_def[GX_LFOS] = { 0.3f, 1.0f };
 static const int lfo_shape_def[GX_LFOS] = { GX_LFO_SINE, GX_LFO_DRIFT };
@@ -105,7 +105,8 @@ static int q_face(int s, int v) {
 }
 
 static void q_name(int i, char* out, size_t n) {
-  if (i == Q_BUFFER) snprintf(out, n, "buffer");
+  if (i == Q_ENABLED) snprintf(out, n, "lv2_enabled");
+  else if (i == Q_BUFFER) snprintf(out, n, "buffer");
   else if (i == Q_SHAPE) snprintf(out, n, "shape");
   else if (i == Q_SYNC) snprintf(out, n, "sync");
   else if (i == Q_FREEZE_AMOUNT) snprintf(out, n, "freeze_amount");
@@ -144,6 +145,7 @@ static int q_is_int(int i) {
 }
 
 static float q_clamp(int i, float v) {
+  if (i == Q_ENABLED) return !isfinite(v) || v >= 0.5f;
   if (i >= Q_CELL_EXTRA0) return clampf(roundf(v), -100, 100);
   if (i >= Q_LFO_DIV0) return clampf(roundf(v), 0, GX_NDIVS - 1);
   if (i >= Q_LFO_SYNC0) return v >= 0.5f;
@@ -184,6 +186,7 @@ static void q_defaults(Plugin* P) {
   for (int l = 0; l < GX_LFOS; l++) P->q[Q_LFO_MODE0 + l] = 0;
   P->q[Q_ENV_RELEASE] = 300;
   for (int l = 0; l < GX_LFOS; l++) P->q[Q_LFO_DIV0 + l] = 12;
+  P->q[Q_ENABLED] = 1.0f;
 }
 
 static void apply_params(Plugin* P) {
@@ -379,6 +382,7 @@ static void run(LV2_Handle h, uint32_t n) {
   read_events(P);
   read_faces(P);
   apply_params(P);
+  P->params.bypass = P->q[Q_ENABLED] < 0.5f;
   gx_process(&P->fx, &P->params, P->port[P_IN_L], P->port[P_IN_R], P->port[P_OUT_L], P->port[P_OUT_R], n);
   write_notify(P);
 

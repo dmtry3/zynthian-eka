@@ -92,6 +92,7 @@ enum {
   Q_XY_Y,
   Q_XY_ON,
   Q_STORE_SCENE,
+  Q_ENABLED,
   NQ
 };
 
@@ -139,6 +140,7 @@ static int q_slot_idx(int s, int off) {
 }
 
 static void q_name(int i, char* out, size_t n) {
+  if (i == Q_ENABLED)     { snprintf(out, n, "lv2_enabled"); return; }
   if (i == Q_LOW_DUCK)    { snprintf(out, n, "low_duck");    return; }
   if (i == Q_FREE_HZ)     { snprintf(out, n, "free_hz");     return; }
   if (i == Q_XY_X)        { snprintf(out, n, "xy_x");        return; }
@@ -159,6 +161,7 @@ static void q_name(int i, char* out, size_t n) {
 }
 
 static int q_is_int(int i) {
+  if (i == Q_ENABLED) return 1;
   if (i == Q_LOW_DUCK || i == Q_XY_ON || i == Q_STORE_SCENE) return 1;
   if (i == Q_FREE_HZ || i == Q_XY_X || i == Q_XY_Y) return 0;
   int k = i % Q_PER_SLOT;
@@ -169,6 +172,7 @@ static int q_is_int(int i) {
 }
 
 static float q_clamp(int i, float v) {
+  if (i == Q_ENABLED) return !isfinite(v) || v >= 0.5f;
   if (!isfinite(v)) v = 0.0f;
   if (i == Q_LOW_DUCK || i == Q_XY_ON) return v >= 0.5f ? 1.0f : 0.0f;
   if (i == Q_FREE_HZ)     return clampf(v, 0.25f, 32.0f);
@@ -222,6 +226,7 @@ static void q_defaults(Plugin* P) {
   P->q[Q_XY_Y] = 50.0f;
   P->q[Q_XY_ON] = 0.0f;
   P->q[Q_STORE_SCENE] = 0.0f;
+  P->q[Q_ENABLED] = 1.0f;
   for (int sc = 0; sc < NSCENES; sc++) {
     memcpy(P->scenes[sc], P->q, sizeof(float) * NQ_SCENE);
   }
@@ -299,6 +304,7 @@ static void apply_params(Plugin* P) {
   p->xy_x         = P->q[Q_XY_X] * 0.01f;
   p->xy_y         = P->q[Q_XY_Y] * 0.01f;
   p->xy_on        = P->q[Q_XY_ON] >= 0.5f;
+  p->bypass       = P->q[Q_ENABLED] < 0.5f;
 }
 
 static LV2_Handle instantiate(const LV2_Descriptor* d, double rate, const char* bundle,

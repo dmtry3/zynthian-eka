@@ -57,6 +57,8 @@ typedef struct {
     float *ports[PORT_COUNT], pan[VOICES], pan_smoothing, master;
     float peaks[VOICES], input_peak, output_peak;
     float lim_env, lim_release;
+    float bypass_mix;
+    int bypass_ready;
     float level[VOICES], monitor_gain[VOICES];
     double rate;
     int started;
@@ -131,6 +133,8 @@ static void connect_port(LV2_Handle instance, uint32_t port, void *data) {
 }
 static void activate(LV2_Handle instance) {
     Plugin *p = instance;
+    p->bypass_mix = 0;
+    p->bypass_ready = 0;
     for (unsigned v = 0; v < VOICES; ++v) {
         eka_pitch_reset(p->dsp[v]);
         eka_delay_reset(p->delay[v]);
@@ -237,6 +241,8 @@ static void run_span(Plugin *p, uint32_t base, uint32_t n) {
     float dry_db = value(p, DRY, 0, -60, 6);
     float glide_ms = value(p, EKA_GLIDE, 0, 0, 500);
     float width = value(p, EKA_WIDTH, 0, 0, 100) * .01f;
+    const float bypass_target = value(p, EKA_ENABLED, 1, 0, 1) < .5f ? 1.0f : 0.0f;
+    const float bypass_step = 1.0f / (float)(.01 * p->rate);
     for (unsigned v = 0; v < VOICES; ++v) {
         float enable = value(p, ENABLE1 + v, -1, -1, 1);
         int has_note = mode == 2 ? p->midi.target[v] >= 0 : v < note_count;
@@ -354,6 +360,15 @@ static void run_span(Plugin *p, uint32_t base, uint32_t n) {
                 float g = LIM_CEILING / p->lim_env;
                 l *= g; r *= g;
             }
+            if (!p->bypass_ready) { p->bypass_mix = bypass_target; p->bypass_ready = 1; }
+            if (bypass_target != p->bypass_mix)
+                p->bypass_mix = bypass_target > p->bypass_mix ? fminf(bypass_target, p->bypass_mix + bypass_step)
+                                                           : fmaxf(bypass_target, p->bypass_mix - bypass_step);
+            if (p->bypass_mix >= 1) { l = r = input[i]; }
+            else if (p->bypass_mix > 0) {
+                l += p->bypass_mix * (input[i] - l);
+                r += p->bypass_mix * (input[i] - r);
+            }
             if (p->ports[LEFT]) p->ports[LEFT][base + offset + i] = l;
             if (p->ports[RIGHT]) p->ports[RIGHT][base + offset + i] = r;
         }
@@ -370,7 +385,7 @@ static void run_span(Plugin *p, uint32_t base, uint32_t n) {
         if (p->ports[PEAK1 + v]) *p->ports[PEAK1 + v] = p->peaks[v];
     }
     p->input_peak = fmaxf(input_peak, p->input_peak * release);
-    p->output_peak = fmaxf(output_peak, p->output_peak * release);
+    p->output_peak = fmaxf(p->bypass_mix >= 1 ? input_peak : output_peak, p->output_peak * release);
     if (p->ports[ENABLED_MASK]) *p->ports[ENABLED_MASK] = enabled_mask;
     if (p->ports[AVAILABLE_MASK]) *p->ports[AVAILABLE_MASK] = available_mask;
     if (p->ports[INPUT_PEAK]) *p->ports[INPUT_PEAK] = p->input_peak;
@@ -381,7 +396,7 @@ static void run_span(Plugin *p, uint32_t base, uint32_t n) {
     if (p->ports[BEATS_PER_BAR]) *p->ports[BEATS_PER_BAR] = (float)p->tempo.beats_per_bar;
     if (p->ports[BEAT_UNIT]) *p->ports[BEAT_UNIT] = (float)p->tempo.beat_unit;
     if (n) p->started = 1;
-    if (p->ports[LATENCY]) *p->ports[LATENCY] = aligned_dry ? latency : 0;
+    if (p->ports[LATENCY]) *p->ports[LATENCY] = aligned_dry && p->bypass_mix < 1 ? latency : 0;
 }
 static void run_audio(Plugin *p, uint32_t base, uint32_t n) {
     if (!p->tracking_mode) { run_span(p, base, n); p->clock += n; return; }

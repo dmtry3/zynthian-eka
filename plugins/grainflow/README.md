@@ -69,6 +69,10 @@ On first installation, refresh the LV2 plugin list and enable the plugin in webc
 
 ## Controls
 
+Zynthian's processor bypass crossfades to the unprocessed stereo input in about 10 ms.
+The grain engine, recording buffer and modulation keep running, so returning to inline preserves their timing.
+Presets saved before this control existed default to inline.
+
 Four pages of 4 knobs: Main → Grain → Flow → Out.
 Init uses Pitch **+12, 0, −12**, with only stream 2 enabled. New plugin defaults retain stream 1 enabled.
 

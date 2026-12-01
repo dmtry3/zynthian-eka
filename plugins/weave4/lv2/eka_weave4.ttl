@@ -528,7 +528,8 @@
     [ a lv2:InputPort, lv2:ControlPort ; lv2:index 424 ; lv2:symbol "glide" ; lv2:name "Glide" ; lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 500 ; units:unit units:ms ; pg:group <http://dmtry3.github.io/zynthian-eka/weave4#character> ],
     [ a lv2:InputPort, lv2:ControlPort ; lv2:index 425 ; lv2:symbol "scene_b_glide" ; lv2:name "Glide" ; lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 500 ; units:unit units:ms ; pg:group <http://dmtry3.github.io/zynthian-eka/weave4#scene_b> ],
     [ a lv2:InputPort, lv2:ControlPort ; lv2:index 426 ; lv2:symbol "scene_c_glide" ; lv2:name "Glide" ; lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 500 ; units:unit units:ms ; pg:group <http://dmtry3.github.io/zynthian-eka/weave4#scene_c> ],
-    [ a lv2:InputPort, lv2:ControlPort ; lv2:index 427 ; lv2:symbol "scene_d_glide" ; lv2:name "Glide" ; lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 500 ; units:unit units:ms ; pg:group <http://dmtry3.github.io/zynthian-eka/weave4#scene_d> ] .
+    [ a lv2:InputPort, lv2:ControlPort ; lv2:index 427 ; lv2:symbol "scene_d_glide" ; lv2:name "Glide" ; lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 500 ; units:unit units:ms ; pg:group <http://dmtry3.github.io/zynthian-eka/weave4#scene_d> ],
+    [ a lv2:InputPort, lv2:ControlPort ; lv2:index 428 ; lv2:symbol "lv2_enabled" ; lv2:name "Enabled" ; lv2:default 1 ; lv2:minimum 0 ; lv2:maximum 1 ; lv2:designation lv2:enabled ; lv2:portProperty lv2:integer, lv2:toggled, lv2:connectionOptional ; pg:group <http://dmtry3.github.io/zynthian-eka/weave4#g5> ] .
 <http://dmtry3.github.io/zynthian-eka/weave4#scene_b> a pg:Group ; lv2:symbol "scene_b" ; lv2:name "Scene B" .
 <http://dmtry3.github.io/zynthian-eka/weave4#scene_c> a pg:Group ; lv2:symbol "scene_c" ; lv2:name "Scene C" .
 <http://dmtry3.github.io/zynthian-eka/weave4#scene_d> a pg:Group ; lv2:symbol "scene_d" ; lv2:name "Scene D" .

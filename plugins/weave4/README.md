@@ -62,6 +62,10 @@ On first installation, refresh the LV2 plugin list and enable the plugin in webc
 
 ## Controls
 
+Zynthian's processor bypass crossfades to the raw mono input on both outputs in about 10 ms.
+Harmony voices, delays and MIDI tracking keep running internally. Fully bypassed, the dry path has no added latency.
+The optional enabled port is independent of scenes; older hosts may leave it disconnected to keep processing.
+
 Controls are grouped into 7 shared pages (4 controllers per page, matching the 4 zynpots). Selecting a voice edits only that voice across `Voice`, `Time`, `Character` and `Tone` without overwriting other slots.
 
 | Page | Control | Description |

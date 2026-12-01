@@ -102,6 +102,7 @@ def params():
         for s in range(STREAMS):
             for d in ("filter", "scan"):
                 out.append(("m%d_s%d_%s" % (l + 1, s + 1, d), "Source %d to stream %d %s %%" % (l + 1, s + 1, d), "atom:Int", 0, -100, 100))
+    out.append(("lv2_enabled", "Enabled", "atom:Int", 1, 0, 1))
     return out
 
 
@@ -134,6 +135,7 @@ def main():
     pprops:notOnGUI true ;
     lv2:portProperty pprops:notOnGUI .
 """ % (URI, sym, sym, label, rng, d, lo, hi))
+    lines.append('<%s#lv2_enabled> lv2:designation lv2:enabled ; pg:group <%s#g_main> .' % (URI, URI))
     writable = " ,\n        ".join("<%s#%s>" % (URI, p[0]) for p in params())
     lines.append("""<%s>
     a lv2:Plugin , lv2:DelayPlugin ;

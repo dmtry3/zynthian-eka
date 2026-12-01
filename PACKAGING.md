@@ -101,11 +101,26 @@ A new plugin gets its store entry the next time `tools/package_version.py` runs,
 
 ## Validation
 
+### Native bypass compatibility
+
+Tape, Grain Flow and Pulse expose `lv2_enabled` as a designated `lv2:enabled` patch parameter,
+using their existing control/notify Atom ports and LV2 State. This keeps all published port indices intact.
+Weave-4 adds a designated, optional input control at the end of its port list; a disconnected port means enabled.
+All four crossfade to unprocessed input in about 10 ms while keeping their engines running. Old states default
+to enabled, and scene selection does not change bypass.
+
+Echo, Modls, Press, Prism, Q-4 and Space retain their existing click-free `bypass` control and its polarity
+(`0` = processing). Tomita recognizes it as native bypass through its compatibility handling for that symbol.
+
+### Automated bundle checks
+
 After `tools/package.sh`, run `python3 tools/check-bundles.py` (also run in CI).
 It relocates all bundles to a directory with spaces, checks their widgets with lilv and their bundled
 HTML help fragments, requires an existing screenshot in every catalog entry, and verifies
 source install/upgrade/uninstall without creating user folders, and loads all 18 Mist factory
 states through lilv to check sample paths. Pads LV2 State mapping is covered by the same check.
+It also runs the four native bypass implementations from the packaged binaries, checking the fade,
+unprocessed output, state round-trips, legacy states and audio buffers shared between input and output.
 
 ### Host limitation: first user bank
 

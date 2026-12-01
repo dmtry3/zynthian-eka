@@ -215,6 +215,7 @@ class Looper {
   const TrackFilter& filter(int k) const { return flt_[k]; }
   void reset_filter(int k);
   void set_master_db(float db) { master_db_ = db; }
+  void set_bypass(bool bypass) { bypass_ = bypass; }
   float master_db() const { return master_db_; }
   // сухой вход: всегда через уровень, панораму и режим канала активной дорожки (отдельного Dry нет,
   // решение пользователя 2026-11-08). false — вход не слышен (офлайн-тесты слушают только лупы).
@@ -509,6 +510,8 @@ class Looper {
   float tpeak_[kTracks] = {};
   float master_db_ = 0.0f;
   float master_g_ = 1.0f;
+  bool bypass_ = false, bypass_ready_ = false;
+  float bypass_mix_ = 0.0f;
   bool monitor_ = true;
   float dcur_[4] = {}, dstep_[4] = {};  // сухой вход: матрица активной дорожки, сглаженная
   bool lim_on_ = true;
