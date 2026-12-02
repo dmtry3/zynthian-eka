@@ -61,6 +61,7 @@ test: all build/tracker-rt build/bungee-rt build/bungee-stream
 	./build/bungee-stream
 	python3 test/check.py
 	python3 test/factory_presets.py
+	python3 ../../tools/check-weave4-widget.py
 
 build/bungee-rt: test/backend_rt.cpp $(BACKEND_OBJ) $(BUNGEE_LIB)
 	$(CXX) -O3 -std=c++20 $^ -lm -o $@

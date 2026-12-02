@@ -148,6 +148,10 @@ Stable identifiers:
 - **Bundle / binary:** `eka-weave4.lv2` / `eka_weave4.so`
 - **Widget:** `zynthian_widget_eka_weave-4.py` (legacy alias `zynthian_widget_eka_weave4.py`)
 
+The host drives widget updates. Static frames send no Canvas commands; drawing
+items survive live value changes. Hiding the widget cancels unfinished touches
+and pending controller-page work.
+
 ## Testing
 
 ```bash

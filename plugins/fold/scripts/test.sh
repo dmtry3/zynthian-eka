@@ -32,4 +32,5 @@ fi
 # the engines as a small library: the widget's formulas are checked against them
 build_engines "$ROOT/build_test/obj_pic" "-O2 -fPIC"
 g++ -shared -o "$ROOT/build_test/libengines.so" $ENGINE_OBJS -lm
-python3 "$ROOT/test/widget_preview.py"
+python3 "$ROOT/../../tools/check-fold-widget-preview.py"
+python3 "$ROOT/../../tools/check-fold-widget.py"

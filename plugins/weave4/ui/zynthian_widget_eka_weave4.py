@@ -3,7 +3,6 @@
 """Eka Weave-4: selected-voice controllers and a lightweight stereo map."""
 import logging
 import math
-import time
 import tkinter
 import tkinter.font
 
@@ -12,7 +11,6 @@ from zyngui import zynthian_widget_base
 from zyngine.zynthian_controller import zynthian_controller
 
 MULTI_INSTANCE = True
-UPDATE_PERIOD = .08
 COLOURS = ("#4dabf7", "#ffd43b", "#ff8787", "#b197fc")
 DIM = "#505050"
 GRID = "#303030"
@@ -47,7 +45,9 @@ QUARTERS = (1/16, 1/12, 3/32, 1/8, 1/6, 3/16, 1/4, 1/3, 3/8,
 class zynthian_widget_eka_weave4(zynthian_widget_base.zynthian_widget_base):
     def __init__(self, parent):
         super().__init__(parent)
-        self.next_update = 0
+        self._item_coords = {}
+        self._item_options = {}
+        self._raised_voice = None
         self.drawn = None
         self.items = {}
         self.boxes = {}
@@ -74,15 +74,49 @@ class zynthian_widget_eka_weave4(zynthian_widget_base.zynthian_widget_base):
         self.widget_canvas.bind("<ButtonRelease-1>", self._on_release)
 
     def set_processor(self, processor):
+        if self.processor is not processor:
+            self._cancel_page_job()
+            self.pages_queued = False
+            self.pending_page = None
+            self.press = None
+            self._arm_store(False)
         super().set_processor(processor)
         self._bind_pages()
 
-    def update(self):
-        now = time.monotonic()
-        if now < self.next_update:
-            return
-        self.next_update = now + UPDATE_PERIOD
-        super().update()
+    def _coords(self, item, *coords):
+        if self._item_coords.get(item) != coords:
+            self.widget_canvas.coords(item, *coords)
+            self._item_coords[item] = coords
+
+    def _configure(self, item, **options):
+        previous = self._item_options.setdefault(item, {})
+        changed = {key: value for key, value in options.items()
+                   if key not in previous or previous[key] != value}
+        if changed:
+            self.widget_canvas.itemconfigure(item, **changed)
+            previous.update(changed)
+
+    def _cancel_page_job(self):
+        if self.page_job is not None:
+            self.after_cancel(self.page_job)
+            self.page_job = None
+
+    def hide(self):
+        self.press = None
+        self._cancel_page_job()
+        super().hide()
+
+    def show(self):
+        super().show()
+        if self.pages_queued and self.page_job is None:
+            self.page_job = self.after_idle(self._apply_pages)
+
+    def destroy(self):
+        self.shown = False
+        self._cancel_page_job()
+        self.pages_queued = False
+        self.press = None
+        super().destroy()
 
     def on_size(self, event):
         if not super().on_size(event):
@@ -391,10 +425,13 @@ class zynthian_widget_eka_weave4(zynthian_widget_base.zynthian_widget_base):
         missing = not any(title == "Voice" for _, title in self._page_rows())
         if (changed or requested or missing) and not self.pages_queued:
             self.pages_queued = True
+        if self.pages_queued and self.page_job is None and self.shown and self.zyngui_control.shown:
             self.page_job = self.after_idle(self._apply_pages)
 
     def _apply_pages(self):
         self.page_job = None
+        if not self.shown or not self.zyngui_control.shown:
+            return
         self.pages_queued = False
         if not self._ready():
             return
@@ -495,6 +532,9 @@ class zynthian_widget_eka_weave4(zynthian_widget_base.zynthian_widget_base):
     def _layout(self):
         canvas = self.widget_canvas
         canvas.delete("all")
+        self._item_coords.clear()
+        self._item_options.clear()
+        self._raised_voice = None
         self.items = {}
         self.boxes = {}
         self.tone_drawn = None
@@ -543,8 +583,8 @@ class zynthian_widget_eka_weave4(zynthian_widget_base.zynthian_widget_base):
             y = top + voice * (card_height + 6)
             key = "card%d" % voice
             button(key, (2, y, card_width, y + card_height), "")
-            canvas.coords(self.items[key + "_label"], 10, y + card_height / 2)
-            canvas.itemconfigure(self.items[key + "_label"], anchor="w", font=self.small)
+            self._coords(self.items[key + "_label"], 10, y + card_height / 2)
+            self._configure(self.items[key + "_label"], anchor="w", font=self.small)
             self.items["meter%d" % voice] = canvas.create_rectangle(
                 card_width - 8, y + card_height - 4, card_width - 4, y + card_height - 4,
                 fill=COLOURS[voice], outline="")
@@ -686,7 +726,7 @@ class zynthian_widget_eka_weave4(zynthian_widget_base.zynthian_widget_base):
         for voice, (high, low, on, res, hp24, lp24, hp_res, lp_res) in enumerate(values):
             item = self.items["curve%d" % voice]
             shown = self.view == "tone" and available[voice]
-            self.widget_canvas.itemconfigure(item, state="normal" if shown else "hidden")
+            self._configure(item, state="normal" if shown else "hidden")
             if not shown:
                 continue
             coordinates = []
@@ -714,8 +754,8 @@ class zynthian_widget_eka_weave4(zynthian_widget_base.zynthian_widget_base):
                 coordinates.extend((self._frequency_x(hz), self._response_y(db)))
             focused = voice == self._selected()
             colour = COLOURS[voice] if enabled[voice] else DIM
-            self.widget_canvas.coords(item, *coordinates)
-            self.widget_canvas.itemconfigure(item, fill=colour if focused else self._echo_colour(colour, .45),
+            self._coords(item, *coordinates)
+            self._configure(item, fill=colour if focused else self._echo_colour(colour, .45),
                                              width=2 if focused else 1, dash=() if on else (3, 3))
         self.widget_canvas.tag_raise("tone%d" % self._selected())
 
@@ -787,17 +827,17 @@ class zynthian_widget_eka_weave4(zynthian_widget_base.zynthian_widget_base):
             self._layout()
         canvas = self.widget_canvas
         if not self._ready():
-            canvas.itemconfigure(self.items["summary"], text="Reload the effect to update its controls")
+            self._configure(self.items["summary"], text="Reload the effect to update its controls")
             return
         selected = self._selected()
         solo = round(self._value("solo"))
         page = self._current_page()
         for title in PAGES:
             active = title == page
-            canvas.itemconfigure(self.items[title], outline=ACCENT if active else DIM,
+            self._configure(self.items[title], outline=ACCENT if active else DIM,
                                  fill=ACCENT if active else zynthian_gui_config.color_bg,
                                  width=1)
-            canvas.itemconfigure(self.items[title + "_label"],
+            self._configure(self.items[title + "_label"],
                                  fill="#000000" if active else self.fg)
         mode = self._value("mode")
         if mode >= 2.5:
@@ -840,23 +880,23 @@ class zynthian_widget_eka_weave4(zynthian_widget_base.zynthian_widget_base):
             summary = "Store: choose destination A-D"
         elif self.scene_message:
             summary = self.scene_message
-        canvas.itemconfigure(self.items["summary"], text=summary,
+        self._configure(self.items["summary"], text=summary,
                              fill=COLOURS[selected] if not self.store_armed else COLOURS[1])
         scene = self._scene()
         for index, letter in enumerate("ABCD"):
             ready = index == 0 or self._value("scene_%s_ready" % letter.lower()) >= .5
             key = "scene%d" % index
-            canvas.itemconfigure(self.items[key], outline=self.fg if index == scene else DIM,
+            self._configure(self.items[key], outline=self.fg if index == scene else DIM,
                                  fill=self.fg if index == scene else zynthian_gui_config.color_bg,
                                  width=1)
-            canvas.itemconfigure(self.items[key + "_label"], text=letter if ready else letter + " -",
+            self._configure(self.items[key + "_label"], text=letter if ready else letter + " -",
                                  fill="#000000" if index == scene else self.fg if ready else DIM)
-        canvas.itemconfigure(self.items["store_label"], text="Cancel" if self.store_armed else "Store")
-        canvas.itemconfigure(self.items["store"], outline=COLOURS[1] if self.store_armed else DIM,
+        self._configure(self.items["store_label"], text="Cancel" if self.store_armed else "Store")
+        self._configure(self.items["store"], outline=COLOURS[1] if self.store_armed else DIM,
                              fill=COLOURS[1] if self.store_armed else zynthian_gui_config.color_bg)
-        canvas.itemconfigure(self.items["store_label"], fill="#000000" if self.store_armed else self.fg)
+        self._configure(self.items["store_label"], fill="#000000" if self.store_armed else self.fg)
         limiting = self._monitor("output_peak") > 1.001
-        canvas.itemconfigure(self.items["clip"], text="LIM" if limiting else "", fill=COLOURS[1])
+        self._configure(self.items["clip"], text="LIM" if limiting else "", fill=COLOURS[1])
         x0, _, x1, _ = self.plot
         for voice in range(4):
             available = self._available(voice)
@@ -888,16 +928,16 @@ class zynthian_widget_eka_weave4(zynthian_widget_base.zynthian_widget_base):
                 label = "%d  %s st\n%g dB  %s" % (voice + 1, interval_label, level, status)
             card = "card%d" % voice
             focused = voice == selected
-            canvas.itemconfigure(self.items[card], outline=colour,
+            self._configure(self.items[card], outline=colour,
                                  fill=colour if focused else zynthian_gui_config.color_bg,
                                  width=2 if focused else 1)
-            canvas.itemconfigure(self.items[card + "_label"], text=label,
+            self._configure(self.items[card + "_label"], text=label,
                                  fill="#000000" if focused else colour if audible else self.dim)
-            canvas.itemconfigure(self.items["meter%d" % voice],
+            self._configure(self.items["meter%d" % voice],
                                  fill="#000000" if focused else COLOURS[voice])
             box = self.boxes[card]
             meter = self._meter(peak)
-            canvas.coords(self.items["meter%d" % voice], box[2] - 8,
+            self._coords(self.items["meter%d" % voice], box[2] - 8,
                           box[3] - 4 - (box[3] - box[1] - 8) * meter, box[2] - 4, box[3] - 4)
             width_spread = max(0.0, min(1.0, self._value("width", 0) / 100.0))
             pan = max(-1, min(1, self._value("pan%d" % (voice + 1)) + width_spread * SPREAD_BASE[voice]))
@@ -906,17 +946,17 @@ class zynthian_widget_eka_weave4(zynthian_widget_base.zynthian_widget_base):
             visible = self.view != "tone" and (available or (tail and self.view == "time"))
             radius = 11 + 4 * meter
             circle, number, caption = self.markers[voice]
-            canvas.coords(circle, x - radius, y - radius, x + radius, y + radius)
-            canvas.itemconfigure(circle, outline=colour,
+            self._coords(circle, x - radius, y - radius, x + radius, y + radius)
+            self._configure(circle, outline=colour,
                                  fill=colour if focused and audible else zynthian_gui_config.color_bg,
                                  dash=() if audible else (3, 3),
                                  width=3 if voice == selected else 1,
                                  state="normal" if visible else "hidden")
-            canvas.coords(number, x, y)
-            canvas.itemconfigure(number, fill="#000000" if focused and audible else colour, state="normal" if visible else "hidden")
-            canvas.coords(caption, x, y - radius - 10)
+            self._coords(number, x, y)
+            self._configure(number, fill="#000000" if focused and audible else colour, state="normal" if visible else "hidden")
+            self._coords(caption, x, y - radius - 10)
             caption_text = self._time_label(self._delay_ms(voice)) if self.view == "time" else interval_label + ("" if self._tracking_mode() else " st")
-            canvas.itemconfigure(caption, text=caption_text,
+            self._configure(caption, text=caption_text,
                                  state="normal" if voice == selected and visible else "hidden")
             feedback = self._value("feedback%d" % (voice + 1)) / 100
             for repeat, ghost in enumerate(self.ghosts[voice], 2):
@@ -924,11 +964,11 @@ class zynthian_widget_eka_weave4(zynthian_widget_base.zynthian_widget_base):
                 shown = self.view == "time" and visible and feedback > 0 and 0 < echo_ms <= self.time_span
                 if shown:
                     echo_x = self._time_x(echo_ms)
-                    canvas.coords(ghost, echo_x - 4, y - 4, echo_x + 4, y + 4)
-                    canvas.itemconfigure(ghost, outline=self._echo_colour(colour, feedback ** (repeat - 1)),
+                    self._coords(ghost, echo_x - 4, y - 4, echo_x + 4, y + 4)
+                    self._configure(ghost, outline=self._echo_colour(colour, feedback ** (repeat - 1)),
                                          state="normal")
                 else:
-                    canvas.itemconfigure(ghost, state="hidden")
+                    self._configure(ghost, state="hidden")
         self._draw_tone()
         if self.view == "tone":
             _, _, _, _, hp24, lp24, hp_res, lp_res = self._tone_values(selected)
@@ -940,27 +980,29 @@ class zynthian_widget_eka_weave4(zynthian_widget_base.zynthian_widget_base):
                 ("lpf_slope", lp24, "LP 24" if lp24 else "LP 12"),
                 ("lpf_res", lp_res, "LP Res"),
             ):
-                canvas.itemconfigure(self.items[key], outline=vc if active else DIM,
+                self._configure(self.items[key], outline=vc if active else DIM,
                                      fill=vc if active else bg)
-                canvas.itemconfigure(self.items[key + "_label"], text=text_label,
+                self._configure(self.items[key + "_label"], text=text_label,
                                      fill="#000000" if active else (self.fg if key.endswith("slope") else self.dim))
-        canvas.tag_raise("voice%d" % selected)
-        canvas.itemconfigure(self.items["on_label"], text="On" if self._enabled(selected) else "Off")
+        if self._raised_voice != selected:
+            canvas.tag_raise("voice%d" % selected)
+            self._raised_voice = selected
+        self._configure(self.items["on_label"], text="On" if self._enabled(selected) else "Off")
         on = self._enabled(selected)
-        canvas.itemconfigure(self.items["on"], outline=COLOURS[selected] if on else DIM,
+        self._configure(self.items["on"], outline=COLOURS[selected] if on else DIM,
                              fill=COLOURS[selected] if on else zynthian_gui_config.color_bg)
-        canvas.itemconfigure(self.items["on_label"], fill="#000000" if on else self.fg)
-        canvas.itemconfigure(self.items["solo_label"], text="Solo %d" % solo if solo else "Solo")
-        canvas.itemconfigure(self.items["solo"], outline=COLOURS[1] if solo else DIM,
+        self._configure(self.items["on_label"], fill="#000000" if on else self.fg)
+        self._configure(self.items["solo_label"], text="Solo %d" % solo if solo else "Solo")
+        self._configure(self.items["solo"], outline=COLOURS[1] if solo else DIM,
                              fill=COLOURS[1] if solo else zynthian_gui_config.color_bg, width=1)
-        canvas.itemconfigure(self.items["solo_label"], fill="#000000" if solo else self.fg)
+        self._configure(self.items["solo_label"], fill="#000000" if solo else self.fg)
         tracking = self._tracking_mode()
         prof_state = "normal" if tracking else "hidden"
         prof = max(0, min(3, round(self._value("tracking_profile", 0))))
-        canvas.itemconfigure(self.items["input_profile"], state=prof_state,
+        self._configure(self.items["input_profile"], state=prof_state,
                              outline=ACCENT if tracking else DIM,
                              fill=zynthian_gui_config.color_bg)
-        canvas.itemconfigure(self.items["input_profile_label"], state=prof_state,
+        self._configure(self.items["input_profile_label"], state=prof_state,
                              text="In: %s" % PROFILE_SHORT[prof], fill=self.fg)
         timing = "Live" if self._value("dry_timing") < .5 else "Aligned"
         if self.view == "time":
@@ -971,7 +1013,7 @@ class zynthian_widget_eka_weave4(zynthian_widget_base.zynthian_widget_base):
         else:
             template = ("%s | %g dB" if self.width < 400 else "Dry %s   |   Master %g dB")
             footer = template % (timing, self._value("master"))
-        canvas.itemconfigure(self.items["footer"], text=footer)
+        self._configure(self.items["footer"], text=footer)
 
     def _hit(self, x, y):
         for pad in (0, 2):
@@ -993,9 +1035,13 @@ class zynthian_widget_eka_weave4(zynthian_widget_base.zynthian_widget_base):
         return nearest
 
     def _on_press(self, event):
+        if not self.shown or not self.zyngui_control.shown:
+            return
         self.press = self._hit(event.x, event.y)
 
     def _on_release(self, event):
+        if not self.shown or not self.zyngui_control.shown:
+            return
         key, self.press = self.press, None
         if key is None or key != self._hit(event.x, event.y) or not self._ready():
             return

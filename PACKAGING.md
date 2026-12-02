@@ -165,6 +165,15 @@ step/Chop editing, all four views, retained cards/buttons, idle rendering,
 host-only peak sampling, deferred curves and momentary pad/XY cleanup on hide,
 destroy and processor changes. External mix/live-pad edits survive cleanup.
 
+`python3 tools/check-fold-widget.py` covers all eight Fold tabs, four sizes,
+retained curve layers and live marks through silence/note changes, mode variants,
+gestures and hidden updates. The optional `tools/check-fold-widget-preview.py`
+keeps its existing real-Tk/formula checks; it needs a working display.
+
+`python3 tools/check-weave4-widget.py` covers all seven Weave-4 pages, four sizes,
+idle/changed rendering, voice/tone gestures, scene snapshots and deferred page
+binding across hide/show/destroy. Both widgets inherit the host update loop.
+
 ### Host limitation: first user bank
 
 The current Tomita `zynthian_engine_jalv.create_user_bank()` opens the user's manifest before

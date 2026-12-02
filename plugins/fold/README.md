@@ -128,6 +128,10 @@ make test       # the engine offline (pitch, aliasing, clicks, ...), the plugin 
 The presets are generated: edit `scripts/gen_presets.py`, then run it (it writes `lv2/presets.ttl` and
 `lv2/manifest.ttl`). `make test` renders every preset to `build_test/presets/*.wav`.
 
+The host drives widget updates. Static frames send no Canvas commands; drawing
+items survive live value changes. Hiding the widget cancels unfinished touches
+while curves retain their existing redraw throttle.
+
 ## How it works
 
 - `src/fold_core.c`: the engine, plain C without LV2 (tested as a normal program). Voices at 2x the rate with a
