@@ -15,4 +15,4 @@ gcc -std=c11 $OPT -Wall -Wextra $LV2_CFLAGS -o "$ROOT/build_test/test_plugin" "$
 cd "$ROOT/build_test"
 ./test_core
 ./test_plugin "$ROOT/build/eka-pulse.lv2/eka_pulse.so" "$ROOT/build/eka-pulse.lv2/presets.ttl"
-python3 "$ROOT/test/widget_check.py"
+python3 "$ROOT/../../tools/check-pulse-widget.py"

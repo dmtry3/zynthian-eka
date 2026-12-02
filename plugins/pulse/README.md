@@ -84,6 +84,10 @@ Five pages of 4 encoders. Pages `FX`, `Curve` and `Trigger` control the **select
 - **`Help` tab:** quick per-slot parameter and gesture reference.
 - **Scenes `A–D` + `Store`:** tap `Store` then `A–D` to save; tap a saved (blue) scene to recall; long-press (`0.6 s`) a saved scene `B–D` to clear it back to empty (gray). Empty scenes cannot be selected by touch, knob or pedal.
 
+The host drives monitor updates. Static frames send no Canvas writes; slot cards
+and scene buttons are reused. Input history samples only on host refreshes.
+Hiding the widget releases held pads and XY; external mix/live-pad edits are preserved.
+
 ## Building & Testing on Linux / WSL
 
 ```bash

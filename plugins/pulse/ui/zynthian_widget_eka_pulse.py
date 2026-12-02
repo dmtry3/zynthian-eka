@@ -14,7 +14,7 @@ from zyngui import zynthian_widget_base
 
 MULTI_INSTANCE = True
 
-UPDATE_PERIOD = 0.08     # s (~12.5 Hz)
+PEAK_PERIOD = 0.064     # s (peak history only; host owns monitor polling)
 CURVE_PERIOD = 0.15      # s (curve overlay throttle)
 LONG_PRESS = 0.6         # s (toggle slot ON/OFF)
 SLOTS = 4
@@ -162,7 +162,10 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
 
     def __init__(self, parent):
         super().__init__(parent)
-        self.next_update = 0.0
+        self._item_coords = {}
+        self._item_options = {}
+        self._layer_items = {}
+        self._layer_cursor = {}
         self.next_curve = 0.0
         self.drawn = None
         self.view = 0                     # 0=Steps, 1=Perform, 2=Flow
@@ -223,6 +226,7 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
         self.slot_view = None
         self.top_view = None
         self.steps_view = None
+        self._history_view = None
         self.curve_sig = None
         self.bottom_view = None
         self.flow_sig = None
@@ -248,19 +252,69 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
         self.widget_canvas.bind("<B1-Motion>", self._on_motion)
         self.widget_canvas.bind("<ButtonRelease-1>", self._on_release)
 
-    def update(self):
-        now = time.monotonic()
-        if now < self.next_update:
-            return
-        self.next_update = now + UPDATE_PERIOD
-        super().update()
+    def _coords(self, item, *coords):
+        if self._item_coords.get(item) != coords:
+            self.widget_canvas.coords(item, *coords)
+            self._item_coords[item] = coords
+
+    def _configure(self, item, **options):
+        previous = self._item_options.setdefault(item, {})
+        changed = {key: value for key, value in options.items()
+                   if key not in previous or previous[key] != value}
+        if changed:
+            self.widget_canvas.itemconfig(item, **changed)
+            previous.update(changed)
+
+    def _layer_item(self, layer, kind, *coords, **options):
+        # Fixed-order cards/buttons survive slot, mode and scene changes.
+        index = self._layer_cursor[layer]
+        self._layer_cursor[layer] += 1
+        key = (layer, index)
+        item = self._layer_items.get(key)
+        if item is None:
+            item = getattr(self.widget_canvas, "create_" + kind)(*coords, **options)
+            self._layer_items[key] = item
+            self._item_coords[item] = coords
+            self._item_options[item] = dict(options)
+        else:
+            self._coords(item, *coords)
+            self._configure(item, **options)
+        return item
+
+    def _release_performance(self):
+        if self.dragging_xy:
+            self._zset("xy_on", 0)
+        if self.active_pad == 9:
+            if self.saved_mix is not None and self._zval("mix") == 0:
+                self._zset("mix", self.saved_mix)
+        elif self.active_pad and self._zval("live_pad") == self.active_pad:
+            self._zset("live_pad", 0)
+        self.active_pad = 0
+        self.saved_mix = None
+        self.dragging_xy = False
+        self.dragging_steps = False
+        self.dragging_flow = None
+        self.press = None
+
+    def hide(self):
+        self._release_performance()
+        super().hide()
+
+    def destroy(self):
+        self._release_performance()
+        super().destroy()
+
+    def set_processor(self, processor):
+        if self.processor is not processor:
+            self._release_performance()
+        super().set_processor(processor)
 
     def on_size(self, event):
         if not super().on_size(event):
             return
         self.widget_canvas.grid(row=0, column=0, sticky="news")
         self.drawn = None
-        self.refresh_gui()
+        self.refresh_gui(sample_telemetry=False)
 
     # ---------- plugin access ----------
     def _zval(self, sym, default=0.0):
@@ -497,7 +551,12 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
     def _reset_canvas(self):
         c = self.widget_canvas
         c.delete("all")
+        self._item_coords.clear()
+        self._item_options.clear()
+        self._layer_items.clear()
+        self._layer_cursor.clear()
         self.slot_view = self.top_view = self.steps_view = self.bottom_view = None
+        self._history_view = None
         self.curve_sig = None
         self.flow_sig = None
         self.pad_boxes = []
@@ -522,11 +581,12 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
         self.flow_meter_bar = self.flow_thresh_line = self.flow_thresh_txt = None
         self.flow_trig_bg = self.flow_trig_txt = None
 
-    def refresh_gui(self):
+    def refresh_gui(self, sample_telemetry=True):
         if not self.processor:
             return
         self._sync_faces()
-        self._sample_peak()
+        if sample_telemetry:
+            self._sample_peak()
 
         size = (self.width, self.height, self.view)
         if self.drawn != size:
@@ -659,7 +719,7 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
 
     def _sample_peak(self):
         now = time.monotonic()
-        if now - self.last_sample < UPDATE_PERIOD * 0.8:
+        if now - self.last_sample < PEAK_PERIOD:
             return
         self.last_sample = now
         pk = min(max(self._mon("peak", 0.0), 0.0), 1.0)
@@ -667,7 +727,6 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
         self.levels_hist.append(pk)
 
     def _draw_slot_column(self):
-        c = self.widget_canvas
         sel = self._slot()
         mask = self._on_mask()
         steps_tuple = tuple(self._slot_steps(s + 1) for s in range(SLOTS))
@@ -681,7 +740,7 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
 
         if self.slot_view != sig:
             self.slot_view = sig
-            c.delete("slots")
+            self._layer_cursor["slots"] = 0
             self.slot_boxes = []
             self.slot_bar_items = []
             card_w = lw - 2 * pad - 12
@@ -701,30 +760,29 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
                 outline = col if is_sel else (col if is_on else DIM)
                 width = 2 if is_sel else 1
 
-                c.create_rectangle(x0, y0, x1, y1, fill=fill, outline=outline, width=width, tags="slots")
+                self._layer_item("slots", "rectangle", x0, y0, x1, y1, fill=fill, outline=outline, width=width, tags="slots")
                 # Left accent bar
-                c.create_rectangle(x0 + 1, y0 + 1, x0 + 5, y1 - 1, fill=col if is_on else DIM, outline="", tags="slots")
-                c.create_text(x0 + 8, y0 + 4, anchor="nw", text=title, fill=col if is_on else "#7a828e", font=f_title, tags="slots")
+                self._layer_item("slots", "rectangle", x0 + 1, y0 + 1, x0 + 5, y1 - 1, fill=col if is_on else DIM, outline="", tags="slots")
+                self._layer_item("slots", "text", x0 + 8, y0 + 4, anchor="nw", text=title, fill=col if is_on else "#7a828e", font=f_title, tags="slots")
 
                 m_idx = modes_tuple[s]
                 m_lbl = mode_names[m_idx] if m_idx < len(mode_names) else str(m_idx)
                 sub = "%s %d/16" % (m_lbl, steps_tuple[s])
-                c.create_text(x0 + 8, y0 + card_h * 0.47, anchor="nw", text=sub, fill="#cfd6e0" if is_on else "#666c75", font=f_sub, tags="slots")
+                self._layer_item("slots", "text", x0 + 8, y0 + card_h * 0.47, anchor="nw", text=sub, fill="#cfd6e0" if is_on else "#666c75", font=f_sub, tags="slots")
 
                 # Mini live curve level bar at bottom of card
                 by0 = y1 - 7
                 by1 = y1 - 3
-                c.create_rectangle(x0 + 9, by0, x1 - 5, by1, fill="#12151a", outline="", tags="slots")
-                bar_id = c.create_rectangle(x0 + 9, by0, x0 + 9, by1, fill=col if is_on else DIM, outline="", tags="slots")
+                self._layer_item("slots", "rectangle", x0 + 9, by0, x1 - 5, by1, fill="#12151a", outline="", tags="slots")
+                bar_id = self._layer_item("slots", "rectangle", x0 + 9, by0, x0 + 9, by1, fill=col if is_on else DIM, outline="", tags="slots")
                 self.slot_bar_items.append((bar_id, x0 + 9, by0, x1 - 5, by1))
 
         # Update live mini-bars every refresh
         for s, (bar_id, bx0, by0, bx1, by1) in enumerate(self.slot_bar_items):
             v = min(max(self._mon("val%d" % (s + 1), 0.0), 0.0), 1.0)
-            c.coords(bar_id, bx0, by0, bx0 + (bx1 - bx0) * v, by1)
+            self._coords(bar_id, bx0, by0, bx0 + (bx1 - bx0) * v, by1)
 
     def _draw_top_bar(self):
-        c = self.widget_canvas
         x0 = self._left_w() + 4
         x1 = max(self.width, 160) - 4
         th = self._top_h()
@@ -733,7 +791,7 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
 
         if self.top_view != self.view:
             self.top_view = self.view
-            c.delete("top")
+            self._layer_cursor["top"] = 0
             self.tab_boxes = []
             lim_w = 38
             bpm_w = 60
@@ -753,13 +811,13 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
                 ty0, ty1 = 2, th - 2
                 self.tab_boxes.append((tx0, ty0, tx1, ty1))
                 active = (i == self.view)
-                c.create_rectangle(
+                self._layer_item("top", "rectangle",
                     tx0, ty0, tx1, ty1,
                     fill="#4dabf7" if active else BG_CARD,
                     outline="#4dabf7" if active else DIM,
                     width=1, tags="top",
                 )
-                c.create_text(
+                self._layer_item("top", "text",
                     (tx0 + tx1) / 2, (ty0 + ty1) / 2, text=name,
                     fill="#000000" if active else "#cfd6e0",
                     font=f_tab_b if active else f_tab_n,
@@ -770,25 +828,24 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
             lx0 = lx1 - lim_w
             f_lim = self._fit_font("LIM", lim_w, th - 6, max_pt=10, min_pt=7, bold=True)
             f_bpm = self._fit_font("120 BPM", bpm_w, th - 4, max_pt=11, min_pt=7)
-            self.top_lim_bg = c.create_rectangle(lx0, 3, lx1, th - 3, fill=BG_CARD, outline=DIM, tags="top")
-            self.top_lim_item = c.create_text((lx0 + lx1) / 2, th / 2, text="LIM", fill="#68707c", font=f_lim, tags="top")
-            self.top_bpm_item = c.create_text(lx0 - 5, th / 2, anchor="e", text="%d BPM" % bpm, fill="#cfd6e0", font=f_bpm, tags="top")
+            self.top_lim_bg = self._layer_item("top", "rectangle", lx0, 3, lx1, th - 3, fill=BG_CARD, outline=DIM, tags="top")
+            self.top_lim_item = self._layer_item("top", "text", (lx0 + lx1) / 2, th / 2, text="LIM", fill="#68707c", font=f_lim, tags="top")
+            self.top_bpm_item = self._layer_item("top", "text", lx0 - 5, th / 2, anchor="e", text="%d BPM" % bpm, fill="#cfd6e0", font=f_bpm, tags="top")
 
         if self.top_bpm_item:
-            c.itemconfig(self.top_bpm_item, text="%d BPM" % bpm)
+            self._configure(self.top_bpm_item, text="%d BPM" % bpm)
         if self.top_lim_bg and self.top_lim_item:
-            c.itemconfig(self.top_lim_bg, fill=LIM_COLOR if lim_on else BG_CARD, outline=LIM_COLOR if lim_on else DIM)
-            c.itemconfig(self.top_lim_item, fill="#000000" if lim_on else "#68707c")
+            self._configure(self.top_lim_bg, fill=LIM_COLOR if lim_on else BG_CARD, outline=LIM_COLOR if lim_on else DIM)
+            self._configure(self.top_lim_item, fill="#000000" if lim_on else "#68707c")
 
     def _draw_bottom_bar(self):
-        c = self.widget_canvas
         scene = min(max(int(round(self._mon("cur_scene", self._zval("scene", 0)))), 0), 3)
         smask = self._scene_mask()
         sig = (self.view, scene, smask, self.store_armed)
         if self.bottom_view == sig:
             return
         self.bottom_view = sig
-        c.delete("bottom")
+        self._layer_cursor["bottom"] = 0
         self.action_boxes = {}
         self.scene_boxes = []
         self.store_box = None
@@ -813,8 +870,8 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
                 bx0, bx1 = cur_x, cur_x + w_btn
                 self.action_boxes[key] = (bx0, y0, bx1, y1)
                 f_act = self._fit_font(label, w_btn, bh, max_pt=13, min_pt=8, bold=True)
-                c.create_rectangle(bx0, y0, bx1, y1, fill=BG_CARD, outline=DIM, width=1, tags="bottom")
-                c.create_text((bx0 + bx1) / 2, (y0 + y1) / 2, text=label, fill="#e0e6ef", font=f_act, tags="bottom")
+                self._layer_item("bottom", "rectangle", bx0, y0, bx1, y1, fill=BG_CARD, outline=DIM, width=1, tags="bottom")
+                self._layer_item("bottom", "text", (bx0 + bx1) / 2, (y0 + y1) / 2, text=label, fill="#e0e6ef", font=f_act, tags="bottom")
                 cur_x = bx1 + gap
 
         # Right side: Scene strip A | B | C | D + Store (large touch targets)
@@ -840,20 +897,20 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
                 fill, outline, fg, bw = "#2a394f", "#74c0fc", "#e6ecf5", 2
             else:
                 fill, outline, fg, bw = "#16181c", "#2f343c", "#505660", 1
-            c.create_rectangle(bx0, y0, bx1, y1, fill=fill, outline=outline, width=bw, tags="bottom")
-            c.create_text((bx0 + bx1) / 2, (y0 + y1) / 2, text=name, fill=fg, font=f_sc, tags="bottom")
+            self._layer_item("bottom", "rectangle", bx0, y0, bx1, y1, fill=fill, outline=outline, width=bw, tags="bottom")
+            self._layer_item("bottom", "text", (bx0 + bx1) / 2, (y0 + y1) / 2, text=name, fill=fg, font=f_sc, tags="bottom")
 
         stx0 = sx + len(SCENES) * (sw + gap)
         stx1 = stx0 + store_w
         self.store_box = (stx0, y0, stx1, y1)
-        c.create_rectangle(
+        self._layer_item("bottom", "rectangle",
             stx0, y0, stx1, y1,
             fill="#ffa94d" if self.store_armed else BG_CARD,
             outline="#ffa94d" if self.store_armed else "#7a828e",
             width=2 if self.store_armed else 1,
             tags="bottom",
         )
-        c.create_text(
+        self._layer_item("bottom", "text",
             (stx0 + stx1) / 2, (y0 + y1) / 2, text="Store",
             fill="#000000" if self.store_armed else "#e0e6ef", font=f_st, tags="bottom",
         )
@@ -867,12 +924,15 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
         w = max(x1 - x0, 16)
         h = max(y1 - y0, 16)
 
-        # 1. Input level silhouette
-        step_x = w / float(NCOLS)
-        for i, pk in enumerate(self.levels_hist):
-            lx = x0 + (i + 0.5) * step_x
-            lh = pk * (h - 4)
-            c.coords(self.hist_items[i], lx, y1 - 1, lx, y1 - 1 - lh)
+        # 1. Input level silhouette; unchanged samples need no geometry work.
+        history_view = tuple(self.levels_hist)
+        if history_view != self._history_view:
+            self._history_view = history_view
+            step_x = w / float(NCOLS)
+            for i, pk in enumerate(self.levels_hist):
+                lx = x0 + (i + 0.5) * step_x
+                lh = pk * (h - 4)
+                self._coords(self.hist_items[i], lx, y1 - 1, lx, y1 - 1 - lh)
 
         # 2. Step bars + shape/chop row (prefer live monitors unless user just edited steps locally)
         now = time.monotonic()
@@ -904,27 +964,27 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
                     bh = (lvls[k] / 100.0) * (h - 6)
                     self.step_boxes.append((x0 + k * sw, y0, x0 + (k + 1) * sw, y1, k))
                     self.shape_boxes.append((bx0, sy0, bx1, sy1, k))
-                    c.coords(self.bar_bg_items[k], bx0, y0 + 2, bx1, y1 - 2)
-                    c.itemconfig(self.bar_bg_items[k], state="normal")
+                    self._coords(self.bar_bg_items[k], bx0, y0 + 2, bx1, y1 - 2)
+                    self._configure(self.bar_bg_items[k], state="normal")
                     bar_col = CHOP_ACTIONS[chop_action_idx(lvls[k])][1] if is_chop else col
-                    c.coords(self.bar_items[k], bx0 + 1, y1 - 2 - bh, bx1 - 1, y1 - 2)
-                    c.itemconfig(self.bar_items[k], fill=bar_col, state="normal")
-                    c.coords(self.shape_rect_items[k], bx0, sy0, bx1, sy1)
+                    self._coords(self.bar_items[k], bx0 + 1, y1 - 2 - bh, bx1 - 1, y1 - 2)
+                    self._configure(self.bar_items[k], fill=bar_col, state="normal")
+                    self._coords(self.shape_rect_items[k], bx0, sy0, bx1, sy1)
                     if is_chop:
                         act = chop_action_idx(lvls[k])
                         lbl, acol, _ = CHOP_ACTIONS[act]
-                        c.itemconfig(self.shape_rect_items[k], outline=acol, state="normal")
-                        c.coords(self.shape_txt_items[k], (bx0 + bx1) / 2, (sy0 + sy1) / 2)
-                        c.itemconfig(self.shape_txt_items[k], text=lbl, fill=acol, font=f_shp, state="normal")
+                        self._configure(self.shape_rect_items[k], outline=acol, state="normal")
+                        self._coords(self.shape_txt_items[k], (bx0 + bx1) / 2, (sy0 + sy1) / 2)
+                        self._configure(self.shape_txt_items[k], text=lbl, fill=acol, font=f_shp, state="normal")
                     else:
-                        c.itemconfig(self.shape_rect_items[k], outline=DIM, state="normal")
-                        c.coords(self.shape_txt_items[k], (bx0 + bx1) / 2, (sy0 + sy1) / 2)
-                        c.itemconfig(self.shape_txt_items[k], text=SHAPE_LABELS[shps[k]], fill="#dddddd", font=f_shp, state="normal")
+                        self._configure(self.shape_rect_items[k], outline=DIM, state="normal")
+                        self._coords(self.shape_txt_items[k], (bx0 + bx1) / 2, (sy0 + sy1) / 2)
+                        self._configure(self.shape_txt_items[k], text=SHAPE_LABELS[shps[k]], fill="#dddddd", font=f_shp, state="normal")
                 else:
-                    c.itemconfig(self.bar_bg_items[k], state="hidden")
-                    c.itemconfig(self.bar_items[k], state="hidden")
-                    c.itemconfig(self.shape_rect_items[k], state="hidden")
-                    c.itemconfig(self.shape_txt_items[k], state="hidden")
+                    self._configure(self.bar_bg_items[k], state="hidden")
+                    self._configure(self.bar_items[k], state="hidden")
+                    self._configure(self.shape_rect_items[k], state="hidden")
+                    self._configure(self.shape_txt_items[k], state="hidden")
 
         # 3. Smooth curve overlay (throttled & cached)
         csig = (sig, round(warp, 2), round(smooth, 2))
@@ -945,22 +1005,22 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
                 px = x0 + t * w
                 py = y1 - 2 - sm_val * (h - 6)
                 pts.extend((px, py))
-            c.coords(self.curve_item, *pts)
+            self._coords(self.curve_item, *pts)
 
         # 4. Playhead of selected slot + thin markers of other active slots
         mask = self._on_mask()
         ph_sel = min(max(self._mon("phase%d" % sel, 0.0), 0.0), 1.0)
         px_sel = x0 + ph_sel * w
-        c.coords(self.playhead_item, px_sel, y0 + 1, px_sel, y1 - 1)
+        self._coords(self.playhead_item, px_sel, y0 + 1, px_sel, y1 - 1)
 
         for s in range(SLOTS):
             if s + 1 != sel and ((mask >> s) & 1):
                 ph = min(max(self._mon("phase%d" % (s + 1), 0.0), 0.0), 1.0)
                 px = x0 + ph * w
-                c.coords(self.other_head_items[s], px, y0 + 1, px, y0 + 14)
-                c.itemconfig(self.other_head_items[s], state="normal")
+                self._coords(self.other_head_items[s], px, y0 + 1, px, y0 + 14)
+                self._configure(self.other_head_items[s], state="normal")
             else:
-                c.itemconfig(self.other_head_items[s], state="hidden")
+                self._configure(self.other_head_items[s], state="hidden")
 
         # 5. Live slot parameter readout in top-right of Steps area
         if self.steps_info_item:
@@ -975,17 +1035,16 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
                 n1 = meta["p1"].replace(" %", "")
                 n2 = meta["p2"].replace(" %", "")
                 txt = "%s %d%% · %s %d%% · Depth %+d%%" % (n1, p1, n2, p2, dp)
-                c.itemconfig(self.steps_info_item, text=txt)
+                self._configure(self.steps_info_item, text=txt)
                 if self.steps_info_bg:
                     bb = c.bbox(self.steps_info_item) if hasattr(c, "bbox") else None
                     if bb and len(bb) == 4:
-                        c.coords(self.steps_info_bg, bb[0] - 5, bb[1] - 2, bb[2] + 5, bb[3] + 2)
+                        self._coords(self.steps_info_bg, bb[0] - 5, bb[1] - 2, bb[2] + 5, bb[3] + 2)
                     else:
                         est_w = min(w - 8, len(txt) * 6 + 12)
-                        c.coords(self.steps_info_bg, x1 - 4 - est_w, y0 + 2, x1 - 3, y0 + 19)
+                        self._coords(self.steps_info_bg, x1 - 4 - est_w, y0 + 2, x1 - 3, y0 + 19)
 
     def _draw_flow_view(self):
-        c = self.widget_canvas
         if not self.flow_xover_box or not self.flow_meter_box:
             return
         xx0, xy0, xx1, xy1 = self.flow_xover_box
@@ -1006,11 +1065,11 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
 
             if split_hz < 60.0:
                 hx = xx0 + w * 0.06
-                c.coords(self.flow_low_item, xx0 + 2, bot_y, xx1 - 2, bot_y)
-                c.coords(self.flow_high_item, xx0 + 2, top_y, xx1 - 2, top_y)
-                c.coords(self.flow_handle_item, hx, xy0 + 18, hx, xy1 - 14)
-                c.itemconfig(self.flow_split_txt, text="Low Split: Off")
-                c.itemconfig(self.flow_route_txt, text="Full Band -> Slots")
+                self._coords(self.flow_low_item, xx0 + 2, bot_y, xx1 - 2, bot_y)
+                self._coords(self.flow_high_item, xx0 + 2, top_y, xx1 - 2, top_y)
+                self._coords(self.flow_handle_item, hx, xy0 + 18, hx, xy1 - 14)
+                self._configure(self.flow_split_txt, text="Low Split: Off")
+                self._configure(self.flow_route_txt, text="Full Band -> Slots")
             else:
                 # Map 60..500 Hz logarithmically onto x fraction 0.20..0.94
                 t_fc = math.log(split_hz / 60.0) / math.log(500.0 / 60.0)
@@ -1029,22 +1088,22 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
                     m_hp = r4 / (1.0 + r4)
                     low_pts.extend((px, bot_y - m_lp * span_y))
                     high_pts.extend((px, bot_y - m_hp * span_y))
-                c.coords(self.flow_low_item, *low_pts)
-                c.coords(self.flow_high_item, *high_pts)
-                c.coords(self.flow_handle_item, hx, xy0 + 18, hx, xy1 - 14)
-                c.itemconfig(self.flow_split_txt, text="Low Split: %d Hz" % int(round(split_hz)))
-                c.itemconfig(self.flow_route_txt, text="Low: %s | High: FX" % ("Gate Duck" if duck_on else "Clean"))
+                self._coords(self.flow_low_item, *low_pts)
+                self._coords(self.flow_high_item, *high_pts)
+                self._coords(self.flow_handle_item, hx, xy0 + 18, hx, xy1 - 14)
+                self._configure(self.flow_split_txt, text="Low Split: %d Hz" % int(round(split_hz)))
+                self._configure(self.flow_route_txt, text="Low: %s | High: FX" % ("Gate Duck" if duck_on else "Clean"))
 
-            c.itemconfig(self.flow_duck_rect, fill="#3a4a62" if duck_on else BG_CARD, outline="#ffa94d" if duck_on else DIM)
-            c.itemconfig(self.flow_duck_txt, text="Low Duck: %s" % ("ON" if duck_on else "OFF"),
+            self._configure(self.flow_duck_rect, fill="#3a4a62" if duck_on else BG_CARD, outline="#ffa94d" if duck_on else DIM)
+            self._configure(self.flow_duck_txt, text="Low Duck: %s" % ("ON" if duck_on else "OFF"),
                          fill="#ffffff" if duck_on else "#9aa4b2")
 
             # Threshold line on meter (-60..0 dB)
             mt_y0, mt_y1 = my0 + 24, my1 - 16
             t_norm = (thr_db + 60.0) / 60.0
             ty = mt_y1 - t_norm * max(mt_y1 - mt_y0, 10)
-            c.coords(self.flow_thresh_line, mx0 + 6, ty, mx1 - 6, ty)
-            c.itemconfig(self.flow_thresh_txt, text="Thr %d dB" % int(round(thr_db)))
+            self._coords(self.flow_thresh_line, mx0 + 6, ty, mx1 - 6, ty)
+            self._configure(self.flow_thresh_txt, text="Thr %d dB" % int(round(thr_db)))
 
         # Live input level meter + TRIG LED
         pk = max(self._mon("peak", 0.0), 1e-6)
@@ -1052,10 +1111,10 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
         mt_y0, mt_y1 = my0 + 24, my1 - 16
         p_norm = (pk_db + 60.0) / 60.0
         py = mt_y1 - p_norm * max(mt_y1 - mt_y0, 10)
-        c.coords(self.flow_meter_bar, mx0 + 16, py, mx1 - 16, mt_y1)
+        self._coords(self.flow_meter_bar, mx0 + 16, py, mx1 - 16, mt_y1)
         trig_hot = pk_db >= thr_db and pk > 1e-4
-        c.itemconfig(self.flow_trig_bg, fill="#ffd43b" if trig_hot else BG_CARD, outline="#ffd43b" if trig_hot else DIM)
-        c.itemconfig(self.flow_trig_txt, fill="#000000" if trig_hot else "#68707c")
+        self._configure(self.flow_trig_bg, fill="#ffd43b" if trig_hot else BG_CARD, outline="#ffd43b" if trig_hot else DIM)
+        self._configure(self.flow_trig_txt, fill="#000000" if trig_hot else "#68707c")
 
     def _apply_flow_drag(self, x, y):
         if self.dragging_flow == "xover" and self.flow_xover_box:
@@ -1124,13 +1183,12 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
             y += lh - 1
 
     def _draw_perform_view(self):
-        c = self.widget_canvas
         if not self.xy_box:
             return
         cur_pad = self.active_pad if self.active_pad else int(round(self._zval("live_pad", 0)))
         for rid, pid, col in self.pad_rect_items:
             lit = (cur_pad == pid)
-            c.itemconfig(rid, fill=col if lit else BG_CARD, outline="#ffffff" if lit else col)
+            self._configure(rid, fill=col if lit else BG_CARD, outline="#ffffff" if lit else col)
 
         xx0, xy0, xx1, xy1 = self.xy_box
         xv = min(max(self._zval("xy_x", 50.0), 0.0), 100.0) * 0.01
@@ -1138,14 +1196,14 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
         xy_on = self.dragging_xy or (self._zval("xy_on", 0.0) >= 0.5)
         cx = xx0 + 8 + xv * max(xx1 - xx0 - 16, 10)
         cy = xy1 - 18 - yv * max(xy1 - xy0 - 38, 10)
-        c.coords(self.xy_hline, xx0 + 2, cy, xx1 - 2, cy)
-        c.coords(self.xy_vline, cx, xy0 + 18, cx, xy1 - 16)
+        self._coords(self.xy_hline, xx0 + 2, cy, xx1 - 2, cy)
+        self._coords(self.xy_vline, cx, xy0 + 18, cx, xy1 - 16)
         r = 10 if xy_on else 7
-        c.coords(self.xy_dot_item, cx - r, cy - r, cx + r, cy + r)
-        c.itemconfig(self.xy_dot_item, fill="#ffd43b" if xy_on else "#4dabf7")
+        self._coords(self.xy_dot_item, cx - r, cy - r, cx + r, cy + r)
+        self._configure(self.xy_dot_item, fill="#ffd43b" if xy_on else "#4dabf7")
         if self.xy_txt_item:
             hz = int(round(80.0 * (200.0 ** xv)))
-            c.itemconfig(self.xy_txt_item, text="%d Hz  %d%%" % (hz, int(round(yv * 100))) if xy_on else "")
+            self._configure(self.xy_txt_item, text="%d Hz  %d%%" % (hz, int(round(yv * 100))) if xy_on else "")
 
     def _apply_xy_drag(self, x, y):
         if not self.xy_box:
@@ -1223,6 +1281,8 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
         self._draw_steps_view()
 
     def _on_press(self, event):
+        if not self.shown or not self.zyngui_control.shown:
+            return
         x, y = event.x, event.y
         now = time.monotonic()
         self.press = None
@@ -1300,6 +1360,8 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
                     return
 
     def _on_motion(self, event):
+        if not self.shown or not self.zyngui_control.shown:
+            return
         if self.dragging_steps:
             self._apply_step_touch(event.x, event.y)
         elif self.dragging_flow:
@@ -1308,26 +1370,16 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
             self._apply_xy_drag(event.x, event.y)
 
     def _on_release(self, event):
+        if not self.shown or not self.zyngui_control.shown:
+            return
         if self.dragging_steps:
             self.dragging_steps = False
             return
         if self.dragging_flow:
             self.dragging_flow = None
             return
-        if self.dragging_xy:
-            self.dragging_xy = False
-            self._zset("xy_on", 0)
-            self._draw_perform_view()
-            return
-        if self.active_pad:
-            pid = self.active_pad
-            self.active_pad = 0
-            if pid == 9:
-                if self.saved_mix is not None:
-                    self._zset("mix", self.saved_mix)
-                    self.saved_mix = None
-            else:
-                self._zset("live_pad", 0)
+        if self.dragging_xy or self.active_pad:
+            self._release_performance()
             self._draw_perform_view()
             return
         if not self.press:
@@ -1348,16 +1400,16 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
                 self._show_slot_page()
             self.slot_view = None
             self.steps_view = None
-            self.refresh_gui()
+            self.refresh_gui(sample_telemetry=False)
         elif kind == "tab":
             if arg != self.view:
                 self.view = arg
                 self.drawn = None
-                self.refresh_gui()
+                self.refresh_gui(sample_telemetry=False)
         elif kind == "store":
             self.store_armed = not self.store_armed
             self.bottom_view = None
-            self.refresh_gui()
+            self.refresh_gui(sample_telemetry=False)
         elif kind == "scene":
             if self.store_armed:
                 self.store_armed = False
@@ -1373,7 +1425,7 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
                 self._zset("scene", arg)
             self.bottom_view = None
             self.steps_view = None
-            self.refresh_gui()
+            self.refresh_gui(sample_telemetry=False)
         elif kind == "action":
             self._run_action(arg)
         elif kind == "duck":

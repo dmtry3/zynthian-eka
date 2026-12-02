@@ -160,6 +160,11 @@ presets/gestures, retained headers and moving markers, idle/frozen profiles, tim
 after long gaps, looping capture, both Mod panels and the host visibility lifecycle.
 Touch redraws do not sample the profile; deleted Mod markers release their caches.
 
+`python3 tools/check-pulse-widget.py` covers Pulse slot/scene synchronization,
+step/Chop editing, all four views, retained cards/buttons, idle rendering,
+host-only peak sampling, deferred curves and momentary pad/XY cleanup on hide,
+destroy and processor changes. External mix/live-pad edits survive cleanup.
+
 ### Host limitation: first user bank
 
 The current Tomita `zynthian_engine_jalv.create_user_bank()` opens the user's manifest before
