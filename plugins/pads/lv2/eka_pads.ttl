@@ -57,6 +57,7 @@
 <http://dmtry3.github.io/zynthian-eka/pads#seq_cmd>   a lv2:Parameter ; lv2:symbol "seq_cmd"   ; rdfs:label "Seq Cmd"      ; rdfs:range atom:Int ; lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ; pprops:notOnGUI true ; lv2:portProperty pprops:notOnGUI .
 <http://dmtry3.github.io/zynthian-eka/pads#seq_data>  a lv2:Parameter ; lv2:symbol "seq_data"  ; rdfs:label "Seq Data"     ; rdfs:range atom:Path ; pprops:notOnGUI true ; lv2:portProperty pprops:notOnGUI .
 <http://dmtry3.github.io/zynthian-eka/pads#aux_routes> a lv2:Parameter ; lv2:symbol "aux_routes" ; rdfs:label "Aux Routes" ; rdfs:range atom:Path ; pprops:notOnGUI true ; lv2:portProperty pprops:notOnGUI .
+<http://dmtry3.github.io/zynthian-eka/pads#view_page>  a lv2:Parameter ; lv2:symbol "view_page"  ; rdfs:label "View Page"  ; rdfs:range atom:Int  ; lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 1023 ; pprops:notOnGUI true ; lv2:portProperty pprops:notOnGUI .
 
 <http://dmtry3.github.io/zynthian-eka/pads>
     a lv2:Plugin , lv2:InstrumentPlugin ;
@@ -93,7 +94,8 @@
         <http://dmtry3.github.io/zynthian-eka/pads#seq_bpm> ,
         <http://dmtry3.github.io/zynthian-eka/pads#seq_cmd> ,
         <http://dmtry3.github.io/zynthian-eka/pads#seq_data> ,
-        <http://dmtry3.github.io/zynthian-eka/pads#aux_routes> ;
+        <http://dmtry3.github.io/zynthian-eka/pads#aux_routes> ,
+        <http://dmtry3.github.io/zynthian-eka/pads#view_page> ;
 
     lv2:port
     # Page 1: Pad Sound
@@ -483,4 +485,48 @@
     [ a lv2:OutputPort , lv2:ControlPort ; lv2:index 73 ; lv2:symbol "out_pad_lvl14" ; lv2:name "Lvl 14"    ; lv2:minimum 0.0 ; lv2:maximum 1.0 ; ] ,
     [ a lv2:OutputPort , lv2:ControlPort ; lv2:index 74 ; lv2:symbol "out_pad_lvl15" ; lv2:name "Lvl 15"    ; lv2:minimum 0.0 ; lv2:maximum 1.0 ; ] ,
     [ a lv2:OutputPort , lv2:ControlPort ; lv2:index 75 ; lv2:symbol "out_pad_lvl16" ; lv2:name "Lvl 16"    ; lv2:minimum 0.0 ; lv2:maximum 1.0 ; ] ,
-    [ a lv2:OutputPort , lv2:ControlPort ; lv2:index 76 ; lv2:symbol "out_pad_playhead" ; lv2:name "Playhead" ; lv2:minimum -1.0 ; lv2:maximum 1.0 ; ] .
+    [ a lv2:OutputPort , lv2:ControlPort ; lv2:index 76 ; lv2:symbol "out_pad_playhead" ; lv2:name "Playhead" ; lv2:minimum -1.0 ; lv2:maximum 1.0 ; ] ,
+    # Optional LV2 monitor transport (64 total output control ports; old hosts may leave disconnected)
+    [ a lv2:OutputPort , lv2:ControlPort ; lv2:index 77  ; lv2:symbol "out_view_a"     ; lv2:name "View A"     ; lv2:portProperty lv2:connectionOptional ; lv2:minimum -1 ; lv2:maximum 16777215 ; ] ,
+    [ a lv2:OutputPort , lv2:ControlPort ; lv2:index 78  ; lv2:symbol "out_view_b"     ; lv2:name "View B"     ; lv2:portProperty lv2:connectionOptional ; lv2:minimum -1 ; lv2:maximum 16777215 ; ] ,
+    [ a lv2:OutputPort , lv2:ControlPort ; lv2:index 79  ; lv2:symbol "out_view_req"   ; lv2:name "View Req"   ; lv2:portProperty lv2:connectionOptional ; lv2:minimum 0  ; lv2:maximum 1023 ; ] ,
+    [ a lv2:OutputPort , lv2:ControlPort ; lv2:index 80  ; lv2:symbol "out_data_seq"   ; lv2:name "Data Seq"   ; lv2:portProperty lv2:connectionOptional ; lv2:minimum 0  ; lv2:maximum 16777215 ; ] ,
+    [ a lv2:OutputPort , lv2:ControlPort ; lv2:index 81  ; lv2:symbol "out_wave_seq"   ; lv2:name "Wave Seq"   ; lv2:portProperty lv2:connectionOptional ; lv2:minimum 0  ; lv2:maximum 16777215 ; ] ,
+    [ a lv2:OutputPort , lv2:ControlPort ; lv2:index 82  ; lv2:symbol "out_hit_pack"   ; lv2:name "Hit Pack"   ; lv2:portProperty lv2:connectionOptional ; lv2:minimum 0  ; lv2:maximum 16777215 ; ] ,
+    [ a lv2:OutputPort , lv2:ControlPort ; lv2:index 83  ; lv2:symbol "out_live_flags" ; lv2:name "Live Flags" ; lv2:portProperty lv2:connectionOptional ; lv2:minimum 0  ; lv2:maximum 16777215 ; ] ,
+    [ a lv2:OutputPort , lv2:ControlPort ; lv2:index 84  ; lv2:symbol "out_live_seq2"  ; lv2:name "Live Seq 2" ; lv2:portProperty lv2:connectionOptional ; lv2:minimum 0  ; lv2:maximum 16777215 ; ] ,
+    [ a lv2:OutputPort , lv2:ControlPort ; lv2:index 85  ; lv2:symbol "out_bpm"        ; lv2:name "BPM"        ; lv2:portProperty lv2:connectionOptional ; lv2:minimum 40.0 ; lv2:maximum 240.0 ; ] ,
+    [ a lv2:OutputPort , lv2:ControlPort ; lv2:index 86  ; lv2:symbol "out_bar_phase"  ; lv2:name "Bar Phase"  ; lv2:portProperty lv2:connectionOptional ; lv2:minimum 0.0 ; lv2:maximum 16.0 ; ] ,
+    [ a lv2:OutputPort , lv2:ControlPort ; lv2:index 87  ; lv2:symbol "out_view_meta"  ; lv2:name "View Meta"  ; lv2:portProperty lv2:connectionOptional ; lv2:minimum 0  ; lv2:maximum 16777215 ; ] ,
+    [ a lv2:OutputPort , lv2:ControlPort ; lv2:index 88  ; lv2:symbol "out_view_d0"    ; lv2:name "View D0"    ; lv2:portProperty lv2:connectionOptional ; lv2:minimum 0  ; lv2:maximum 16777215 ; ] ,
+    [ a lv2:OutputPort , lv2:ControlPort ; lv2:index 89  ; lv2:symbol "out_view_d1"    ; lv2:name "View D1"    ; lv2:portProperty lv2:connectionOptional ; lv2:minimum 0  ; lv2:maximum 16777215 ; ] ,
+    [ a lv2:OutputPort , lv2:ControlPort ; lv2:index 90  ; lv2:symbol "out_view_d2"    ; lv2:name "View D2"    ; lv2:portProperty lv2:connectionOptional ; lv2:minimum 0  ; lv2:maximum 16777215 ; ] ,
+    [ a lv2:OutputPort , lv2:ControlPort ; lv2:index 91  ; lv2:symbol "out_view_d3"    ; lv2:name "View D3"    ; lv2:portProperty lv2:connectionOptional ; lv2:minimum 0  ; lv2:maximum 16777215 ; ] ,
+    [ a lv2:OutputPort , lv2:ControlPort ; lv2:index 92  ; lv2:symbol "out_view_d4"    ; lv2:name "View D4"    ; lv2:portProperty lv2:connectionOptional ; lv2:minimum 0  ; lv2:maximum 16777215 ; ] ,
+    [ a lv2:OutputPort , lv2:ControlPort ; lv2:index 93  ; lv2:symbol "out_view_d5"    ; lv2:name "View D5"    ; lv2:portProperty lv2:connectionOptional ; lv2:minimum 0  ; lv2:maximum 16777215 ; ] ,
+    [ a lv2:OutputPort , lv2:ControlPort ; lv2:index 94  ; lv2:symbol "out_view_d6"    ; lv2:name "View D6"    ; lv2:portProperty lv2:connectionOptional ; lv2:minimum 0  ; lv2:maximum 16777215 ; ] ,
+    [ a lv2:OutputPort , lv2:ControlPort ; lv2:index 95  ; lv2:symbol "out_view_d7"    ; lv2:name "View D7"    ; lv2:portProperty lv2:connectionOptional ; lv2:minimum 0  ; lv2:maximum 16777215 ; ] ,
+    [ a lv2:OutputPort , lv2:ControlPort ; lv2:index 96  ; lv2:symbol "out_view_d8"    ; lv2:name "View D8"    ; lv2:portProperty lv2:connectionOptional ; lv2:minimum 0  ; lv2:maximum 16777215 ; ] ,
+    [ a lv2:OutputPort , lv2:ControlPort ; lv2:index 97  ; lv2:symbol "out_view_d9"    ; lv2:name "View D9"    ; lv2:portProperty lv2:connectionOptional ; lv2:minimum 0  ; lv2:maximum 16777215 ; ] ,
+    [ a lv2:OutputPort , lv2:ControlPort ; lv2:index 98  ; lv2:symbol "out_view_d10"   ; lv2:name "View D10"   ; lv2:portProperty lv2:connectionOptional ; lv2:minimum 0  ; lv2:maximum 16777215 ; ] ,
+    [ a lv2:OutputPort , lv2:ControlPort ; lv2:index 99  ; lv2:symbol "out_view_d11"   ; lv2:name "View D11"   ; lv2:portProperty lv2:connectionOptional ; lv2:minimum 0  ; lv2:maximum 16777215 ; ] ,
+    [ a lv2:OutputPort , lv2:ControlPort ; lv2:index 100 ; lv2:symbol "out_view_d12"   ; lv2:name "View D12"   ; lv2:portProperty lv2:connectionOptional ; lv2:minimum 0  ; lv2:maximum 16777215 ; ] ,
+    [ a lv2:OutputPort , lv2:ControlPort ; lv2:index 101 ; lv2:symbol "out_view_d13"   ; lv2:name "View D13"   ; lv2:portProperty lv2:connectionOptional ; lv2:minimum 0  ; lv2:maximum 16777215 ; ] ,
+    [ a lv2:OutputPort , lv2:ControlPort ; lv2:index 102 ; lv2:symbol "out_view_d14"   ; lv2:name "View D14"   ; lv2:portProperty lv2:connectionOptional ; lv2:minimum 0  ; lv2:maximum 16777215 ; ] ,
+    [ a lv2:OutputPort , lv2:ControlPort ; lv2:index 103 ; lv2:symbol "out_view_d15"   ; lv2:name "View D15"   ; lv2:portProperty lv2:connectionOptional ; lv2:minimum 0  ; lv2:maximum 16777215 ; ] ,
+    [ a lv2:OutputPort , lv2:ControlPort ; lv2:index 104 ; lv2:symbol "out_view_d16"   ; lv2:name "View D16"   ; lv2:portProperty lv2:connectionOptional ; lv2:minimum 0  ; lv2:maximum 16777215 ; ] ,
+    [ a lv2:OutputPort , lv2:ControlPort ; lv2:index 105 ; lv2:symbol "out_view_d17"   ; lv2:name "View D17"   ; lv2:portProperty lv2:connectionOptional ; lv2:minimum 0  ; lv2:maximum 16777215 ; ] ,
+    [ a lv2:OutputPort , lv2:ControlPort ; lv2:index 106 ; lv2:symbol "out_view_d18"   ; lv2:name "View D18"   ; lv2:portProperty lv2:connectionOptional ; lv2:minimum 0  ; lv2:maximum 16777215 ; ] ,
+    [ a lv2:OutputPort , lv2:ControlPort ; lv2:index 107 ; lv2:symbol "out_view_d19"   ; lv2:name "View D19"   ; lv2:portProperty lv2:connectionOptional ; lv2:minimum 0  ; lv2:maximum 16777215 ; ] ,
+    [ a lv2:OutputPort , lv2:ControlPort ; lv2:index 108 ; lv2:symbol "out_view_d20"   ; lv2:name "View D20"   ; lv2:portProperty lv2:connectionOptional ; lv2:minimum 0  ; lv2:maximum 16777215 ; ] ,
+    [ a lv2:OutputPort , lv2:ControlPort ; lv2:index 109 ; lv2:symbol "out_view_d21"   ; lv2:name "View D21"   ; lv2:portProperty lv2:connectionOptional ; lv2:minimum 0  ; lv2:maximum 16777215 ; ] ,
+    [ a lv2:OutputPort , lv2:ControlPort ; lv2:index 110 ; lv2:symbol "out_view_d22"   ; lv2:name "View D22"   ; lv2:portProperty lv2:connectionOptional ; lv2:minimum 0  ; lv2:maximum 16777215 ; ] ,
+    [ a lv2:OutputPort , lv2:ControlPort ; lv2:index 111 ; lv2:symbol "out_view_d23"   ; lv2:name "View D23"   ; lv2:portProperty lv2:connectionOptional ; lv2:minimum 0  ; lv2:maximum 16777215 ; ] ,
+    [ a lv2:OutputPort , lv2:ControlPort ; lv2:index 112 ; lv2:symbol "out_view_d24"   ; lv2:name "View D24"   ; lv2:portProperty lv2:connectionOptional ; lv2:minimum 0  ; lv2:maximum 16777215 ; ] ,
+    [ a lv2:OutputPort , lv2:ControlPort ; lv2:index 113 ; lv2:symbol "out_view_d25"   ; lv2:name "View D25"   ; lv2:portProperty lv2:connectionOptional ; lv2:minimum 0  ; lv2:maximum 16777215 ; ] ,
+    [ a lv2:OutputPort , lv2:ControlPort ; lv2:index 114 ; lv2:symbol "out_view_d26"   ; lv2:name "View D26"   ; lv2:portProperty lv2:connectionOptional ; lv2:minimum 0  ; lv2:maximum 16777215 ; ] ,
+    [ a lv2:OutputPort , lv2:ControlPort ; lv2:index 115 ; lv2:symbol "out_view_d27"   ; lv2:name "View D27"   ; lv2:portProperty lv2:connectionOptional ; lv2:minimum 0  ; lv2:maximum 16777215 ; ] ,
+    [ a lv2:OutputPort , lv2:ControlPort ; lv2:index 116 ; lv2:symbol "out_view_d28"   ; lv2:name "View D28"   ; lv2:portProperty lv2:connectionOptional ; lv2:minimum 0  ; lv2:maximum 16777215 ; ] ,
+    [ a lv2:OutputPort , lv2:ControlPort ; lv2:index 117 ; lv2:symbol "out_view_d29"   ; lv2:name "View D29"   ; lv2:portProperty lv2:connectionOptional ; lv2:minimum 0  ; lv2:maximum 16777215 ; ] ,
+    [ a lv2:OutputPort , lv2:ControlPort ; lv2:index 118 ; lv2:symbol "out_view_d30"   ; lv2:name "View D30"   ; lv2:portProperty lv2:connectionOptional ; lv2:minimum 0  ; lv2:maximum 16777215 ; ] ,
+    [ a lv2:OutputPort , lv2:ControlPort ; lv2:index 119 ; lv2:symbol "out_view_d31"   ; lv2:name "View D31"   ; lv2:portProperty lv2:connectionOptional ; lv2:minimum 0  ; lv2:maximum 16777215 ; ] .

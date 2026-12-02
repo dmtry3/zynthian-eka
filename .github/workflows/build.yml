@@ -85,6 +85,10 @@ jobs:
         run: python3 tools/check-tape-peaks.py
       - name: Check Roll transport, Worker, exact snapshots and retained widget
         run: python3 tools/check-roll-engine.py
+      - name: Check Pads LV2 transport, worker peaks and C->Python pipe
+        run: python3 tools/check-pads-transport.py
+      - name: Check Pads retained widget, idle rendering and lifecycle
+        run: python3 tools/check-pads-widget.py
       - uses: actions/upload-artifact@v4
         with:
           name: eka-lv2-${{ matrix.arch }}

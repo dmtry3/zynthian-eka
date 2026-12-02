@@ -209,7 +209,18 @@ other processors' MIDI Learn controls follow recorded CC only while Roll is show
 CC always remain on its MIDI output. `tools/check-roll-engine.py` tests the real
 transport/Undo/edit/slot/State paths, Worker SMF output, codec and RT heap, then drives
 `tools/check-roll-widget.py` from the native publisher. Both widget and native checks
-run in plugin tests and CI. Pads remains the last private widget transport to migrate.
+run in plugin tests and CI.
+Pads replaces its mapped snapshot and widget WAV reader thread with private per-instance
+storage, LV2 Worker waveform peak preparation (256 signed min/max extrema per pad) and
+43 appended optional LV2 monitors (64 total output control ports, 96 bytes per guarded
+page via hidden transient `#view_page`, plus always-live performance/hit/tempo monitors).
+The widget inherits the host refresh loop (no background `after()` polling), retains
+canvas items with zero idle cost, and cleans up hold timers, momentary FX and pending
+exports on hide/change/destroy. `tools/check-pads-transport.py` tests the native LV2
+publisher, worker peaks, optional ports, instance isolation, State exclusion, RT heap=0
+and the live C->Python `%f` pipe; `tools/check-pads-widget.py` tests retained views,
+idle rendering and lifecycle. All 15 Eka plugins now use standard LV2 monitors/controllers
+with no `/dev/shm` mappings or widget background threads.
 
 ### Host limitation: first user bank
 

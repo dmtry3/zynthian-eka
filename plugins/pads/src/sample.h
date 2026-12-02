@@ -6,6 +6,7 @@
 
 #define EP_PATH_MAX 1024
 #define EP_GUARD    4       /* extra zero/clamped frames at buffer end for safe interpolation */
+#define EP_PEAKS    256     /* precomputed waveform min/max columns for widget */
 
 typedef struct {
   float* data;              /* interleaved stereo (L, R, L, R, ...), frames + EP_GUARD frames */
@@ -13,6 +14,8 @@ typedef struct {
   int channels;
   double rate;
   float peak;
+  int npeaks;
+  int8_t peaks[EP_PEAKS * 2]; /* signed 8-bit (min, max) pairs in [-127..127] */
   char path[EP_PATH_MAX];
 } EpSample;
 

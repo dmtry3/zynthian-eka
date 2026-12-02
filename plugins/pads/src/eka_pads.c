@@ -10,7 +10,6 @@
 #include <lv2/urid/urid.h>
 #include <lv2/worker/worker.h>
 
-#include <fcntl.h>
 #include <math.h>
 #include <stdatomic.h>
 #include <stddef.h>
@@ -18,8 +17,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/mman.h>
-#include <unistd.h>
 
 #include "aux_jack.h"
 #include "pads_core.h"
@@ -28,8 +25,14 @@
 #define EP_URI "http://dmtry3.github.io/zynthian-eka/pads"
 #define EP_MAX_SECONDS 120.0
 #define EP_RETIRED_MAX 32
-#define EP_SHM_MAGIC   0x45504144u /* "EPAD" */
-#define EP_SHM_VER     12u
+#define EP_VIEW_MAGIC  0x45504144u /* "EPAD" */
+#define EP_VIEW_VER    12u
+#define EP_VIEW_WORDS  32
+#define EP_VIEW_BYTES  (EP_VIEW_WORDS * 3) /* 96 bytes per LV2 monitor page */
+#define EP_VIEW_PAGE_HDR   0   /* 0..1: EpViewHdr (144 bytes) */
+#define EP_VIEW_PAGE_PAD   16  /* 16..47: 16 pads * 2 pages (160 bytes each) */
+#define EP_VIEW_PAGE_SCENE 64  /* 64..279: 8 scenes * 27 pages (2592 bytes each) */
+#define EP_VIEW_PAGE_WAVE  512 /* 512..607: 16 pads * 6 pages (512 bytes peaks each) */
 
 /* Control input ports MUST come first (contiguous 0..43) so Zynthian's synthetic
  * patch:writable parameter indices never collide with Input ControlPorts! */
@@ -84,7 +87,20 @@ enum {
   P_OUT_SEQ_SCENE,                                /* index 58 */
   P_OUT_SEQ_PEND,                                 /* index 59 */
   P_OUT_LVL0,                                     /* index 60..75 (16 ports) */
-  P_OUT_PLAYHEAD = P_OUT_LVL0 + EP_PADS           /* index 76 */
+  P_OUT_PLAYHEAD = P_OUT_LVL0 + EP_PADS,          /* index 76 */
+  /* Optional LV2 monitor transport (indices 77..119, 64 total output control ports) */
+  P_OUT_VIEW_A,                                   /* index 77 */
+  P_OUT_VIEW_B,                                   /* index 78 */
+  P_OUT_VIEW_REQ,                                 /* index 79 */
+  P_OUT_DATA_SEQ,                                 /* index 80 */
+  P_OUT_WAVE_SEQ,                                 /* index 81 */
+  P_OUT_HIT_PACK,                                 /* index 82 */
+  P_OUT_LIVE_FLAGS,                               /* index 83 */
+  P_OUT_LIVE_SEQ2,                                /* index 84 */
+  P_OUT_BPM,                                      /* index 85 */
+  P_OUT_BAR_PHASE,                                /* index 86 */
+  P_OUT_VIEW_META,                                /* index 87 */
+  P_OUT_VIEW_D0                                   /* index 88..119 (32 packed 24-bit words) */
 };
 
 #define N_CTL     P_END
@@ -109,7 +125,7 @@ enum {
   CMD_SET_MOD_AMT     /* a=slot(0..3), b=pad(0..15), val=amt+100 (0..200) */
 };
 
-/* Shared memory snapshot read by the Zynthian Python widget */
+/* Private per-instance view header transferred via paged LV2 monitor ports */
 typedef struct {
   uint32_t magic;
   uint32_t version;
@@ -149,12 +165,10 @@ typedef struct {
   float    perf_reso;   /* 0..100 % master DJ filter reso */
   int32_t  perf_fx_flags;/* bits 0..3: perf_fx, bit 4: break, bit 5: aux1_throw */
   float    bar_phase;   /* 0..16 in 16th-note steps */
-  EpPadParams pads[EP_PADS];
-  EpScene  scenes[EP_SCENES];
-} EpShm;
+} EpViewHdr;
+_Static_assert(sizeof(EpViewHdr) == 144, "EpViewHdr size must match Python widget");
 _Static_assert(sizeof(EpPadParams) == 160, "EpPadParams size must match Python widget");
 _Static_assert(sizeof(EpScene) == 2592, "EpScene size must match Python widget");
-_Static_assert(sizeof(EpShm) == 23440, "EpShm size must match Python widget");
 
 /* Worker messages */
 enum { MSG_LOAD = 1, MSG_FREE };
@@ -176,6 +190,18 @@ typedef struct {
   float* out_seq_pend;
   float* out_lvl[EP_PADS];
   float* out_playhead;
+  float* out_view_a;
+  float* out_view_b;
+  float* out_view_req;
+  float* out_data_seq;
+  float* out_wave_seq;
+  float* out_hit_pack;
+  float* out_live_flags;
+  float* out_live_seq2;
+  float* out_bpm;
+  float* out_bar_phase;
+  float* out_view_meta;
+  float* out_view_d[EP_VIEW_WORDS];
   const float* in_stereo_width;
   const float* in_pad_steps;
   const float* in_pad_beg;
@@ -221,7 +247,7 @@ typedef struct {
 
   LV2_URID p_sample[EP_PADS];
   LV2_URID p_sel_pad, p_follow, p_learn, p_mute_mask, p_solo_mask, p_pad_end;
-  LV2_URID p_seq_bpm, p_seq_cmd, p_seq_len, p_seq_data, p_aux_routes;
+  LV2_URID p_seq_bpm, p_seq_cmd, p_seq_len, p_seq_data, p_aux_routes, p_view_page;
   LV2_URID st_pad_params, st_scenes;
 
   EpSample* samples[EP_PADS];
@@ -249,11 +275,14 @@ typedef struct {
   int have_prev_ctl;
   uint32_t restore_guard_samples; /* ignore stale seq_mode=Play/Rec restored from snapshots */
 
-  /* Shared memory for widget */
-  char shm_path[128];
-  int shm_fd;
-  EpShm* shm;
-  int shm_dirty;
+  /* Private per-instance view state published via LV2 monitor ports */
+  EpViewHdr view_hdr;
+  int view_req;
+  uint32_t view_pub_seq;
+  uint32_t data_seq;
+  uint32_t wave_seq;
+  uint32_t pad_wave_gen[EP_PADS];
+  int view_dirty;
 
   double sr;
   uint64_t sample_clock;
@@ -264,54 +293,166 @@ typedef struct {
   EpCore core;
 } EkaPads;
 
-static void shm_publish(EkaPads* P) {
-  if (!P->shm) return;
-  EpShm* s = P->shm;
-  s->sel_pad     = P->sel_pad;
-  s->follow      = P->follow;
-  s->learn       = P->learn;
-  s->seq_mode    = P->core.seq.mode;
-  s->seq_scene   = P->core.seq.scene;
-  s->seq_pend    = P->core.seq.pend_scene;
-  s->seq_step    = P->core.seq.cur_step;
-  s->bpm         = (float)P->core.seq.bpm;
-  s->swing       = P->core.seq.swing;
-  s->seq_quant   = P->core.seq.quantize;
-  s->hit_seq     = P->hit_seq;
+static uint32_t next_seq24(uint32_t v) {
+  v = (v + 1u) & 0xFFFFFFu;
+  return v ? v : 1u;
+}
+
+static void view_publish(EkaPads* P) {
+  EpViewHdr* s = &P->view_hdr;
+  s->magic        = EP_VIEW_MAGIC;
+  s->version      = EP_VIEW_VER;
+  s->sel_pad      = P->sel_pad;
+  s->follow       = P->follow;
+  s->learn        = P->learn;
+  s->seq_mode     = P->core.seq.mode;
+  s->seq_scene    = P->core.seq.scene;
+  s->seq_pend     = P->core.seq.pend_scene;
+  s->seq_step     = P->core.seq.cur_step;
+  s->bpm          = (float)P->core.seq.bpm;
+  s->swing        = P->core.seq.swing;
+  s->seq_quant    = P->core.seq.quantize;
+  s->hit_seq      = P->hit_seq;
   s->last_hit_pad = P->last_hit_pad;
-  s->retrig_ms   = P->core.retrig_ms;
-  s->min_vel     = P->core.min_vel;
-  s->xtalk       = P->core.xtalk;
-  s->play_mode   = P->core.play_mode;
-  s->repeat_div  = P->core.repeat_div;
-  s->metro_mode  = P->core.seq.metro_mode;
-  s->countin_en  = P->core.seq.countin_en;
-  s->countin_rem = P->core.seq.countin_rem;
-  s->undo_avail  = P->core.seq.undo_scene_idx >= 0 ? 1 : 0;
-  s->fill_ret    = P->core.seq.fill_ret_scene;
-  s->chain_on    = P->core.seq.chain_on;
-  s->chain_len   = P->core.seq.chain_len;
-  s->chain_pos   = P->core.seq.chain_pos;
-  s->bus_glue    = P->core.bus_glue;
+  s->retrig_ms    = P->core.retrig_ms;
+  s->min_vel      = P->core.min_vel;
+  s->xtalk        = P->core.xtalk;
+  s->play_mode    = P->core.play_mode;
+  s->repeat_div   = P->core.repeat_div;
+  s->metro_mode   = P->core.seq.metro_mode;
+  s->countin_en   = P->core.seq.countin_en;
+  s->countin_rem  = P->core.seq.countin_rem;
+  s->undo_avail   = P->core.seq.undo_scene_idx >= 0 ? 1 : 0;
+  s->fill_ret     = P->core.seq.fill_ret_scene;
+  s->chain_on     = P->core.seq.chain_on;
+  s->chain_len    = P->core.seq.chain_len;
+  s->chain_pos    = P->core.seq.chain_pos;
+  s->bus_glue     = P->core.bus_glue;
   uint32_t cp = 0;
   for (int i = 0; i < EP_CHAIN_MAX; i++) {
     cp |= ((uint32_t)(P->core.seq.chain[i] & 0xF)) << (i * 4);
   }
   s->chain_packed = cp;
-  s->choke_mute  = (int32_t)P->core.choke_mute_mask;
-  s->choke_solo  = (int32_t)P->core.choke_solo_mask;
-  s->perf_filter = P->core.perf_filter;
-  s->perf_reso   = P->core.perf_reso;
+  s->choke_mute   = (int32_t)P->core.choke_mute_mask;
+  s->choke_solo   = (int32_t)P->core.choke_solo_mask;
+  s->perf_filter  = P->core.perf_filter;
+  s->perf_reso    = P->core.perf_reso;
   s->perf_fx_flags = (P->core.perf_fx & 0xF) |
                      (P->core.perf_break ? 0x10 : 0) |
                      (P->core.perf_aux1_throw ? 0x20 : 0);
-  s->bar_phase   = (float)P->core.seq.bar_phase;
-  if (P->shm_dirty) {
-    memcpy(s->pads, P->core.pad, sizeof P->core.pad);
-    memcpy(s->scenes, P->core.scenes, sizeof P->core.scenes);
-    P->shm_dirty = 0;
-    s->seq++;
+  s->bar_phase    = (float)P->core.seq.bar_phase;
+  if (P->view_dirty) {
+    P->data_seq = next_seq24(P->data_seq);
+    s->seq = P->data_seq;
+    P->view_dirty = 0;
   }
+
+  /* Always-live optional monitor outputs (0 paging latency) */
+  if (P->out_data_seq) *P->out_data_seq = (float)P->data_seq;
+  if (P->out_wave_seq) *P->out_wave_seq = (float)P->wave_seq;
+  if (P->out_hit_pack) {
+    uint32_t hp = (P->hit_seq & 0xFFFFFu) | (((uint32_t)(P->last_hit_pad & 0xF)) << 20);
+    *P->out_hit_pack = (float)hp;
+  }
+  if (P->out_live_flags) {
+    uint32_t fl = ((uint32_t)(P->core.seq.mode & 3)) |
+                  ((uint32_t)(P->follow ? 1 : 0) << 2) |
+                  ((uint32_t)(P->learn ? 1 : 0) << 3) |
+                  ((uint32_t)(P->core.choke_mute_mask & 0xF) << 4) |
+                  ((uint32_t)(P->core.choke_solo_mask & 0xF) << 8) |
+                  ((uint32_t)(s->perf_fx_flags & 0x3F) << 12) |
+                  ((uint32_t)(P->core.play_mode & 3) << 18) |
+                  ((uint32_t)(P->core.repeat_div & 7) << 20) |
+                  ((uint32_t)(s->undo_avail ? 1 : 0) << 23);
+    *P->out_live_flags = (float)fl;
+  }
+  if (P->out_live_seq2) {
+    uint32_t fr = (uint32_t)((P->core.seq.fill_ret_scene + 1) & 0xF);
+    uint32_t s2 = ((uint32_t)(P->core.seq.countin_rem & 0x1F)) |
+                  (fr << 5) |
+                  ((uint32_t)(P->core.seq.chain_on ? 1 : 0) << 9) |
+                  ((uint32_t)(P->core.seq.chain_len & 0xF) << 10) |
+                  ((uint32_t)(P->core.seq.chain_pos & 7) << 14) |
+                  ((uint32_t)(P->core.seq.metro_mode & 3) << 17) |
+                  ((uint32_t)(P->core.seq.countin_en ? 1 : 0) << 19);
+    *P->out_live_seq2 = (float)s2;
+  }
+  if (P->out_bpm)       *P->out_bpm       = (float)P->core.seq.bpm;
+  if (P->out_bar_phase) *P->out_bar_phase = (float)P->core.seq.bar_phase;
+
+  /* Guarded paged payload */
+  int any_paged = (P->out_view_a != NULL || P->out_view_b != NULL || P->out_view_req != NULL || P->out_view_meta != NULL);
+  for (int i = 0; !any_paged && i < EP_VIEW_WORDS; i++) {
+    if (P->out_view_d[i] != NULL) any_paged = 1;
+  }
+  if (!any_paged) return;
+
+  if (P->out_view_a) *P->out_view_a = -1.0f;
+  atomic_thread_fence(memory_order_release);
+
+  uint8_t page[EP_VIEW_BYTES];
+  memset(page, 0, sizeof page);
+  int req = P->view_req;
+  uint32_t meta = P->data_seq & 0xFFFFFFu;
+
+  if (req >= EP_VIEW_PAGE_HDR && req < EP_VIEW_PAGE_HDR + 2) {
+    size_t off = (size_t)(req - EP_VIEW_PAGE_HDR) * EP_VIEW_BYTES;
+    if (off < sizeof(EpViewHdr)) {
+      size_t n = sizeof(EpViewHdr) - off;
+      if (n > EP_VIEW_BYTES) n = EP_VIEW_BYTES;
+      memcpy(page, (const uint8_t*)s + off, n);
+    }
+  } else if (req >= EP_VIEW_PAGE_PAD && req < EP_VIEW_PAGE_PAD + EP_PADS * 2) {
+    int pad = (req - EP_VIEW_PAGE_PAD) / 2;
+    int sub = (req - EP_VIEW_PAGE_PAD) % 2;
+    size_t off = (size_t)sub * EP_VIEW_BYTES;
+    if (off < sizeof(EpPadParams)) {
+      size_t n = sizeof(EpPadParams) - off;
+      if (n > EP_VIEW_BYTES) n = EP_VIEW_BYTES;
+      memcpy(page, (const uint8_t*)&P->core.pad[pad] + off, n);
+    }
+  } else if (req >= EP_VIEW_PAGE_SCENE && req < EP_VIEW_PAGE_SCENE + EP_SCENES * 27) {
+    int sc  = (req - EP_VIEW_PAGE_SCENE) / 27;
+    int sub = (req - EP_VIEW_PAGE_SCENE) % 27;
+    size_t off = (size_t)sub * EP_VIEW_BYTES;
+    if (off < sizeof(EpScene)) {
+      size_t n = sizeof(EpScene) - off;
+      if (n > EP_VIEW_BYTES) n = EP_VIEW_BYTES;
+      memcpy(page, (const uint8_t*)&P->core.scenes[sc] + off, n);
+    }
+  } else if (req >= EP_VIEW_PAGE_WAVE && req < EP_VIEW_PAGE_WAVE + EP_PADS * 6) {
+    int pad = (req - EP_VIEW_PAGE_WAVE) / 6;
+    int sub = (req - EP_VIEW_PAGE_WAVE) % 6;
+    const EpSample* smp = P->samples[pad];
+    if (smp) {
+      meta = P->pad_wave_gen[pad] & 0xFFFFFFu;
+      size_t off = (size_t)sub * EP_VIEW_BYTES;
+      if (off < sizeof(smp->peaks)) {
+        size_t n = sizeof(smp->peaks) - off;
+        if (n > EP_VIEW_BYTES) n = EP_VIEW_BYTES;
+        memcpy(page, (const uint8_t*)smp->peaks + off, n);
+      }
+    } else {
+      meta = 0;
+    }
+  }
+
+  for (int i = 0; i < EP_VIEW_WORDS; i++) {
+    if (P->out_view_d[i]) {
+      uint32_t w = (uint32_t)page[3 * i] |
+                   ((uint32_t)page[3 * i + 1] << 8) |
+                   ((uint32_t)page[3 * i + 2] << 16);
+      *P->out_view_d[i] = (float)w;
+    }
+  }
+  if (P->out_view_req)  *P->out_view_req  = (float)req;
+  if (P->out_view_meta) *P->out_view_meta = (float)meta;
+
+  P->view_pub_seq = next_seq24(P->view_pub_seq);
+  atomic_thread_fence(memory_order_release);
+  if (P->out_view_b) *P->out_view_b = (float)P->view_pub_seq;
+  atomic_thread_fence(memory_order_release);
+  if (P->out_view_a) *P->out_view_a = (float)P->view_pub_seq;
 }
 
 static int free_in_worker(EkaPads* P, EpSample* s) {
@@ -336,6 +477,12 @@ static void swap_sample(EkaPads* P, int pad, EpSample* s) {
   }
   uint32_t old_gen = ep_core_set_source(&P->core, pad, s ? &src : NULL);
   P->samples[pad] = s;
+  if (s) {
+    P->pad_wave_gen[pad] = next_seq24(P->pad_wave_gen[pad]);
+    P->wave_seq = next_seq24(P->wave_seq);
+  } else if (old) {
+    P->wave_seq = next_seq24(P->wave_seq);
+  }
   if (!old) return;
 
   if (!ep_core_gen_in_use(&P->core, pad, old_gen) && free_in_worker(P, old)) {
@@ -773,7 +920,7 @@ static void handle_seq_cmd(EkaPads* P, int cmd) {
           uint8_t prev = P->core.scenes[a].steps[b][c].roll;
           P->core.scenes[a].steps[b][c].roll = (uint8_t)(((m & 0x3F) << 2) | (prev & 3));
         }
-        P->shm_dirty = 1;
+        P->view_dirty = 1;
       }
       break;
     case CMD_SET_ROLL:
@@ -792,18 +939,18 @@ static void handle_seq_cmd(EkaPads* P, int cmd) {
           uint8_t prev = P->core.scenes[a].steps[b][c].roll;
           P->core.scenes[a].steps[b][c].roll = (uint8_t)((prev & 0xFCu) | (uint8_t)(val & 3));
         }
-        P->shm_dirty = 1;
+        P->view_dirty = 1;
       }
       break;
     case CMD_CLEAR_PAD:
       if (val == 0xFF) {
         request_load(P, b, NULL);
-        P->shm_dirty = 1;
+        P->view_dirty = 1;
         P->report_next = 0;
         P->seq_notify_cd = 0;
       } else {
         ep_seq_clear_pad(&P->core, a, b);
-        P->shm_dirty = 1;
+        P->view_dirty = 1;
       }
       break;
     case CMD_CLEAR_SCENE:
@@ -879,17 +1026,17 @@ static void handle_seq_cmd(EkaPads* P, int cmd) {
         ep_aux_jack_publish(P->aux_jack, P->aux_routes);
         P->have_prev_ctl = 0;
         P->have_prev_steps = 0;
-        P->shm_dirty = 1;
+        P->view_dirty = 1;
         P->report_next = 0;
         P->seq_notify_cd = 0;
       } else {
         ep_seq_clear_scene(&P->core, a);
-        P->shm_dirty = 1;
+        P->view_dirty = 1;
       }
       break;
     case CMD_COPY_SCENE:
       ep_seq_copy_scene(&P->core, a, b);
-      P->shm_dirty = 1;
+      P->view_dirty = 1;
       break;
     case CMD_TRIG_PAD:
       if (b < EP_PADS) {
@@ -903,7 +1050,7 @@ static void handle_seq_cmd(EkaPads* P, int cmd) {
         int ns = val < EP_STEPS ? val : EP_STEPS - 1;
         int ne = cur_end <= ns ? ns + 1 : cur_end;
         ep_seq_set_pad_range(&P->core, a, b, ns, ne);
-        P->shm_dirty = 1;
+        P->view_dirty = 1;
       }
       break;
     case CMD_SET_END:
@@ -912,24 +1059,24 @@ static void handle_seq_cmd(EkaPads* P, int cmd) {
         int ne = val < 1 ? 1 : (val > EP_STEPS ? EP_STEPS : val);
         int ns = cur_start >= ne ? ne - 1 : cur_start;
         ep_seq_set_pad_range(&P->core, a, b, ns, ne);
-        P->shm_dirty = 1;
+        P->view_dirty = 1;
       }
       break;
     case CMD_SET_QUANT:
       ep_seq_set_quantize(&P->core, val);
-      P->shm_dirty = 1;
+      P->view_dirty = 1;
       break;
     case CMD_SET_RETRIG:
       P->core.retrig_ms = val > 80 ? 80 : (val < 0 ? 0 : val);
-      P->shm_dirty = 1;
+      P->view_dirty = 1;
       break;
     case CMD_SET_MINVEL:
       P->core.min_vel = val > 40 ? 40 : (val < 0 ? 0 : val);
-      P->shm_dirty = 1;
+      P->view_dirty = 1;
       break;
     case CMD_SET_XTALK:
       P->core.xtalk = val > 60 ? 60 : (val < 0 ? 0 : val);
-      P->shm_dirty = 1;
+      P->view_dirty = 1;
       break;
     case CMD_SET_LFO:
       if (a < EP_LFOS && b < EP_PADS) {
@@ -945,14 +1092,14 @@ static void handle_seq_cmd(EkaPads* P, int cmd) {
           double t = (double)(val > 200 ? 200 : val) / 200.0;
           P->core.pad[b].lfo_rate[a] = (float)(0.05 * pow(400.0, t));
         }
-        P->shm_dirty = 1;
+        P->view_dirty = 1;
       }
       break;
     case CMD_SET_MOD_SD:
       if (a < EP_MOD_SLOTS && b < EP_PADS) {
         P->core.pad[b].mod_src[a] = (c < EP_MSRC_COUNT) ? c : 0;
         P->core.pad[b].mod_dst[a] = (val < EP_MDST_COUNT) ? val : 0;
-        P->shm_dirty = 1;
+        P->view_dirty = 1;
       }
       break;
     case CMD_SET_MOD_AMT:
@@ -962,33 +1109,33 @@ static void handle_seq_cmd(EkaPads* P, int cmd) {
           for (int i = 0; i < EP_PADS; i++) {
             P->core.pad[i].midi_note = 36 + i;
           }
-          P->shm_dirty = 1;
+          P->view_dirty = 1;
         } else if (b < EP_PADS) {
           /* Set single pad's MIDI note 0..127 */
           P->core.pad[b].midi_note = val & 0x7F;
-          P->shm_dirty = 1;
+          P->view_dirty = 1;
         }
       } else if (a == 5 && b < EP_PADS) {
         /* Pad extras: attack, reso, link, fine start/end (for Auto-Slice), choke, Copy/Swap, Touch Hold */
         if (c == 0) {
           P->core.pad[b].attack = (float)(val > 100 ? 100 : val);
-          P->shm_dirty = 1;
+          P->view_dirty = 1;
         } else if (c == 1) {
           P->core.pad[b].reso = (float)(val > 100 ? 100 : val);
-          P->shm_dirty = 1;
+          P->view_dirty = 1;
         } else if (c == 2) {
           P->core.pad[b].link_pad = (val <= EP_PADS) ? val : 0;
-          P->shm_dirty = 1;
+          P->view_dirty = 1;
         } else if (c == 3) {
           P->core.pad[b].link_mode = val ? EP_LINK_RR : EP_LINK_LAYER;
-          P->shm_dirty = 1;
+          P->view_dirty = 1;
         } else if (c == 4) {
           /* Fine start: 0..240 -> 0..100% (exact 1/4, 1/8, 1/16 fractions!) */
           float pct = ((float)(val > 240 ? 240 : val)) * (100.0f / 240.0f);
           if (pct > 99.0f) pct = 99.0f;
           P->core.pad[b].start = pct;
           if (P->core.pad[b].end <= pct + 0.2f) P->core.pad[b].end = pct + 0.5f > 100.0f ? 100.0f : pct + 0.5f;
-          P->shm_dirty = 1;
+          P->view_dirty = 1;
         } else if (c == 5) {
           /* Fine end: 1..240 -> 0.416..100% */
           int vv = val < 1 ? 1 : (val > 240 ? 240 : val);
@@ -996,10 +1143,10 @@ static void handle_seq_cmd(EkaPads* P, int cmd) {
           if (pct < 1.0f) pct = 1.0f;
           if (pct > 100.0f) pct = 100.0f;
           P->core.pad[b].end = pct;
-          P->shm_dirty = 1;
+          P->view_dirty = 1;
         } else if (c == 6) {
           P->core.pad[b].choke = val > EP_CHOKE_MAX ? EP_CHOKE_MAX : val;
-          P->shm_dirty = 1;
+          P->view_dirty = 1;
         } else if (c == 7) {
           /* Copy Pad b -> dst (preserve dst midi_note) */
           int dst = val & 15;
@@ -1008,7 +1155,7 @@ static void handle_seq_cmd(EkaPads* P, int cmd) {
             P->core.pad[dst] = P->core.pad[b];
             P->core.pad[dst].midi_note = keep_note;
             request_load(P, dst, P->paths[b][0] ? P->paths[b] : NULL);
-            P->shm_dirty = 1;
+            P->view_dirty = 1;
             P->report_next = 0;
           }
         } else if (c == 8) {
@@ -1036,7 +1183,7 @@ static void handle_seq_cmd(EkaPads* P, int cmd) {
             if (P->samples[dst]) { sd.data = P->samples[dst]->data; sd.frames = P->samples[dst]->frames; sd.rate = (float)P->samples[dst]->rate; }
             ep_core_set_source(&P->core, b, P->samples[b] ? &sb : NULL);
             ep_core_set_source(&P->core, dst, P->samples[dst] ? &sd : NULL);
-            P->shm_dirty = 1;
+            P->view_dirty = 1;
             P->report_next = 0;
           }
         } else if (c == 9) {
@@ -1050,35 +1197,35 @@ static void handle_seq_cmd(EkaPads* P, int cmd) {
         if (c == 0) {
           P->core.play_mode = val % EP_PLAY_NMODES;
           P->core.held_mask = 0;
-          P->shm_dirty = 1;
+          P->view_dirty = 1;
         } else if (c == 1) {
           P->core.repeat_div = val % EP_RPT_NMODES;
           P->core.held_mask = 0;
-          P->shm_dirty = 1;
+          P->view_dirty = 1;
         } else if (c == 2) {
           P->core.seq.metro_mode = (val <= 2) ? val : 0;
-          P->shm_dirty = 1;
+          P->view_dirty = 1;
         } else if (c == 3) {
           P->core.seq.countin_en = val ? 1 : 0;
-          P->shm_dirty = 1;
+          P->view_dirty = 1;
         } else if (c == 4) {
           if (ep_seq_undo(&P->core)) {
-            P->shm_dirty = 1;
+            P->view_dirty = 1;
           }
         } else if (c == 5) {
           ep_seq_request_fill(&P->core, val & 7);
-          P->shm_dirty = 1;
+          P->view_dirty = 1;
         } else if (c == 6) {
           P->core.seq.chain_on = val ? 1 : 0;
-          P->shm_dirty = 1;
+          P->view_dirty = 1;
         } else if (c == 7) {
           int cl = val < 1 ? 1 : (val > EP_CHAIN_MAX ? EP_CHAIN_MAX : val);
           P->core.seq.chain_len = cl;
           if (P->core.seq.chain_pos >= cl) P->core.seq.chain_pos = 0;
-          P->shm_dirty = 1;
+          P->view_dirty = 1;
         } else if (c == 8) {
           P->core.seq.chain[b & 7] = (uint8_t)(val & 7);
-          P->shm_dirty = 1;
+          P->view_dirty = 1;
         } else if (c == 9) {
           /* Touch trigger 16-level slot b (0..15) for sel_pad */
           int eff_vel = 110;
@@ -1087,7 +1234,7 @@ static void handle_seq_cmd(EkaPads* P, int cmd) {
           ep_core_hold_start(&P->core, b, P->sel_pad, eff_vel, po, fo);
           if (P->core.seq.mode == EP_SEQ_REC && P->core.seq.countin_rem == 0) {
             ep_seq_record_hit_ex(&P->core, P->sel_pad, eff_vel, (int)lrintf(po), (int)lrintf(fo));
-            P->shm_dirty = 1;
+            P->view_dirty = 1;
             P->seq_notify_dirty = 1;
           }
         } else if (c == 10) {
@@ -1111,25 +1258,25 @@ static void handle_seq_cmd(EkaPads* P, int cmd) {
         } else if (c == 17) {
           P->restore_guard_samples = 0;
           ep_seq_set_mode(&P->core, val);
-          P->shm_dirty = 1;
+          P->view_dirty = 1;
         }
       } else if (a == 7 && b < EP_PADS) {
         /* Pattern generators on active scene for pad b */
         int sc = P->core.seq.scene;
         if (val == 0xFE) {
           ep_seq_rotate_pad(&P->core, sc, b, -1);
-          P->shm_dirty = 1;
+          P->view_dirty = 1;
         } else if (val == 0xFF) {
           ep_seq_rotate_pad(&P->core, sc, b, +1);
-          P->shm_dirty = 1;
+          P->view_dirty = 1;
         } else if (val <= EP_STEPS) {
           ep_seq_euclid_pad(&P->core, sc, b, val, c);
-          P->shm_dirty = 1;
+          P->view_dirty = 1;
         }
       } else if (a < EP_MOD_SLOTS && b < EP_PADS) {
         int v = val > 200 ? 200 : val;
         P->core.pad[b].mod_amt[a] = (float)(v - 100);
-        P->shm_dirty = 1;
+        P->view_dirty = 1;
       }
       break;
     default:
@@ -1191,7 +1338,7 @@ static void handle_patch_set(EkaPads* P, const LV2_Atom_Object* obj) {
     }
     P->have_prev_ctl = 0;
     P->have_prev_steps = 0;
-    P->shm_dirty = 1;
+    P->view_dirty = 1;
     return;
   }
   if (u == P->p_aux_routes && (val->type == P->atom_String || val->type == P->atom_Path)) {
@@ -1221,17 +1368,17 @@ static void handle_patch_set(EkaPads* P, const LV2_Atom_Object* obj) {
     P->learn = iv ? 1 : 0;
   } else if (u == P->p_mute_mask) {
     for (int i = 0; i < EP_PADS; i++) P->core.pad[i].mute = (iv >> i) & 1;
-    P->shm_dirty = 1;
+    P->view_dirty = 1;
     P->seq_notify_dirty = 1;
   } else if (u == P->p_solo_mask) {
     for (int i = 0; i < EP_PADS; i++) P->core.pad[i].solo = (iv >> i) & 1;
-    P->shm_dirty = 1;
+    P->view_dirty = 1;
     P->seq_notify_dirty = 1;
   } else if (u == P->p_pad_end) {
     if (iv < 1) iv = 1;
     if (iv > 100) iv = 100;
     P->core.pad[P->sel_pad].end = (float)iv;
-    P->shm_dirty = 1;
+    P->view_dirty = 1;
     P->seq_notify_dirty = 1;
   } else if (u == P->p_seq_bpm) {
     if (iv < 40) iv = 40;
@@ -1239,6 +1386,10 @@ static void handle_patch_set(EkaPads* P, const LV2_Atom_Object* obj) {
     P->core.seq.bpm = (double)iv;
   } else if (u == P->p_seq_cmd) {
     handle_seq_cmd(P, iv);
+  } else if (u == P->p_view_page) {
+    if (iv < 0) iv = 0;
+    if (iv > 1023) iv = 1023;
+    P->view_req = iv;
   }
 }
 
@@ -1260,7 +1411,7 @@ static void handle_time_position(EkaPads* P, const LV2_Atom_Object* obj) {
   int prev_mode = P->core.seq.mode;
   ep_seq_sync_host(&P->core, bpm, speed > 0.01, beat, (int)lrint(bpb));
   if (P->core.seq.mode != prev_mode) {
-    P->shm_dirty = 1;
+    P->view_dirty = 1;
   }
 }
 
@@ -1379,8 +1530,10 @@ static LV2_Handle instantiate(const LV2_Descriptor* d, double sr, const char* bu
   P->last_any_hit_pad = -1;
   P->follow = 1;
   P->report_next = -1;
-  P->shm_fd = -1;
-  P->shm_dirty = 1;
+  P->view_req = 0;
+  P->data_seq = 1;
+  P->wave_seq = 1;
+  P->view_dirty = 1;
   P->restore_guard_samples = (uint32_t)(sr * 1.5);
   P->prev_perf_reso = 20.0f;
   ep_core_init(&P->core, sr);
@@ -1431,22 +1584,11 @@ static LV2_Handle instantiate(const LV2_Descriptor* d, double sr, const char* bu
   P->p_seq_len     = P->map->map(P->map->handle, EP_URI "#seq_len");
   P->p_seq_data    = P->map->map(P->map->handle, EP_URI "#seq_data");
   P->p_aux_routes  = P->map->map(P->map->handle, EP_URI "#aux_routes");
+  P->p_view_page   = P->map->map(P->map->handle, EP_URI "#view_page");
   P->st_pad_params = P->map->map(P->map->handle, EP_URI "#state_pads");
   P->st_scenes     = P->map->map(P->map->handle, EP_URI "#state_scenes");
 
-  /* Shared memory snapshot for Zynthian widget (same pattern as Eka Roll) */
-  snprintf(P->shm_path, sizeof P->shm_path, "/dev/shm/eka_pads_%d", (int)getpid());
-  P->shm_fd = open(P->shm_path, O_RDWR | O_CREAT | O_TRUNC, 0644);
-  if (P->shm_fd >= 0 && ftruncate(P->shm_fd, (off_t)sizeof(EpShm)) == 0) {
-    void* mp = mmap(NULL, sizeof(EpShm), PROT_READ | PROT_WRITE, MAP_SHARED, P->shm_fd, 0);
-    if (mp != MAP_FAILED) {
-      P->shm = (EpShm*)mp;
-      memset(P->shm, 0, sizeof(EpShm));
-      P->shm->magic = EP_SHM_MAGIC;
-      P->shm->version = EP_SHM_VER;
-      shm_publish(P);
-    }
-  }
+  view_publish(P);
 
   P->aux_jack = ep_aux_jack_create();
   return (LV2_Handle)P;
@@ -1501,9 +1643,22 @@ static void connect_port(LV2_Handle h, uint32_t port, void* data) {
     case P_PERF_BREAK:    P->in_perf_break = (const float*)data; break;
     case P_PERF_REPEAT:   P->in_perf_repeat = (const float*)data; break;
     case P_PERF_16LVL:    P->in_perf_16lvl = (const float*)data; break;
+    case P_OUT_VIEW_A:    P->out_view_a = (float*)data; break;
+    case P_OUT_VIEW_B:    P->out_view_b = (float*)data; break;
+    case P_OUT_VIEW_REQ:  P->out_view_req = (float*)data; break;
+    case P_OUT_DATA_SEQ:  P->out_data_seq = (float*)data; break;
+    case P_OUT_WAVE_SEQ:  P->out_wave_seq = (float*)data; break;
+    case P_OUT_HIT_PACK:  P->out_hit_pack = (float*)data; break;
+    case P_OUT_LIVE_FLAGS: P->out_live_flags = (float*)data; break;
+    case P_OUT_LIVE_SEQ2: P->out_live_seq2 = (float*)data; break;
+    case P_OUT_BPM:       P->out_bpm = (float*)data; break;
+    case P_OUT_BAR_PHASE: P->out_bar_phase = (float*)data; break;
+    case P_OUT_VIEW_META: P->out_view_meta = (float*)data; break;
     default:
       if (port >= P_OUT_LVL0 && port < P_OUT_LVL0 + EP_PADS)
         P->out_lvl[port - P_OUT_LVL0] = (float*)data;
+      else if (port >= P_OUT_VIEW_D0 && port < P_OUT_VIEW_D0 + EP_VIEW_WORDS)
+        P->out_view_d[port - P_OUT_VIEW_D0] = (float*)data;
       break;
   }
 }
@@ -1523,7 +1678,7 @@ static void activate(LV2_Handle h) {
   P->prev_perf_repeat = 0.0f;
   P->prev_perf_16lvl = 0.0f;
   P->restore_guard_samples = (uint32_t)(P->sr * 1.5);
-  P->shm_dirty = 1;
+  P->view_dirty = 1;
 }
 
 static void run(LV2_Handle h, uint32_t nframes) {
@@ -1561,7 +1716,7 @@ static void run(LV2_Handle h, uint32_t nframes) {
       if (fabsf(v - P->prev_ctl[i]) > 1e-4f) {
         P->prev_ctl[i] = v;
         apply_pad_control(&P->core.pad[P->sel_pad], i, v);
-        P->shm_dirty = 1;
+        P->view_dirty = 1;
         P->seq_notify_dirty = 1;
       }
     }
@@ -1671,7 +1826,7 @@ static void run(LV2_Handle h, uint32_t nframes) {
       if (rv >= EP_RPT_NMODES) rv = EP_RPT_NMODES - 1;
       P->core.repeat_div = rv;
       P->core.held_mask = 0;
-      P->shm_dirty = 1;
+      P->view_dirty = 1;
     }
   }
   if (P->in_perf_16lvl) {
@@ -1683,7 +1838,7 @@ static void run(LV2_Handle h, uint32_t nframes) {
       if (pm >= EP_PLAY_NMODES) pm = EP_PLAY_NMODES - 1;
       P->core.play_mode = pm;
       P->core.held_mask = 0;
-      P->shm_dirty = 1;
+      P->view_dirty = 1;
     }
   }
 
@@ -1719,7 +1874,7 @@ static void run(LV2_Handle h, uint32_t nframes) {
           int tp = row * 4 + col;
           if (P->core.pad[tp].midi_note != mn) {
             P->core.pad[tp].midi_note = mn;
-            P->shm_dirty = 1;
+            P->view_dirty = 1;
             P->seq_notify_dirty = 1;
           }
         }
@@ -1733,7 +1888,7 @@ static void run(LV2_Handle h, uint32_t nframes) {
           if (v < 0.05f) v = 0.05f;
           if (v > 20.0f) v = 20.0f;
           P->core.pad[pd].lfo_rate[k] = v;
-          P->shm_dirty = 1;
+          P->view_dirty = 1;
           P->seq_notify_dirty = 1;
         }
       }
@@ -1746,7 +1901,7 @@ static void run(LV2_Handle h, uint32_t nframes) {
           if (v < -100.0f) v = -100.0f;
           if (v > 100.0f) v = 100.0f;
           P->core.pad[pd].mod_amt[k] = v;
-          P->shm_dirty = 1;
+          P->view_dirty = 1;
           P->seq_notify_dirty = 1;
         }
       }
@@ -1759,7 +1914,7 @@ static void run(LV2_Handle h, uint32_t nframes) {
           if (v < 0.0f) v = 0.0f;
           if (v > 100.0f) v = 100.0f;
           P->core.pad[pd].aux[a] = v;
-          P->shm_dirty = 1;
+          P->view_dirty = 1;
           P->seq_notify_dirty = 1;
         }
       }
@@ -1774,7 +1929,7 @@ static void run(LV2_Handle h, uint32_t nframes) {
         int cs = P->core.scenes[sc].pad_start[pd];
         int ns = cs >= ne ? ne - 1 : cs;
         ep_seq_set_pad_range(&P->core, sc, pd, ns, ne);
-        P->shm_dirty = 1;
+        P->view_dirty = 1;
         P->seq_notify_dirty = 1;
       }
     }
@@ -1789,7 +1944,7 @@ static void run(LV2_Handle h, uint32_t nframes) {
         if (ce == 0) ce = EP_STEPS_DEF;
         int ne = ce <= ns ? ns + 1 : ce;
         ep_seq_set_pad_range(&P->core, sc, pd, ns, ne);
-        P->shm_dirty = 1;
+        P->view_dirty = 1;
         P->seq_notify_dirty = 1;
       }
     }
@@ -1826,7 +1981,7 @@ static void run(LV2_Handle h, uint32_t nframes) {
           }
           if (P->core.seq.mode == EP_SEQ_STOP) {
             ep_seq_set_mode(&P->core, EP_SEQ_PLAY);
-            P->shm_dirty = 1;
+            P->view_dirty = 1;
           }
           continue;
         }
@@ -1834,7 +1989,7 @@ static void run(LV2_Handle h, uint32_t nframes) {
           /* MIDI Real-Time Stop */
           if (P->core.seq.mode != EP_SEQ_STOP) {
             ep_seq_set_mode(&P->core, EP_SEQ_STOP);
-            P->shm_dirty = 1;
+            P->view_dirty = 1;
           }
           continue;
         }
@@ -1857,7 +2012,7 @@ static void run(LV2_Handle h, uint32_t nframes) {
           if (P->learn) {
             P->core.pad[P->sel_pad].midi_note = note;
             P->learn = 0;
-            P->shm_dirty = 1;
+            P->view_dirty = 1;
             P->seq_notify_dirty = 1;
             ep_core_trigger(&P->core, P->sel_pad, vel);
           } else if (P->core.play_mode != EP_PLAY_NORMAL) {
@@ -1878,7 +2033,7 @@ static void run(LV2_Handle h, uint32_t nframes) {
                 ep_core_hold_start(&P->core, matched_slot, P->sel_pad, eff_vel, po, fo);
                 if (P->core.seq.mode == EP_SEQ_REC && P->core.seq.countin_rem == 0) {
                   ep_seq_record_hit_ex(&P->core, P->sel_pad, eff_vel, (int)lrintf(po), (int)lrintf(fo));
-                  P->shm_dirty = 1;
+                  P->view_dirty = 1;
                   P->seq_notify_dirty = 1;
                 }
               }
@@ -1892,7 +2047,7 @@ static void run(LV2_Handle h, uint32_t nframes) {
               ep_core_hold_start(&P->core, P->sel_pad, P->sel_pad, vel, po, 0.0f);
               if (P->core.seq.mode == EP_SEQ_REC && P->core.seq.countin_rem == 0) {
                 ep_seq_record_hit_ex(&P->core, P->sel_pad, vel, (int)lrintf(po), 0);
-                P->shm_dirty = 1;
+                P->view_dirty = 1;
                 P->seq_notify_dirty = 1;
               }
             } else if (note >= 52 && note < 57) {
@@ -1936,7 +2091,7 @@ static void run(LV2_Handle h, uint32_t nframes) {
                 ep_core_hold_start(&P->core, p, p, vel, 0.0f, 0.0f);
                 if (P->core.seq.mode == EP_SEQ_REC && P->core.seq.countin_rem == 0) {
                   ep_seq_record_hit(&P->core, p, vel);
-                  P->shm_dirty = 1;
+                  P->view_dirty = 1;
                   P->seq_notify_dirty = 1;
                 }
               }
@@ -1992,16 +2147,13 @@ static void run(LV2_Handle h, uint32_t nframes) {
     if (P->out_lvl[i]) *P->out_lvl[i] = P->core.activity[i];
   }
 
-  shm_publish(P);
+  view_publish(P);
   forge_notify_reports(P);
 }
 
 static void cleanup(LV2_Handle h) {
   EkaPads* P = (EkaPads*)h;
   ep_aux_jack_destroy(P->aux_jack);
-  if (P->shm) munmap(P->shm, sizeof(EpShm));
-  if (P->shm_fd >= 0) close(P->shm_fd);
-  if (P->shm_path[0]) unlink(P->shm_path);
   for (int i = 0; i < EP_PADS; i++) ep_sample_free(P->samples[i]);
   for (int i = 0; i < P->nretired; i++) ep_sample_free(P->retired[i].s);
   free(P);
@@ -2320,8 +2472,8 @@ static LV2_State_Status state_restore(LV2_Handle h, LV2_State_Retrieve_Function 
   }
   P->have_prev_ctl = 0;
   P->have_prev_steps = 0;
-  P->shm_dirty = 1;
-  shm_publish(P);
+  P->view_dirty = 1;
+  view_publish(P);
   P->report_next = 0;
   P->seq_notify_cd = 0;
   return LV2_STATE_SUCCESS;

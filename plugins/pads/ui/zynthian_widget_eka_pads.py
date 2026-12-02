@@ -4,13 +4,10 @@
 # waveform inspector, Auto-Select syncing Zynthian's 4 physical encoders,
 # and 8-scene 16-step sequencer with Overdub and M-VAVE SMC-PAD support.
 
-import glob
 import logging
 import math
-import mmap
 import os
 import struct
-import threading
 import time
 import tkinter
 import tkinter.font
@@ -37,6 +34,17 @@ EP_SHM_HDR_SIZE = struct.calcsize(EP_SHM_HDR_FMT)      # 144 bytes
 EP_PAD_FMT = "<ffffffiffffifiiiffffiiffiiiiiiiiffffffii"
 EP_PAD_SIZE = struct.calcsize(EP_PAD_FMT)              # 160 bytes
 EP_SHM_SIZE = EP_SHM_HDR_SIZE + EP_PADS * EP_PAD_SIZE + EP_SCENES * EP_SCENE_SIZE
+
+# LV2 monitor transport page layout (matches eka_pads.c)
+EP_VIEW_WORDS = 32
+EP_VIEW_BYTES = EP_VIEW_WORDS * 3                      # 96 bytes per page
+EP_VIEW_PAGE_HDR = 0                                   # 2 pages (144 bytes)
+EP_VIEW_PAGE_PAD = 16                                  # 16 * 2 pages (160 bytes each)
+EP_VIEW_PAGE_SCENE = 64                                # 8 * 27 pages (2592 bytes each)
+EP_VIEW_PAGE_WAVE = 512                                # 16 * 6 pages (512 bytes each)
+EP_SCENE_PAGES = 27
+EP_WAVE_PAGES = 6
+EP_VIEW_DATA_SYMS = tuple("out_view_d%d" % i for i in range(EP_VIEW_WORDS))
 
 AUDIO_EXTS = (".wav", ".flac", ".aiff", ".aif", ".ogg", ".mp3")
 PLAY_MODE_NAMES = ("16L", "Chrm", "16Vl", "16Fl")
@@ -118,44 +126,80 @@ def pack_cmd(op, a=0, b=0, c=0, val=0):
     return ((op & 0xF) << 20) | ((a & 0x7) << 17) | ((b & 0xF) << 13) | ((c & 0x1F) << 8) | (val & 0xFF)
 
 
-def read_peaks(path, npeaks=NPEAKS):
-    """Read compact min/max waveform peaks for a drum sample."""
-    try:
-        import numpy as np
-        import soundfile
-        with soundfile.SoundFile(path) as f:
-            frames, ch = f.frames, f.channels
-            if frames <= 0:
-                return []
-            data = f.read(dtype="float32", always_2d=True)
-            n = min(npeaks, frames)
-            bucket = max(1, frames // n)
-            peaks = []
-            for i in range(0, frames, bucket):
-                blk = data[i:i + bucket]
-                if len(blk):
-                    peaks.append((float(blk.min()), float(blk.max())))
-            return peaks[:npeaks]
-    except Exception:
-        pass
-    try:
-        import array
-        import wave
-        with wave.open(path, "rb") as w:
-            ch, frames, width = w.getnchannels(), w.getnframes(), w.getsampwidth()
-            if width != 2 or frames <= 0:
-                return []
-            raw = array.array("h", w.readframes(frames))
-        n = min(npeaks, frames)
-        step = max(1, (frames // n) * ch)
-        peaks = []
-        for i in range(0, len(raw), step):
-            s = raw[i:i + step]
-            if s:
-                peaks.append((min(s) / 32768.0, max(s) / 32768.0))
-        return peaks[:npeaks]
-    except Exception:
-        return []
+class _RetainedCanvas:
+    """Retain Tk canvas items across frames; unchanged frames emit zero Tk calls."""
+
+    def __init__(self, canvas):
+        self.canvas = canvas
+        self.prev = []          # [(iid, typ, coords, kw), ...]
+        self.prev_ops = None    # [(typ, coords, kw), ...]
+        self.ops = []
+
+    def begin(self):
+        self.ops = []
+
+    def _rec(self, typ, args, kw):
+        coords = []
+        for a in args:
+            if isinstance(a, (list, tuple)):
+                coords.extend(round(float(v), 1) for v in a)
+            else:
+                coords.append(round(float(a), 1))
+        self.ops.append((typ, tuple(coords), kw))
+
+    def create_rectangle(self, *a, **kw): self._rec("rectangle", a, kw)
+    def create_oval(self, *a, **kw): self._rec("oval", a, kw)
+    def create_line(self, *a, **kw): self._rec("line", a, kw)
+    def create_polygon(self, *a, **kw): self._rec("polygon", a, kw)
+    def create_arc(self, *a, **kw): self._rec("arc", a, kw)
+    def create_text(self, *a, **kw): self._rec("text", a, kw)
+    def create_image(self, *a, **kw): self._rec("image", a, kw)
+
+    def commit(self):
+        if self.prev_ops is not None and self.ops == self.prev_ops:
+            return False
+        c = self.canvas
+        old = self.prev
+        out = []
+        last = None
+        for i, (typ, coords, kw) in enumerate(self.ops):
+            o = old[i] if i < len(old) else None
+            if o is not None and o[1] == typ and not (set(o[3]) - set(kw)):
+                iid = o[0]
+                if o[2] != coords:
+                    c.coords(iid, *coords)
+                if o[3] != kw:
+                    diff = {k: v for k, v in kw.items() if o[3].get(k) != v}
+                    if diff:
+                        c.itemconfigure(iid, **diff)
+            else:
+                if o is not None:
+                    c.delete(o[0])
+                iid = getattr(c, "create_" + typ)(*coords, **kw)
+                if last is not None:
+                    if hasattr(c, "tag_raise"):
+                        c.tag_raise(iid, last)
+                else:
+                    if hasattr(c, "tag_lower"):
+                        c.tag_lower(iid)
+            out.append((iid, typ, coords, kw))
+            last = iid
+        for o in old[len(out):]:
+            c.delete(o[0])
+        self.prev = out
+        self.prev_ops = list(self.ops)
+        return True
+
+    def reset(self):
+        c = self.canvas
+        for o in self.prev:
+            try:
+                c.delete(o[0])
+            except Exception:
+                pass
+        self.prev = []
+        self.prev_ops = None
+        self.ops = []
 
 
 class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
@@ -164,18 +208,42 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         super().__init__(parent)
         self.tab = 0
         self.last_group = None
-        self.next_update = 0.0
 
-        self.mm = None
-        self.mm_path = None
         self.shm_seq = -1
         self.shm_hdr = None
         self.last_shm_mode = -1
         self.last_shm_learn = 0
         self.last_hit_seq = 0
         self.len_dragged = False
-        self.pads_data = None      # list of 16 tuples (pitch, decay, filter, level, start, end, mode, punch, drive, pan, vel_sens, choke, send, mute, solo, midi_note)
-        self.scenes_data = None    # bytes of length 8*16*16*2
+        self.pads_data = None      # list of 16 tuples (EpPadParams)
+        self.scenes_data = None    # bytes of length 8*2592
+
+        # LV2 paged monitor client state
+        self._live_data_seq = 0
+        self._live_wave_seq = 0
+        self._last_view_pub_seq = 0
+        self._last_view_req = -1
+        self._hdr_pages = {}
+        self._hdr_meta = 0
+        self._hdr_synced_seq = 0
+        self._pad_pages = [{} for _ in range(EP_PADS)]
+        self._pad_meta = [0] * EP_PADS
+        self._pad_synced_seq = [0] * EP_PADS
+        self._scene_pages = [{} for _ in range(EP_SCENES)]
+        self._scene_meta = [0] * EP_SCENES
+        self._scene_synced_seq = [0] * EP_SCENES
+        self._scenes_buf = bytearray(EP_SCENES * EP_SCENE_SIZE)
+        for _sc in range(EP_SCENES):
+            _base = _sc * EP_SCENE_SIZE + EP_PADS * EP_STEPS * 5
+            for _p in range(EP_PADS):
+                self._scenes_buf[_base + EP_PADS + _p] = 16
+        self._wave_pages = [{} for _ in range(EP_PADS)]
+        self._wave_meta = [0] * EP_PADS
+        self._pad_wave_seq = [0] * EP_PADS
+        self.pad_peaks = [None] * EP_PADS
+        self.pad_peaks_gen = [0] * EP_PADS
+        self._want_wave_pad = 0
+        self._pending_export_scene = None
 
         self.sel_pad = 0
         self.sel_step = 0
@@ -211,8 +279,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         self.last_synced_scene = -1
         self.copy_src = -1         # >=0 when waiting for user to tap destination scene
 
-        self.peak_cache = {}       # path -> peaks list
-        self.peak_loading = set()
+        self.peak_cache = {}       # path -> peaks list (populated from LV2 worker peaks)
 
         self.hit_boxes = []        # list of (x0, y0, x1, y1, action, arg)
         self.drag_info = None      # ("bpm"|"step", arg, start_y, start_val)
@@ -220,7 +287,6 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         self.aux_targets = [None, None, None, None]  # [(target_id, label, (port_l, port_r)) or None, ...]
         self.last_aux_routes_str = None
         self.next_aux_check = 0.0
-        self._aux_bg_after = None
         self._own_jclient = None
         self.toast = ""
         self.toast_until = 0.0
@@ -239,19 +305,75 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             self, highlightthickness=0, relief="flat",
             bg=zynthian_gui_config.color_bg
         )
+        self.cv = _RetainedCanvas(self.widget_canvas)
         self.widget_canvas.grid(sticky="news")
         self.widget_canvas.bind("<ButtonPress-1>", self._on_press)
         self.widget_canvas.bind("<B1-Motion>", self._on_motion)
         self.widget_canvas.bind("<ButtonRelease-1>", self._on_release)
-        self._schedule_aux_bg()
+
+    def _cancel_all_holds(self):
+        self._cancel_choke_hold()
+        self._cancel_wave_hold()
+        self._cancel_step_hold()
+        if self._scene_hold_after is not None:
+            try:
+                self.after_cancel(self._scene_hold_after)
+            except Exception:
+                pass
+            self._scene_hold_after = None
+
+    def _cleanup_gestures(self):
+        self._cancel_all_holds()
+        self._release_momentary_fx()
+        self.drag_info = None
+        self.step_drag_override = None
+        self.notes_drag_override = None
+        self._pending_export_scene = None
+
+    def _reset_view_state(self):
+        self.shm_seq = -1
+        self.shm_hdr = None
+        self.last_shm_mode = -1
+        self.last_shm_learn = 0
+        self.last_hit_seq = 0
+        self.pads_data = None
+        self.scenes_data = None
+        self._live_data_seq = 0
+        self._live_wave_seq = 0
+        self._last_view_pub_seq = 0
+        self._last_view_req = -1
+        self._hdr_pages.clear()
+        self._hdr_meta = 0
+        self._hdr_synced_seq = 0
+        for p in range(EP_PADS):
+            self._pad_pages[p].clear()
+            self._pad_meta[p] = 0
+            self._pad_synced_seq[p] = 0
+            self._wave_pages[p].clear()
+            self._wave_meta[p] = 0
+            self._pad_wave_seq[p] = 0
+            self.pad_peaks[p] = None
+            self.pad_peaks_gen[p] = 0
+        for sc in range(EP_SCENES):
+            self._scene_pages[sc].clear()
+            self._scene_meta[sc] = 0
+            self._scene_synced_seq[sc] = 0
+        self.peak_cache.clear()
+        self.last_synced_pad = -1
+        self.last_synced_scene = -1
+        self.last_synced_row_notes = None
+        self.cv.reset()
 
     def set_processor(self, processor):
         prev = getattr(self, "processor", None)
+        if processor is not prev:
+            self._cleanup_gestures()
         if hasattr(super(), "set_processor"):
             super().set_processor(processor)
         else:
             self.processor = processor
         if processor is not prev:
+            self._reset_view_state()
             self.aux_targets = [None, None, None, None]
             self.last_aux_routes_str = None
             self.next_aux_check = 0.0
@@ -265,44 +387,21 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         if self.processor:
             self._ensure_aux_routes()
 
+    def hide(self):
+        self._cleanup_gestures()
+        if hasattr(super(), "hide"):
+            super().hide()
+
     def destroy(self):
-        if self._aux_bg_after is not None:
+        self._cleanup_gestures()
+        if self._own_jclient is not None:
             try:
-                self.after_cancel(self._aux_bg_after)
+                self._own_jclient.close()
             except Exception:
                 pass
-            self._aux_bg_after = None
+            self._own_jclient = None
         if hasattr(super(), "destroy"):
             super().destroy()
-
-    def _schedule_aux_bg(self):
-        if self._aux_bg_after is not None:
-            return
-        try:
-            self._aux_bg_after = self.after(500, self._aux_bg_tick)
-        except Exception:
-            self._aux_bg_after = None
-
-    def _aux_bg_tick(self):
-        self._aux_bg_after = None
-        try:
-            if hasattr(self, "winfo_exists") and not self.winfo_exists():
-                return
-        except Exception:
-            return
-        try:
-            if self.processor:
-                self._ensure_aux_routes()
-        except Exception as e:
-            logging.debug("Eka Pads widget: aux bg tick error => %s", e)
-        self._schedule_aux_bg()
-
-    def update(self):
-        now = time.monotonic()
-        if now < self.next_update:
-            return
-        self.next_update = now + UPDATE_PERIOD
-        super().update()
 
     def on_size(self, event):
         if not super().on_size(event):
@@ -310,62 +409,238 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         self.widget_canvas.grid(row=0, column=0, sticky="news")
         self.refresh_gui()
 
-    # ---------- SHM & Zynthian Controller Access ----------
+    # ---------- LV2 Monitor View Transport & Zynthian Controller Access ----------
 
-    def _open_mm(self):
-        path = None
-        try:
-            pid = self.processor.engine.proc.pid
-            path = "/dev/shm/eka_pads_%d" % pid
-        except Exception:
-            files = glob.glob("/dev/shm/eka_pads_*")
-            if len(files) == 1:
-                path = files[0]
-        if not path or not os.path.exists(path):
+    def _default_hdr_list(self):
+        return [
+            EP_SHM_MAGIC, 12, 0,
+            0, 1, 0, 0, 0, -1, -1,
+            120.0, 50.0, 100,
+            0, 0, 25, 0, 0,
+            0, 0, 0, 0, 0, 0, -1, 0, 4, 0,
+            0.0, 0x32102100,
+            0, 0, 0.0, 20.0, 0, 0.0,
+        ]
+
+    def _merge_live_monitors(self):
+        m = self.monitors or {}
+        if "out_data_seq" not in m and "out_live_flags" not in m:
             return False
-        if path == self.mm_path and self.mm:
-            return True
-        try:
-            if self.mm:
-                self.mm.close()
-            with open(path, "rb") as f:
-                self.mm = mmap.mmap(f.fileno(), EP_SHM_SIZE, access=mmap.ACCESS_READ)
-            self.mm_path = path
-            return True
-        except Exception as e:
-            logging.debug("Eka Pads widget: mmap failed => %s", e)
+        data_seq = int(round(float(m.get("out_data_seq", 0.0)))) & 0xFFFFFF
+        wave_seq = int(round(float(m.get("out_wave_seq", 0.0)))) & 0xFFFFFF
+        if data_seq > 0:
+            self._live_data_seq = data_seq
+        if wave_seq > 0:
+            self._live_wave_seq = wave_seq
+
+        if self._reset_wait_seq is not None:
+            if (data_seq > 0 and data_seq != self._reset_wait_seq) or time.monotonic() >= self._reset_wait_until:
+                self._reset_wait_seq = None
+            else:
+                return True
+
+        h = list(self.shm_hdr) if (self.shm_hdr and len(self.shm_hdr) >= 36) else self._default_hdr_list()
+        if data_seq > 0:
+            h[2] = data_seq
+        if "out_sel_pad" in m:
+            h[3] = int(round(float(m["out_sel_pad"])))
+        if "out_seq_scene" in m:
+            h[7] = int(round(float(m["out_seq_scene"])))
+        if "out_seq_pend" in m:
+            h[8] = int(round(float(m["out_seq_pend"])))
+        if "out_seq_step" in m:
+            h[9] = int(round(float(m["out_seq_step"])))
+        if "out_bpm" in m:
+            h[10] = float(m["out_bpm"])
+        if "out_hit_pack" in m:
+            hp = int(round(float(m["out_hit_pack"]))) & 0xFFFFFF
+            h[13] = hp & 0xFFFFF
+            h[14] = (hp >> 20) & 0xF
+        if "out_live_flags" in m:
+            fl = int(round(float(m["out_live_flags"]))) & 0xFFFFFF
+            h[6] = fl & 3
+            h[4] = (fl >> 2) & 1
+            h[5] = (fl >> 3) & 1
+            h[30] = (fl >> 4) & 0xF
+            h[31] = (fl >> 8) & 0xF
+            h[34] = (fl >> 12) & 0x3F
+            h[18] = (fl >> 18) & 3
+            h[19] = (fl >> 20) & 7
+            h[23] = (fl >> 23) & 1
+        if "out_live_seq2" in m:
+            s2 = int(round(float(m["out_live_seq2"]))) & 0xFFFFFF
+            h[22] = s2 & 0x1F
+            h[24] = ((s2 >> 5) & 0xF) - 1
+            h[25] = (s2 >> 9) & 1
+            h[26] = max(1, min(8, (s2 >> 10) & 0xF))
+            h[27] = (s2 >> 14) & 7
+            h[20] = (s2 >> 17) & 3
+            h[21] = (s2 >> 19) & 1
+        if "out_bar_phase" in m:
+            h[35] = float(m["out_bar_phase"])
+        self.shm_hdr = tuple(h)
+        if data_seq > 0:
+            self.shm_seq = data_seq
+        return True
+
+    def _consume_view_packet(self):
+        m = self.monitors or {}
+        if "out_view_a" not in m or "out_view_b" not in m:
             return False
+        va = int(round(float(m.get("out_view_a", -1.0))))
+        vb = int(round(float(m.get("out_view_b", -1.0))))
+        if va <= 0 or va != vb:
+            return False
+        req = int(round(float(m.get("out_view_req", -1.0))))
+        meta = int(round(float(m.get("out_view_meta", 0.0)))) & 0xFFFFFF
+        if req < 0:
+            return False
+        raw = bytearray(EP_VIEW_BYTES)
+        for i, sym in enumerate(EP_VIEW_DATA_SYMS):
+            w = int(round(float(m.get(sym, 0.0)))) & 0xFFFFFF
+            raw[3 * i] = w & 0xFF
+            raw[3 * i + 1] = (w >> 8) & 0xFF
+            raw[3 * i + 2] = (w >> 16) & 0xFF
+        chunk = bytes(raw)
+        self._last_view_pub_seq = va
+
+        if EP_VIEW_PAGE_HDR <= req < EP_VIEW_PAGE_HDR + 2:
+            sub = req - EP_VIEW_PAGE_HDR
+            if meta != self._hdr_meta:
+                self._hdr_pages.clear()
+                self._hdr_meta = meta
+            self._hdr_pages[sub] = chunk
+            if len(self._hdr_pages) == 2:
+                buf = (self._hdr_pages[0] + self._hdr_pages[1])[:EP_SHM_HDR_SIZE]
+                hdr = struct.unpack_from(EP_SHM_HDR_FMT, buf, 0)
+                if hdr[0] == EP_SHM_MAGIC:
+                    self._hdr_synced_seq = meta
+                    if self._reset_wait_seq is None:
+                        self.shm_hdr = hdr
+                        self._merge_live_monitors()
+        elif EP_VIEW_PAGE_PAD <= req < EP_VIEW_PAGE_PAD + EP_PADS * 2:
+            pad = (req - EP_VIEW_PAGE_PAD) // 2
+            sub = (req - EP_VIEW_PAGE_PAD) % 2
+            if meta != self._pad_meta[pad]:
+                self._pad_pages[pad].clear()
+                self._pad_meta[pad] = meta
+            self._pad_pages[pad][sub] = chunk
+            if len(self._pad_pages[pad]) == 2:
+                buf = (self._pad_pages[pad][0] + self._pad_pages[pad][1])[:EP_PAD_SIZE]
+                ptup = struct.unpack_from(EP_PAD_FMT, buf, 0)
+                if self.pads_data is None:
+                    self.pads_data = [self._default_pad_tuple(i) for i in range(EP_PADS)]
+                self.pads_data[pad] = ptup
+                self._pad_synced_seq[pad] = meta
+        elif EP_VIEW_PAGE_SCENE <= req < EP_VIEW_PAGE_SCENE + EP_SCENES * EP_SCENE_PAGES:
+            sc = (req - EP_VIEW_PAGE_SCENE) // EP_SCENE_PAGES
+            sub = (req - EP_VIEW_PAGE_SCENE) % EP_SCENE_PAGES
+            if meta != self._scene_meta[sc]:
+                self._scene_pages[sc].clear()
+                self._scene_meta[sc] = meta
+            self._scene_pages[sc][sub] = chunk
+            if len(self._scene_pages[sc]) == EP_SCENE_PAGES:
+                sbuf = b"".join(self._scene_pages[sc][k] for k in range(EP_SCENE_PAGES))[:EP_SCENE_SIZE]
+                off = sc * EP_SCENE_SIZE
+                self._scenes_buf[off:off + EP_SCENE_SIZE] = sbuf
+                self.scenes_data = bytes(self._scenes_buf)
+                self._scene_synced_seq[sc] = meta
+        elif EP_VIEW_PAGE_WAVE <= req < EP_VIEW_PAGE_WAVE + EP_PADS * EP_WAVE_PAGES:
+            pad = (req - EP_VIEW_PAGE_WAVE) // EP_WAVE_PAGES
+            sub = (req - EP_VIEW_PAGE_WAVE) % EP_WAVE_PAGES
+            if meta == 0:
+                self._wave_pages[pad].clear()
+                self._wave_meta[pad] = 0
+                self.pad_peaks[pad] = []
+                self.pad_peaks_gen[pad] = 0
+                self._pad_wave_seq[pad] = self._live_wave_seq
+            else:
+                if meta != self._wave_meta[pad]:
+                    self._wave_pages[pad].clear()
+                    self._wave_meta[pad] = meta
+                self._wave_pages[pad][sub] = chunk
+                if len(self._wave_pages[pad]) == EP_WAVE_PAGES:
+                    wbuf = b"".join(self._wave_pages[pad][k] for k in range(EP_WAVE_PAGES))[:NPEAKS * 2]
+                    vals = struct.unpack("<%db" % (NPEAKS * 2), wbuf)
+                    peaks = [(vals[2 * i] / 127.0, vals[2 * i + 1] / 127.0) for i in range(NPEAKS)]
+                    self.pad_peaks[pad] = peaks
+                    self.pad_peaks_gen[pad] = meta
+                    self._pad_wave_seq[pad] = self._live_wave_seq
+                    ppath = self._pad_path(pad)
+                    if ppath:
+                        self.peak_cache[ppath] = peaks
+        return True
+
+    def _next_view_page(self):
+        dseq = self._live_data_seq
+        wseq = self._live_wave_seq
+        if dseq <= 0:
+            return None
+
+        # 1. Header (2 pages)
+        if self._hdr_synced_seq != dseq:
+            for sub in range(2):
+                if self._hdr_meta != dseq or sub not in self._hdr_pages:
+                    return EP_VIEW_PAGE_HDR + sub
+
+        # 2. Pending sequencer export scene (highest priority when user triggered Export)
+        if self._pending_export_scene is not None:
+            sc = self._pending_export_scene & 7
+            if self._scene_synced_seq[sc] != dseq:
+                for sub in range(EP_SCENE_PAGES):
+                    if self._scene_meta[sc] != dseq or sub not in self._scene_pages[sc]:
+                        return EP_VIEW_PAGE_SCENE + sc * EP_SCENE_PAGES + sub
+
+        # 3. Selected pad params (2 pages)
+        sp = self.sel_pad & 15
+        if self._pad_synced_seq[sp] != dseq:
+            for sub in range(2):
+                if self._pad_meta[sp] != dseq or sub not in self._pad_pages[sp]:
+                    return EP_VIEW_PAGE_PAD + sp * 2 + sub
+
+        # 4. Active waveform peaks (6 pages, or 1 page if empty)
+        wp = (self.sample_popup if self.sample_popup is not None else self._want_wave_pad) & 15
+        if wseq > 0 and self._pad_wave_seq[wp] != wseq:
+            for sub in range(EP_WAVE_PAGES):
+                if sub not in self._wave_pages[wp]:
+                    return EP_VIEW_PAGE_WAVE + wp * EP_WAVE_PAGES + sub
+
+        # 5. Active scene (27 pages)
+        cur_sc = (self.shm_hdr[7] if self.shm_hdr else 0) & 7
+        if self._scene_synced_seq[cur_sc] != dseq:
+            for sub in range(EP_SCENE_PAGES):
+                if self._scene_meta[cur_sc] != dseq or sub not in self._scene_pages[cur_sc]:
+                    return EP_VIEW_PAGE_SCENE + cur_sc * EP_SCENE_PAGES + sub
+
+        # 6. Remaining 15 pads (2 pages each)
+        for p in range(EP_PADS):
+            if self._pad_synced_seq[p] != dseq:
+                for sub in range(2):
+                    if self._pad_meta[p] != dseq or sub not in self._pad_pages[p]:
+                        return EP_VIEW_PAGE_PAD + p * 2 + sub
+
+        # 7. Remaining scenes in background
+        for sc in range(EP_SCENES):
+            if self._scene_synced_seq[sc] != dseq:
+                for sub in range(EP_SCENE_PAGES):
+                    if self._scene_meta[sc] != dseq or sub not in self._scene_pages[sc]:
+                        return EP_VIEW_PAGE_SCENE + sc * EP_SCENE_PAGES + sub
+
+        return None
+
+    def _read_lv2_view(self):
+        has_live = self._merge_live_monitors()
+        self._consume_view_packet()
+        if not has_live:
+            return False
+        nxt = self._next_view_page()
+        if nxt is not None and nxt != self._last_view_req:
+            self._last_view_req = nxt
+            self._zset("view_page", nxt)
+        return True
 
     def _read_shm(self):
-        if not self._open_mm():
-            return False
-        try:
-            buf = self.mm[:EP_SHM_SIZE]
-            if len(buf) < EP_SHM_SIZE:
-                return False
-            hdr = struct.unpack_from(EP_SHM_HDR_FMT, buf, 0)
-            if hdr[0] != EP_SHM_MAGIC:
-                return False
-            seq = hdr[2]
-            if self._reset_wait_seq is not None:
-                if seq != self._reset_wait_seq or time.monotonic() >= self._reset_wait_until:
-                    self._reset_wait_seq = None
-                else:
-                    return True
-            self.shm_hdr = hdr
-            if seq != self.shm_seq or self.pads_data is None:
-                self.shm_seq = seq
-                off = EP_SHM_HDR_SIZE
-                pads = []
-                for _ in range(EP_PADS):
-                    pads.append(struct.unpack_from(EP_PAD_FMT, buf, off))
-                    off += EP_PAD_SIZE
-                self.pads_data = pads
-                self.scenes_data = buf[off:off + EP_SCENES * EP_SCENE_SIZE]
-            return True
-        except Exception as e:
-            logging.debug("Eka Pads widget: shm read error => %s", e)
-            return False
+        return self._read_lv2_view()
 
     def _step_get_raw(self, scene, pad, step):
         if not self.scenes_data:
@@ -1006,8 +1281,18 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         return total, events, capped
 
     def _export_to_zynseq(self, scene):
-        self._read_shm()
-        total_steps, events, capped = self._build_export_events(scene)
+        self._read_lv2_view()
+        sc = scene & 7
+        if self._live_data_seq > 0 and self._scene_synced_seq[sc] != self._live_data_seq:
+            self._pending_export_scene = sc
+            self._toast("Syncing Scene %s for export..." % SCENE_NAMES[sc], secs=2.5)
+            nxt = self._next_view_page()
+            if nxt is not None and nxt != self._last_view_req:
+                self._last_view_req = nxt
+                self._zset("view_page", nxt)
+            return
+        self._pending_export_scene = None
+        total_steps, events, capped = self._build_export_events(sc)
         if total_steps <= 0 or not events:
             self._toast("Export: Scene %s is empty" % SCENE_NAMES[scene & 7])
             return
@@ -1139,7 +1424,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             nxt = files[0] if delta >= 0 else files[-1]
         full = os.path.join(folder, nxt)
         self._zset("sample%d" % (pad_idx + 1), full)
-        self._ensure_peaks(full)
+        self._ensure_peaks(full, pad_idx)
         self._send_cmd(CMD_TRIG_PAD, b=pad_idx, val=110)
         self._toast("P%d: %s" % (pad_idx + 1, short_sample_name(full, pad_idx)), secs=1.8)
 
@@ -1200,13 +1485,22 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                 self._zset("sample%d" % (i + 1), "_")
         self._toast("Loaded %d pads from %s" % (n, os.path.basename(folder_path)), secs=2.5)
 
-    def _compute_slices(self, path, mode, sens):
+    def _get_pad_peaks(self, pad_idx, path=None):
+        if pad_idx is not None and 0 <= pad_idx < EP_PADS:
+            pk = self.pad_peaks[pad_idx]
+            if pk is not None:
+                return pk
+        if path:
+            return self.peak_cache.get(path)
+        return None
+
+    def _compute_slices(self, path, mode, sens, pad_idx=None):
         """Return list of (start_pct, end_pct) tuples in [0..100] for Auto-Slice."""
         if mode in (0, 1, 2):
             n = (4, 8, 16)[mode]
             return [(i * 100.0 / n, (i + 1) * 100.0 / n) for i in range(n)]
-        # Mode 3: Transient onset detection from cached peaks
-        peaks = self.peak_cache.get(path) or read_peaks(path)
+        # Mode 3: Transient onset detection from LV2 worker peaks
+        peaks = self._get_pad_peaks(pad_idx, path)
         if not peaks or len(peaks) < 8:
             return [(i * 100.0 / 8.0, (i + 1) * 100.0 / 8.0) for i in range(8)]
         env = [max(abs(mn), abs(mx)) for (mn, mx) in peaks]
@@ -1246,7 +1540,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         if not path:
             self._toast("Load a sample first", secs=2.0)
             return
-        slices = self._compute_slices(path, self.slice_mode, self.slice_sens)
+        slices = self._compute_slices(path, self.slice_mode, self.slice_sens, pad_idx=src_pad)
         base_pad = 0 if self.slice_from_p1 else src_pad
         applied = 0
         for i, (sp, ep) in enumerate(slices):
@@ -1416,19 +1710,16 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         self.last_synced_pad = 0
         self.last_synced_scene = 0
         self.peak_cache.clear()
+        for p in range(EP_PADS):
+            self.pad_peaks[p] = None
+            self.pad_peaks_gen[p] = 0
+            self._pad_wave_seq[p] = 0
+            self._wave_pages[p].clear()
         self._toast("All reset to default")
 
-    def _ensure_peaks(self, path):
-        if not path or path in self.peak_cache or path in self.peak_loading:
-            return
-        self.peak_loading.add(path)
-
-        def worker():
-            pk = read_peaks(path)
-            self.peak_cache[path] = pk
-            self.peak_loading.discard(path)
-
-        threading.Thread(target=worker, daemon=True, name="eka_pads_peaks").start()
+    def _ensure_peaks(self, path, pad_idx=None):
+        if pad_idx is not None and 0 <= pad_idx < EP_PADS:
+            self._want_wave_pad = pad_idx
 
     # ---------- Tab <-> Knob Page Sync ----------
 
@@ -1518,9 +1809,14 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             if row_notes != self.last_synced_row_notes:
                 self._sync_note_encoders(row)
 
+        if self._pending_export_scene is not None and self._live_data_seq > 0:
+            psc = self._pending_export_scene & 7
+            if self._scene_synced_seq[psc] == self._live_data_seq:
+                self._export_to_zynseq(psc)
+
         w, h = max(int(self.width), 160), max(int(self.height), 120)
-        c = self.widget_canvas
-        c.delete("all")
+        c = self.cv
+        c.begin()
         self.hit_boxes = []
 
         fam = zynthian_gui_config.font_family
@@ -1546,6 +1842,8 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             ty0 = h - max(28, fs * 2 + 10)
             c.create_rectangle(tx0, ty0, tx0 + tw, h - 4, fill="#1b3a2b", outline="#40c057", width=2)
             c.create_text(w / 2, (ty0 + h - 4) / 2, text=self.toast, fill="#e6fcf5", font=(fam, fs, "bold"))
+
+        c.commit()
 
     def _add_btn(self, c, x0, y0, x1, y1, text, fill, fg, fam, fs, action, arg=None, outline="#444450"):
         c.create_rectangle(x0, y0, x1, y1, fill=fill, outline=outline)
@@ -2114,9 +2412,9 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
 
             c.create_rectangle(px0, py0, px1, py1, fill=bg, outline=outline, width=2 if is_sel else 1)
             c.create_rectangle(px0 + 1, py0 + 1, px1 - 1, py0 + 5, fill=accent if not mute else "#444444", width=0)
-            if lvl > 0.02:
-                bar_w = max(2, int((px1 - px0 - 4) * min(lvl, 1.0)))
-                c.create_rectangle(px0 + 2, py1 - 4, px0 + 2 + bar_w, py1 - 1, fill="#ffd43b", width=0)
+            bar_w = max(2, int((px1 - px0 - 4) * min(lvl, 1.0))) if lvl > 0.02 else 2
+            c.create_rectangle(px0 + 2, py1 - 4, px0 + 2 + bar_w, py1 - 1, fill="#ffd43b", width=0,
+                               state="normal" if lvl > 0.02 else "hidden")
 
             name = short_sample_name(self._pad_path(p), p)
             c.create_text((px0 + px1) / 2, (py0 + py1) / 2 + 1, text=name,
@@ -2124,10 +2422,10 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             c.create_text(px0 + 3, py0 + 7, anchor="nw", text=str(p + 1), fill="#9090a0", font=(fam, max(6, fsmall - 1)))
             link_b = (("R%d" if lmode else "L%d") % lpad) if lpad > 0 else ""
             badge = ("S" if solo else "") + ("M" if mute else "") + (("C%d" % choke) if choke > 0 else "") + link_b
-            if badge:
-                c.create_text(px1 - 3, py0 + 7, anchor="ne", text=badge,
-                              fill="#ffd43b" if solo else ("#ff6b6b" if mute else "#66d9e8"),
-                              font=(fam, max(6, fsmall - 1)))
+            c.create_text(px1 - 3, py0 + 7, anchor="ne", text=badge,
+                          fill="#ffd43b" if solo else ("#ff6b6b" if mute else "#66d9e8"),
+                          font=(fam, max(6, fsmall - 1)),
+                          state="normal" if badge else "hidden")
             self.hit_boxes.append((px0, py0, px1, py1, "pad", p))
 
         # ---- Right: Selected Pad Inspector + Waveform + Scene Bar ----
@@ -2170,8 +2468,8 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         c.create_rectangle(rx0, wy0, rx1, wy1, fill="#111116", outline="#383844")
         path = self._pad_path(self.sel_pad)
         if path:
-            self._ensure_peaks(path)
-            peaks = self.peak_cache.get(path)
+            self._ensure_peaks(path, self.sel_pad)
+            peaks = self._get_pad_peaks(self.sel_pad, path)
             if peaks:
                 n = len(peaks)
                 mid = (wy0 + wy1) * 0.5
@@ -2436,10 +2734,10 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         wh = max(46, int(body_h * 0.25))
         c.create_rectangle(ix0, y, ix1, y + wh, fill="#111116", outline="#383844")
         path = self._pad_path(p)
-        slices = self._compute_slices(path, self.slice_mode, self.slice_sens) if path else []
+        slices = self._compute_slices(path, self.slice_mode, self.slice_sens, pad_idx=p) if path else []
         if path:
-            self._ensure_peaks(path)
-            peaks = self.peak_cache.get(path)
+            self._ensure_peaks(path, p)
+            peaks = self._get_pad_peaks(p, path)
             if peaks:
                 n = len(peaks)
                 mid = y + wh * 0.5

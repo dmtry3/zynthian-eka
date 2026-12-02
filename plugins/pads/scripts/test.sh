@@ -16,6 +16,8 @@ gcc $OPT -Wall -Wextra $(pkg-config --cflags lv2) -o "$ROOT/build_test/test_plug
 "$ROOT/build_test/test_core" "$ROOT/samples"
 "$ROOT/build_test/test_plugin" "$ROOT/build/eka-pads.lv2/eka_pads.so" "$ROOT/samples/01_kick.wav"
 python3 "$ROOT/test/test_widget.py" "$ROOT/ui/zynthian_widget_eka_pads.py"
+python3 "$ROOT/../../tools/check-pads-transport.py"
+python3 "$ROOT/../../tools/check-pads-widget.py"
 
 # Test optional SMC-PAD patch script against a temporary mock Zynthian driver
 TMP_UI="$(mktemp -d)"

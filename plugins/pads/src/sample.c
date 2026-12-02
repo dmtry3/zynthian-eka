@@ -104,6 +104,36 @@ EpSample* ep_sample_load(const char* path, double max_seconds, int* err) {
   s->channels = ch;
   s->rate = info.samplerate;
   s->peak = pk;
+  int np = (n < EP_PEAKS) ? (int)n : EP_PEAKS;
+  s->npeaks = np;
+  memset(s->peaks, 0, sizeof s->peaks);
+  for (int i = 0; i < np; i++) {
+    int64_t a = ((int64_t)i * n) / np;
+    int64_t b = ((int64_t)(i + 1) * n) / np;
+    if (b <= a) b = a + 1;
+    if (b > n) b = n;
+    float mn = 1.0f, mx = -1.0f;
+    for (int64_t fidx = a; fidx < b; fidx++) {
+      float vl = d[2 * fidx];
+      float vr = d[2 * fidx + 1];
+      if (vl < mn) mn = vl;
+      if (vr < mn) mn = vr;
+      if (vl > mx) mx = vl;
+      if (vr > mx) mx = vr;
+    }
+    if (mn < -1.0f) mn = -1.0f;
+    if (mn > 1.0f) mn = 1.0f;
+    if (mx < -1.0f) mx = -1.0f;
+    if (mx > 1.0f) mx = 1.0f;
+    long qmn = lrintf(mn * 127.0f);
+    long qmx = lrintf(mx * 127.0f);
+    if (qmn < -127) qmn = -127;
+    if (qmn > 127) qmn = 127;
+    if (qmx < -127) qmx = -127;
+    if (qmx > 127) qmx = 127;
+    s->peaks[2 * i]     = (int8_t)qmn;
+    s->peaks[2 * i + 1] = (int8_t)qmx;
+  }
   strcpy(s->path, path);
 
 out:
