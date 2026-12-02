@@ -297,14 +297,17 @@ Snapshots work too: Zynthian saves the controls and the pattern.
 
 What is not saved: the grown mutation (step drift and the note loop). It lives only while the plugin runs.
 
+Unchanged widget frames send no Canvas commands. Pads and XY release on hide;
+external controller edits are preserved. Transport synchronization continues while hidden.
+
 ## Build and test without a Zynthian
 
-Needs `gcc`, `pkg-config`, `lv2-dev` (and `python3-tk` for the widget preview).
+Needs `gcc`, `pkg-config`, `lv2-dev` and Python 3.
 
 ```bash
 ./scripts/build.sh               # build/eka-bloom.lv2
 ./scripts/test.sh                # tests of the arpeggiator logic (src/arp_core.c, no LV2)
-python3 test/widget_preview.py   # widget touch scenarios; --show opens a window
+python3 ../../tools/check-bloom-widget.py  # headless widget gestures and rendering
 python3 scripts/gen_presets.py   # regenerate lv2/presets.ttl and lv2/manifest.ttl
 ```
 

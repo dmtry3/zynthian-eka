@@ -118,11 +118,18 @@ class zynthian_widget_eka_bloom(zynthian_widget_base.zynthian_widget_base):
 
     def __init__(self, parent):
         super().__init__(parent)
+        self._item_coords = {}
+        self._item_options = {}
+        self._layers = {}
+        self._building = {}
+        self._reorder = {}
+        self._layer_order = {}
         self.mmw = None
         self.mmw_path = None
         self.latch_box = (0, 0, 0, 0)
         self._was_rolling = None
-        self.after(300, self._zs_tick)
+        self._alive = True
+        self.zs_job = self.after(300, self._zs_tick)
         self.rows = max(2, self.rows - 1)
         self.lane = 0
         self.drag = None             # (lane, last column, last y) while a finger is on the grid
@@ -133,6 +140,7 @@ class zynthian_widget_eka_bloom(zynthian_widget_base.zynthian_widget_base):
         self.mm_path = None
         self.font_cache = {}         # (family, size, text) -> width in pixels
         self.view = "steps"          # "steps" (editor), "roll" or "play", by the knob page
+        self.touch_values = {}
         self.touch = None            # Play: "pad" or "xy" while a finger is down
         self.scale_boxes = []        # Scale: (x0, y0, x1, y1, kind, value) of what a tap can hit
         self.last_group = None       # knob page (port group symbol) seen on the previous redraw
@@ -144,6 +152,95 @@ class zynthian_widget_eka_bloom(zynthian_widget_base.zynthian_widget_base):
         self.widget_canvas.bind("<B1-Motion>", self._on_motion)
         self.widget_canvas.bind("<ButtonRelease-1>", self._on_release)
         self.widget_canvas.bind("<Unmap>", self._on_unmap)
+
+    def _coords(self, item, *coords):
+        if self._item_coords.get(item) != coords:
+            self.widget_canvas.coords(item, *coords)
+            self._item_coords[item] = coords
+
+    def _configure(self, item, **options):
+        previous = self._item_options.setdefault(item, {})
+        changed = {key: value for key, value in options.items()
+                   if key not in previous or previous[key] != value}
+        if changed:
+            self.widget_canvas.itemconfigure(item, **changed)
+            previous.update(changed)
+
+    def _begin_layer(self, tag):
+        self._building[tag] = []
+        self._reorder[tag] = False
+
+    def _create(self, kind, *coords, **options):
+        tags = options.get("tags", ())
+        tag = tags if isinstance(tags, str) else tags[0]
+        if tag not in self._building:
+            # Items outside a rebuilt layer are created once by their view.
+            item = getattr(self.widget_canvas, "create_" + kind)(*coords, **options)
+            self._item_coords[item] = coords
+            self._item_options[item] = dict(options)
+            return item
+        index = len(self._building[tag])
+        key = (tag, index, kind, tuple(sorted(options)))
+        previous = self._layer_order.get(tag, ())
+        if index >= len(previous) or previous[index] != key:
+            self._reorder[tag] = True
+        self._building[tag].append(key)
+        item = self._layers.get(key)
+        options.setdefault("state", "normal")
+        if item is None:
+            item = getattr(self.widget_canvas, "create_" + kind)(*coords, **options)
+            self._layers[key] = item
+            self._item_coords[item] = coords
+            self._item_options[item] = dict(options)
+        else:
+            self._coords(item, *coords)
+            self._configure(item, **options)
+            if self._reorder[tag]:
+                self.widget_canvas.tag_raise(item)
+        return item
+
+    def _finish_layers(self):
+        if not self._building:
+            return
+        used = {tag: set(keys) for tag, keys in self._building.items()}
+        for key, item in self._layers.items():
+            if key[0] in used and key not in used[key[0]]:
+                self._configure(item, state="hidden")
+        self._layer_order.update(self._building)
+        self._building.clear()
+
+    def hide(self):
+        self.drag = None
+        self.last_tap = (-1, -1, 0.0)
+        self._play_release(redraw=False)
+        super().hide()
+
+    def destroy(self):
+        self.hide()
+        self._alive = False
+        if self.zs_job is not None:
+            self.after_cancel(self.zs_job)
+            self.zs_job = None
+        for name in ("mm", "mmw"):
+            mapping = getattr(self, name, None)
+            if mapping is not None:
+                mapping.close()
+                setattr(self, name, None)
+        super().destroy()
+
+    def set_processor(self, processor):
+        if self.processor is not processor:
+            self._play_release(redraw=False)
+            self.drag = None
+            self._was_rolling = None
+            self._rendered = None
+            for name in ("mm", "mmw"):
+                mapping = getattr(self, name, None)
+                if mapping is not None:
+                    mapping.close()
+                    setattr(self, name, None)
+            self.mm_path = self.mmw_path = None
+        super().set_processor(processor)
 
     def on_size(self, event):
         if not super().on_size(event):
@@ -163,6 +260,8 @@ class zynthian_widget_eka_bloom(zynthian_widget_base.zynthian_widget_base):
             z = self.processor.controllers_dict[sym]
             if z.value != value:
                 z.set_value(value)
+            if (self.touch == "pad" and sym == "fx") or (self.touch == "xy" and sym in ("density", "dynamics")):
+                self.touch_values[sym] = value
             return True
         except Exception as e:
             logging.debug("Eka Bloom widget: can't set %s => %s", sym, e)
@@ -283,6 +382,8 @@ class zynthian_widget_eka_bloom(zynthian_widget_base.zynthian_widget_base):
 
     # ---------- touch ----------
     def _on_press(self, event):
+        if not self.shown or not self.zyngui_control.shown:
+            return
         if not self.geo:
             self._layout()
         w, h, pad, tab_h, num_h, x0, x1, y0, y1, cw = self.geo
@@ -324,6 +425,8 @@ class zynthian_widget_eka_bloom(zynthian_widget_base.zynthian_widget_base):
         self._paint(col, event.y)
 
     def _on_motion(self, event):
+        if not self.shown or not self.zyngui_control.shown:
+            return
         if self.view == "play":
             self._play_move(event.x, event.y)
             return
@@ -346,12 +449,14 @@ class zynthian_widget_eka_bloom(zynthian_widget_base.zynthian_widget_base):
         self._draw()
 
     def _on_release(self, event):
+        if not self.shown or not self.zyngui_control.shown:
+            return
         self.drag = None
         self._play_release()
 
     def _on_unmap(self, event=None):
         self.drag = None
-        self._play_release()
+        self._play_release(redraw=False)
 
     def _paint(self, col, y, redraw=True):
         key = LANES[self.lane][0]
@@ -386,11 +491,33 @@ class zynthian_widget_eka_bloom(zynthian_widget_base.zynthian_widget_base):
             self.drag = None
 
     def _draw(self):
+        self._render()
+        self._finish_layers()
+
+    def _render(self):
         if not self.processor:
             return
         self._follow_page()
-        c = self.widget_canvas
-        c.delete("dyn")
+        viz_frame = self._read_viz() if self.view == "roll" else None
+        viz_key = (viz_frame[0], viz_frame[1], tuple(viz_frame[2]), tuple(viz_frame[3])) if viz_frame else None
+        frame = (id(self.processor), self.width, self.height, self.view, self.lane,
+                 self.roll_bars, self.touch, viz_key,
+                 tuple((key, value.value) for key, value in self.processor.controllers_dict.items()),
+                 tuple((self.monitors or {}).items()))
+        if frame == getattr(self, "_rendered", None):
+            return
+        self._rendered = frame
+        size = (self.width, self.height, self.view)
+        if getattr(self, "_canvas_view", None) != size:
+            self._canvas_view = size
+            self.widget_canvas.delete("all")
+            self._item_coords.clear()
+            self._item_options.clear()
+            self._layers.clear()
+            self._building.clear()
+            self._layer_order.clear()
+            self._reorder.clear()
+        self._begin_layer("dyn")
         w, h, pad, tab_h, num_h, x0, x1, y0, y1, cw = self._layout()
         fam = zynthian_gui_config.font_family
         tx = zynthian_gui_config.color_tx
@@ -407,7 +534,7 @@ class zynthian_widget_eka_bloom(zynthian_widget_base.zynthian_widget_base):
         lane = self.lane
 
         if self.view == "roll":
-            self._draw_roll()
+            self._draw_roll(viz_frame)
             return
         if self.view == "play":
             self._draw_play()
@@ -425,9 +552,9 @@ class zynthian_widget_eka_bloom(zynthian_widget_base.zynthian_widget_base):
             sel = (i == lane)
             tcol = colors[i]
             text = labels[i]
-            c.create_rectangle(int(i * tw) + 1, 1, int((i + 1) * tw) - 2, tab_h - 2, tags="dyn",
+            self._create("rectangle", int(i * tw) + 1, 1, int((i + 1) * tw) - 2, tab_h - 2, tags="dyn",
                                fill=(tcol if sel else ""), outline=tcol)
-            c.create_text(int((i + 0.5) * tw), tab_h // 2, text=text, tags="dyn",
+            self._create("text", int((i + 0.5) * tw), tab_h // 2, text=text, tags="dyn",
                           fill=("#000000" if sel else tcol), font=(fam, fs_tab))
 
         length = self._lane_len(lane)
@@ -441,12 +568,12 @@ class zynthian_widget_eka_bloom(zynthian_widget_base.zynthian_widget_base):
         if key == "shift":
             base = yv(0)
             for v in (-12, 12):
-                c.create_line(x0, yv(v), x1, yv(v), fill="#303030", dash=(2, 4), tags="dyn")
-            c.create_line(x0, base, x1, base, fill="#606060", tags="dyn")
+                self._create("line", x0, yv(v), x1, yv(v), fill="#303030", dash=(2, 4), tags="dyn")
+            self._create("line", x0, base, x1, base, fill="#606060", tags="dyn")
         else:
             base = y1
         if key == "vel":
-            c.create_line(x0, yv(100), x1, yv(100), fill="#606060", dash=(3, 3), tags="dyn")
+            self._create("line", x0, yv(100), x1, yv(100), fill="#606060", dash=(3, 3), tags="dyn")
         rat_off = False                                      # Ratch every N: this pass plays one hit per step
         if key == "ratch":
             every = min(max(int(round(self._zval("ratch_every", 1))), 1), 8)
@@ -454,7 +581,7 @@ class zynthian_widget_eka_bloom(zynthian_widget_base.zynthian_widget_base):
                 k = ((count - 1) // length) % every + 1 if count > 0 else 0
                 rat_off = count > 0 and k != every
                 unit = "every %d \u00b7 pass %d/%d" % (every, k, every) if k else "every %d passes" % every
-                c.create_text(x1 - 2, y0 + 1, anchor="ne", text=unit, tags=("dyn", "every"),
+                self._create("text", x1 - 2, y0 + 1, anchor="ne", text=unit, tags=("dyn", "every"),
                               fill=(LANE_COLORS[lane] if not rat_off else tx_off),
                               font=(fam, max(6, int(tab_h * 0.26))))
         if key == "shift":                                   # Shift sticks to this scale (nothing for Chromatic)
@@ -462,7 +589,7 @@ class zynthian_widget_eka_bloom(zynthian_widget_base.zynthian_widget_base):
             if sc > 0:
                 k = int(round(self._zval("key", 0)))
                 unit = "%s %s" % (KEYS[k] if 0 <= k < 12 else "Auto", SCALES[sc])   # 12 = Auto (lowest key)
-                c.create_text(x1 - 2, y0 + 1, anchor="ne", text=unit, tags="dyn", fill=tx_off,
+                self._create("text", x1 - 2, y0 + 1, anchor="ne", text=unit, tags="dyn", fill=tx_off,
                               font=(fam, max(6, int(tab_h * 0.22))))
 
         # bars
@@ -471,22 +598,22 @@ class zynthian_widget_eka_bloom(zynthian_widget_base.zynthian_widget_base):
             active = i < length
             bx0, bx1 = x0 + i * cw + 1, x0 + (i + 1) * cw - 2
             if i + 1 == cur:
-                c.create_rectangle(bx0 - 1, y0, bx1 + 1, y1, fill="#2a2a2a", outline="#ffffff", tags="dyn")
+                self._create("rectangle", bx0 - 1, y0, bx1 + 1, y1, fill="#2a2a2a", outline="#ffffff", tags="dyn")
             fill = col if active else dim(col, 0.3)
             if rat_off and v > 1:                            # hits wait for the N-th pass
                 fill = dim(col, 0.45)
             vy = yv(v)
             if key == "gate" and v <= 0:
-                c.create_rectangle(bx0, y1 - 3, bx1, y1, fill=dim(fill, 0.6), width=0, tags="dyn")
+                self._create("rectangle", bx0, y1 - 3, bx1, y1, fill=dim(fill, 0.6), width=0, tags="dyn")
             elif key == "ratch":                             # one slim bar per hit
                 n = min(max(v, 1), hi)
                 gap = 2 if (bx1 - bx0) > 4 * n else 1
                 sw = (bx1 - bx0 - gap * (n - 1)) / float(n)
                 for k in range(n):
                     sx = bx0 + k * (sw + gap)
-                    c.create_rectangle(sx, vy, sx + sw, base, fill=fill, width=0, tags=("dyn", "hit"))
+                    self._create("rectangle", sx, vy, sx + sw, base, fill=fill, width=0, tags=("dyn", "hit"))
             elif vy != base:
-                c.create_rectangle(bx0, min(vy, base), bx1, max(vy, base), fill=fill, width=0, tags="dyn")
+                self._create("rectangle", bx0, min(vy, base), bx1, max(vy, base), fill=fill, width=0, tags="dyn")
             if key == "gate":
                 label = gate_label(v)
             elif key == "ratch":
@@ -498,17 +625,17 @@ class zynthian_widget_eka_bloom(zynthian_widget_base.zynthian_widget_base):
             ty = (min(vy, base) - 2) if not (key == "shift" and v < 0) else (max(vy, base) + 2)
             anchor = "s" if not (key == "shift" and v < 0) else "n"
             ty = min(max(ty, y0 + fs_val + 2), y1 - 1) if anchor == "s" else min(ty, y1 - fs_val - 2)
-            c.create_text((bx0 + bx1) / 2, ty, anchor=anchor, text=label, tags="dyn",
+            self._create("text", (bx0 + bx1) / 2, ty, anchor=anchor, text=label, tags="dyn",
                           fill=(tx if active else tx_off), font=(fam, fs_val))
             d = self._drift(lane, i) if active else 0
             if d:                                            # mutation: where this step has drifted to
                 my = min(max(yv(self._drifted(lane, v, d)), y0 + 1), y1 - 1)
-                c.create_line(bx0 - 1, my, bx1 + 1, my, fill="#ffffff", width=3, tags=("dyn", "drift"))
+                self._create("line", bx0 - 1, my, bx1 + 1, my, fill="#ffffff", width=3, tags=("dyn", "drift"))
 
         # step numbers (tap = Length)
         for i in range(NSTEPS):
             cx = x0 + (i + 0.5) * cw
-            c.create_text(cx, h - num_h // 2 - 1, text=str(i + 1), tags="dyn",
+            self._create("text", cx, h - num_h // 2 - 1, text=str(i + 1), tags="dyn",
                           fill=(tx if i < length else tx_off),
                           font=(fam, fs_num, "bold" if i + 1 == length else "normal"))
 
@@ -593,6 +720,9 @@ class zynthian_widget_eka_bloom(zynthian_widget_base.zynthian_widget_base):
         self._was_rolling = rolling
 
     def _zs_tick(self):
+        if not self._alive:
+            return
+        self.zs_job = None
         try:
             if self.processor is not None:
                 zb = self._zs_beat()
@@ -603,7 +733,8 @@ class zynthian_widget_eka_bloom(zynthian_widget_base.zynthian_widget_base):
                 self._latch_follow()
         except Exception as e:
             logging.debug("Eka Bloom zynseq sync: %s", e)
-        self.after(33, self._zs_tick)
+        if self._alive:
+            self.zs_job = self.after(33, self._zs_tick)
 
     # ---------- Roll tab: the notes Bloom has played ----------
     def _open_mm(self):
@@ -670,21 +801,20 @@ class zynthian_widget_eka_bloom(zynthian_widget_base.zynthian_widget_base):
             k = min(held) % 12
         return set((k + x) % 12 for x in SCALE_STEPS[sc])
 
-    def _draw_roll(self):
-        c = self.widget_canvas
+    def _draw_roll(self, viz_frame=None):
         w, h, pad, tab_h, num_h, x0, x1, y0, y1, cw = self.geo
         fam = zynthian_gui_config.font_family
         tx_off = zynthian_gui_config.color_tx_off
         fs = max(6, int(tab_h * 0.3))
         fs_head = self._fit_size(fam, "Played notes", (x1 - x0) / 2.0 - 8, max(7, int(tab_h * 0.4)))
         bars_text = "%d bar%s" % (self.roll_bars, "s" if self.roll_bars > 1 else "")
-        c.create_text(x0 + 2, tab_h // 2, anchor="w", text="Played notes", tags="dyn", fill=ROLL_COLOR,
+        self._create("text", x0 + 2, tab_h // 2, anchor="w", text="Played notes", tags="dyn", fill=ROLL_COLOR,
                       font=(fam, fs_head))
-        c.create_text(x1 - 2, tab_h // 2, anchor="e", text=bars_text, tags=("dyn", "bars"), fill=ROLL_COLOR,
+        self._create("text", x1 - 2, tab_h // 2, anchor="e", text=bars_text, tags=("dyn", "bars"), fill=ROLL_COLOR,
                       font=(fam, fs_head))
         viz = self._read_viz()
         if viz is None:
-            c.create_text((x0 + x1) // 2, (y0 + y1) // 2, text="no data from the plugin", tags="dyn",
+            self._create("text", (x0 + x1) // 2, (y0 + y1) // 2, text="no data from the plugin", tags="dyn",
                           fill=tx_off, font=(fam, fs + 2))
             return
         clk, bpb, held, notes = viz
@@ -716,20 +846,20 @@ class zynthian_widget_eka_bloom(zynthian_widget_base.zynthian_widget_base):
             pc = p % 12
             in_sc = (pc in scale) if scale is not None else (pc not in BLACK_KEYS)
             if in_sc:                                        # rows of the scale (white keys for Chromatic)
-                c.create_rectangle(nx0, ry(p), nx1, ry(p) + rh, fill="#161616", width=0, tags="dyn")
+                self._create("rectangle", nx0, ry(p), nx1, ry(p) + rh, fill="#161616", width=0, tags="dyn")
             key_col = "#3a3a3a" if pc in BLACK_KEYS else "#9a9a9a"
             if p in held_set:
                 key_col = ROLL_COLOR
-            c.create_rectangle(x0, ry(p) + 0.5, x0 + kw, ry(p) + rh - 0.5, fill=key_col, width=0,
+            self._create("rectangle", x0, ry(p) + 0.5, x0 + kw, ry(p) + rh - 0.5, fill=key_col, width=0,
                                tags=("dyn", "held") if p in held_set else "dyn")
             if pc == 0 and rh * 12 >= 3 * fs:                # octave label on C
-                c.create_text(nx0 + 2, ry(p) + rh / 2.0, anchor="w", text="C%d" % (p // 12 - 1), tags="dyn",
+                self._create("text", nx0 + 2, ry(p) + rh / 2.0, anchor="w", text="C%d" % (p // 12 - 1), tags="dyn",
                               fill=tx_off, font=(fam, fs))
         # beats and bars
         nbeats = self.roll_bars * bpb
         for b in range(nbeats + 1):
             x = nx0 + nw * b / nbeats
-            c.create_line(x, y0, x, y1, fill=("#5a5a5a" if b % bpb == 0 else "#2a2a2a"), tags="dyn")
+            self._create("line", x, y0, x, y1, fill=("#5a5a5a" if b % bpb == 0 else "#2a2a2a"), tags="dyn")
 
         def tx(t, prev):
             return nx0 + nw * (t - (sweep0 - W if prev else sweep0)) / W
@@ -746,20 +876,20 @@ class zynthian_widget_eka_bloom(zynthian_widget_base.zynthian_widget_base):
                 if b <= a and not (b == a and not prev and off < 0):
                     continue
                 xa, xb = tx(a, prev), tx(b, prev)
-                c.create_rectangle(xa, yt, max(xb, xa + 2), yb, width=0, tags=("dyn", "note"),
+                self._create("rectangle", xa, yt, max(xb, xa + 2), yb, width=0, tags=("dyn", "note"),
                                    fill=dim(ROLL_COLOR, f * (0.35 if prev else 1.0)))
                 n_drawn += 1
         # playhead
         px = tx(clk, False)
-        c.create_line(px, y0, px, y1, fill="#ffffff", width=2, tags=("dyn", "playhead"))
-        c.create_rectangle(nx0, y0, nx1, y1, outline="#555555", tags="dyn")
+        self._create("line", px, y0, px, y1, fill="#ffffff", width=2, tags=("dyn", "playhead"))
+        self._create("rectangle", nx0, y0, nx1, y1, outline="#555555", tags="dyn")
         # bar numbers of the song under the roll, window length in the corner
         first_bar = int(sweep0 // bar_t)
         for k in range(self.roll_bars):
-            c.create_text(nx0 + nw * k / self.roll_bars + 3, h - num_h // 2 - 1, anchor="w",
+            self._create("text", nx0 + nw * k / self.roll_bars + 3, h - num_h // 2 - 1, anchor="w",
                           text=str(first_bar + k + 1), tags="dyn", fill=tx_off, font=(fam, max(7, num_h // 2 + 1)))
         if not vis:
-            c.create_text((nx0 + nx1) // 2, (y0 + y1) // 2, text="play a chord", tags="dyn",
+            self._create("text", (nx0 + nx1) // 2, (y0 + y1) // 2, text="play a chord", tags="dyn",
                           fill=tx_off, font=(fam, fs + 2))
 
 
@@ -824,24 +954,23 @@ class zynthian_widget_eka_bloom(zynthian_widget_base.zynthian_widget_base):
             return
         self._draw()
 
-    def _play_release(self):
-        if self.touch == "pad":
-            self._zset("fx", 0)
-        elif self.touch == "xy":
-            self._zset("density", 50)
-            self._zset("dynamics", 50)
-        if self.touch:
-            self.touch = None
+    def _play_release(self, redraw=True):
+        touch, self.touch = self.touch, None
+        owned, self.touch_values = self.touch_values, {}
+        resets = {"fx": 0} if touch == "pad" else {"density": 50, "dynamics": 50} if touch == "xy" else {}
+        for symbol, value in resets.items():
+            if symbol in owned and self._zval(symbol, value) == owned[symbol]:
+                self._zset(symbol, value)
+        if touch and redraw:
             self._draw()
 
     def _draw_play(self):
-        c = self.widget_canvas
         w, h, pad, tab_h, num_h, x0, x1, y0, y1, cw = self.geo
         fam = zynthian_gui_config.font_family
         tx = zynthian_gui_config.color_tx
         tx_off = zynthian_gui_config.color_tx_off
         fs_head = self._fit_size(fam, "Play: hold a pad", (x1 - x0) * 0.6 - 8, max(7, int(tab_h * 0.4)))
-        c.create_text(x0 + 2, tab_h // 2, anchor="w", text="Play: hold a pad", tags="dyn", fill=FX_PAD_COLOR,
+        self._create("text", x0 + 2, tab_h // 2, anchor="w", text="Play: hold a pad", tags="dyn", fill=FX_PAD_COLOR,
                       font=(fam, fs_head))
         cur = int(round(self._zval("fx", 0)))
         dens = int(round(self._zval("density", 50)))
@@ -854,36 +983,36 @@ class zynthian_widget_eka_bloom(zynthian_widget_base.zynthian_widget_base):
             pa, pb, pc, pd = pads[k]
             col = ROLL_PAD_COLOR if val <= 3 else FX_PAD_COLOR
             on = (val == cur)
-            c.create_rectangle(pa, pb, pc, pd, fill=(col if on else "#161616"), outline=col, width=(2 if on else 1),
+            self._create("rectangle", pa, pb, pc, pd, fill=(col if on else "#161616"), outline=col, width=(2 if on else 1),
                                tags=("dyn", "pad"))
-            c.create_text((pa + pc) / 2.0, (pb + pd) / 2.0 - ph * 0.1, text=title, tags="dyn",
+            self._create("text", (pa + pc) / 2.0, (pb + pd) / 2.0 - ph * 0.1, text=title, tags="dyn",
                           fill=("#000000" if on else col), font=(fam, fs_t, "bold"))
-            c.create_text((pa + pc) / 2.0, (pb + pd) / 2.0 + ph * 0.2, text=sub, tags="dyn",
+            self._create("text", (pa + pc) / 2.0, (pb + pd) / 2.0 + ph * 0.2, text=sub, tags="dyn",
                           fill=("#000000" if on else tx_off), font=(fam, fs_s))
         # Latch: keys stay on after release; switched off when the transport stops
         la, lb, lc, ld = self.latch_box
         lon = self._zval("latch", 0) >= 0.5
-        c.create_rectangle(la, lb, lc, ld, fill=(LATCH_COLOR if lon else "#161616"), outline=LATCH_COLOR,
+        self._create("rectangle", la, lb, lc, ld, fill=(LATCH_COLOR if lon else "#161616"), outline=LATCH_COLOR,
                            width=(2 if lon else 1), tags=("dyn", "latch"))
         fs_lt = self._fit_size(fam, "LATCH  on", (lc - la) - 8, max(8, int((ld - lb) * 0.45)), "bold")
-        c.create_text((la + lc) / 2.0, (lb + ld) / 2.0, text="LATCH  %s" % ("on" if lon else "off"), tags="dyn",
+        self._create("text", (la + lc) / 2.0, (lb + ld) / 2.0, text="LATCH  %s" % ("on" if lon else "off"), tags="dyn",
                       fill=("#000000" if lon else LATCH_COLOR), font=(fam, fs_lt, "bold"))
         # XY pad: x = density (sparse .. dense), y = dynamics (soft and short .. loud and long)
         live = self.touch == "xy" or dens != 50 or dyn != 50
-        c.create_rectangle(a, b, c_, d, fill="#101010", outline=XY_COLOR, width=(2 if live else 1), tags=("dyn", "xy"))
+        self._create("rectangle", a, b, c_, d, fill="#101010", outline=XY_COLOR, width=(2 if live else 1), tags=("dyn", "xy"))
         mx, my = (a + c_) / 2.0, (b + d) / 2.0
-        c.create_line(mx, b + 1, mx, d - 1, fill="#2a2a2a", dash=(2, 4), tags="dyn")
-        c.create_line(a + 1, my, c_ - 1, my, fill="#2a2a2a", dash=(2, 4), tags="dyn")
+        self._create("line", mx, b + 1, mx, d - 1, fill="#2a2a2a", dash=(2, 4), tags="dyn")
+        self._create("line", a + 1, my, c_ - 1, my, fill="#2a2a2a", dash=(2, 4), tags="dyn")
         fs_l = self._fit_size(fam, "sparse", (c_ - a) / 2.0 - 6, max(6, int(tab_h * 0.28)))
         for (xx, yy, anc, t) in ((a + 3, d - 2, "sw", "sparse"), (c_ - 3, d - 2, "se", "dense"),
                                  (a + 3, b + 2, "nw", "loud"), (a + 3, my + 2, "nw", "soft")):
-            c.create_text(xx, yy, anchor=anc, text=t, tags="dyn", fill=tx_off, font=(fam, fs_l))
+            self._create("text", xx, yy, anchor=anc, text=t, tags="dyn", fill=tx_off, font=(fam, fs_l))
         px = a + (c_ - a) * dens / 100.0
         py = d - (d - b) * dyn / 100.0
         r = max(5, int(min(c_ - a, d - b) * 0.06))
-        c.create_oval(px - r, py - r, px + r, py + r, fill=(XY_COLOR if live else ""), outline=XY_COLOR, width=2,
+        self._create("oval", px - r, py - r, px + r, py + r, fill=(XY_COLOR if live else ""), outline=XY_COLOR, width=2,
                       tags=("dyn", "xydot"))
-        c.create_text(c_ - 2, tab_h // 2, anchor="e", text="dens %d  dyn %d" % (dens, dyn), tags="dyn",
+        self._create("text", c_ - 2, tab_h // 2, anchor="e", text="dens %d  dyn %d" % (dens, dyn), tags="dyn",
                       fill=(XY_COLOR if live else tx_off), font=(fam, fs_l))
 
     # ---------- Scale view: keyboard = Key, scales, degrees ----------
@@ -902,7 +1031,6 @@ class zynthian_widget_eka_bloom(zynthian_widget_base.zynthian_widget_base):
                 return
 
     def _draw_scale(self):
-        c = self.widget_canvas
         w, h, pad, tab_h, num_h, x0, x1, y0, y1, cw = self.geo
         fam = zynthian_gui_config.font_family
         tx = zynthian_gui_config.color_tx
@@ -935,7 +1063,7 @@ class zynthian_widget_eka_bloom(zynthian_widget_base.zynthian_widget_base):
             elif deg:
                 head += "  \u00b7  degree %d" % (deg + 1)
         fs_head = self._fit_size(fam, head, x1 - x0 - 4, max(7, int(tab_h * 0.4)))
-        c.create_text(x0 + 2, tab_h // 2, anchor="w", text=head, tags=("dyn", "scalehead"), fill=SCALE_COLOR,
+        self._create("text", x0 + 2, tab_h // 2, anchor="w", text=head, tags=("dyn", "scalehead"), fill=SCALE_COLOR,
                       font=(fam, fs_head))
 
         gap = 4
@@ -962,22 +1090,22 @@ class zynthian_widget_eka_bloom(zynthian_widget_base.zynthian_widget_base):
 
         def marks(pc, cx_, by):
             if pc in set(n % 12 for n in held):              # held key: a dot
-                c.create_oval(cx_ - 4, by - 12, cx_ + 4, by - 4, fill=ROLL_COLOR, outline="", tags=("dyn", "heldpc"))
+                self._create("oval", cx_ - 4, by - 12, cx_ + 4, by - 4, fill=ROLL_COLOR, outline="", tags=("dyn", "heldpc"))
             if sounding == pc:                               # the note sounding now: a ring
-                c.create_oval(cx_ - 7, by - 15, cx_ + 7, by - 1, outline="#ffffff", width=2, tags=("dyn", "nowpc"))
+                self._create("oval", cx_ - 7, by - 15, cx_ + 7, by - 1, outline="#ffffff", width=2, tags=("dyn", "nowpc"))
 
         for j, pc in enumerate(WHITE_PCS):
             a = x0 + j * ww
-            c.create_rectangle(a + 1, ky0, a + ww - 1, ky1, fill=key_fill(pc, True), outline="#000000",
+            self._create("rectangle", a + 1, ky0, a + ww - 1, ky1, fill=key_fill(pc, True), outline="#000000",
                                tags=("dyn", "key"))
-            c.create_text(a + ww / 2.0, ky1 - 3, anchor="s", text=NOTE_NAMES[pc], tags="dyn", fill="#000000",
+            self._create("text", a + ww / 2.0, ky1 - 3, anchor="s", text=NOTE_NAMES[pc], tags="dyn", fill="#000000",
                           font=(fam, fs_k))
             marks(pc, a + ww / 2.0, ky1 - fs_k * 1.6)
             self.scale_boxes.append((a, ky0 + kb_h * 0.6, a + ww, ky1, "key", pc))
         bw = ww * 0.6
         for pc, before in BLACK_PCS:
             a = x0 + before * ww - bw / 2.0
-            c.create_rectangle(a, ky0, a + bw, ky0 + kb_h * 0.6, fill=key_fill(pc, False), outline="#000000",
+            self._create("rectangle", a, ky0, a + bw, ky0 + kb_h * 0.6, fill=key_fill(pc, False), outline="#000000",
                                tags=("dyn", "key"))
             marks(pc, a + bw / 2.0, ky0 + kb_h * 0.6 - 2)
             self.scale_boxes.insert(0, (a, ky0, a + bw, ky0 + kb_h * 0.6, "key", pc))   # black keys win
@@ -985,10 +1113,10 @@ class zynthian_widget_eka_bloom(zynthian_widget_base.zynthian_widget_base):
             a = x0 + j * ww
             self.scale_boxes.append((a, ky0, a + ww, ky0 + kb_h * 0.6, "key", pc))
         aa = kx1 + gap
-        c.create_rectangle(aa, ky0, x1, ky1, fill=(SCALE_COLOR if auto else "#161616"), outline=SCALE_COLOR,
+        self._create("rectangle", aa, ky0, x1, ky1, fill=(SCALE_COLOR if auto else "#161616"), outline=SCALE_COLOR,
                            tags=("dyn", "auto"))
         fs_a = self._fit_size(fam, "Auto", auto_w - 6, max(7, int(kb_h * 0.2)))
-        c.create_text((aa + x1) / 2.0, (ky0 + ky1) / 2.0, text="Auto", tags="dyn",
+        self._create("text", (aa + x1) / 2.0, (ky0 + ky1) / 2.0, text="Auto", tags="dyn",
                       fill=("#000000" if auto else SCALE_COLOR), font=(fam, fs_a))
         self.scale_boxes.insert(0, (aa, ky0, x1, ky1, "key", 12))
 
@@ -1000,15 +1128,15 @@ class zynthian_widget_eka_bloom(zynthian_widget_base.zynthian_widget_base):
             a = x0 + col * (sw + gap)
             b = y0 + kb_h + gap + r * (sc_h + gap)
             sel = (i == sc)
-            c.create_rectangle(a, b, a + sw, b + sc_h, fill=(SCALE_COLOR if sel else "#161616"), outline=SCALE_COLOR,
+            self._create("rectangle", a, b, a + sw, b + sc_h, fill=(SCALE_COLOR if sel else "#161616"), outline=SCALE_COLOR,
                                tags=("dyn", "scalebtn"))
-            c.create_text(a + sw / 2.0, b + sc_h / 2.0, text=name, tags="dyn",
+            self._create("text", a + sw / 2.0, b + sc_h / 2.0, text=name, tags="dyn",
                           fill=("#000000" if sel else tx), font=(fam, fs_s))
             self.scale_boxes.append((a, b, a + sw, b + sc_h, "scale", i))
 
         # degrees: the arpeggio moves to that chord of the key
         if sc == 0:
-            c.create_text((x0 + x1) / 2.0, dg_y + dg_h / 2.0, text="choose a scale to move by degrees", tags="dyn",
+            self._create("text", (x0 + x1) / 2.0, dg_y + dg_h / 2.0, text="choose a scale to move by degrees", tags="dyn",
                           fill=tx_off, font=(fam, fs_s))
             return
         n = len(steps)
@@ -1026,11 +1154,11 @@ class zynthian_widget_eka_bloom(zynthian_widget_base.zynthian_widget_base):
         for i, (lab, chord) in enumerate(labels):
             a = x0 + i * (dw + gap)
             sel = (i == deg)
-            c.create_rectangle(a, dg_y, a + dw, bottom, fill=(SCALE_COLOR if sel else "#161616"), outline=SCALE_COLOR,
+            self._create("rectangle", a, dg_y, a + dw, bottom, fill=(SCALE_COLOR if sel else "#161616"), outline=SCALE_COLOR,
                                tags=("dyn", "degbtn"))
-            c.create_text(a + dw / 2.0, dg_y + dg_h * 0.38, text=lab, tags="dyn",
+            self._create("text", a + dw / 2.0, dg_y + dg_h * 0.38, text=lab, tags="dyn",
                           fill=("#000000" if sel else tx), font=(fam, fs_d, "bold"))
             if chord:
-                c.create_text(a + dw / 2.0, dg_y + dg_h * 0.75, text=chord, tags="dyn",
+                self._create("text", a + dw / 2.0, dg_y + dg_h * 0.75, text=chord, tags="dyn",
                               fill=("#000000" if sel else tx_off), font=(fam, fs_c))
             self.scale_boxes.append((a, dg_y, a + dw, bottom, "degree", i))

@@ -297,14 +297,18 @@ Prob 0), снизу вверх — *Dynamics* (тихо и коротко — г
 
 Что не сохраняется: выросшая мутация (сдвиги шагов и петля нот). Она живёт, только пока работает плагин.
 
+При неизменных данных виджет не отправляет команды Canvas. Скрытие отпускает
+пэды и XY, сохраняя внешние изменения контроллеров. Синхронизация транспорта
+продолжается и при скрытом виджете.
+
 ## Сборка и тесты без Zynthian
 
-Нужны `gcc`, `pkg-config`, `lv2-dev` (и `python3-tk` для проверки виджета).
+Нужны `gcc`, `pkg-config`, `lv2-dev` и Python 3.
 
 ```bash
 ./scripts/build.sh               # build/eka-bloom.lv2
 ./scripts/test.sh                # тесты логики арпеджиатора (src/arp_core.c, без LV2)
-python3 test/widget_preview.py   # сценарии касаний виджета; --show открывает окно
+python3 ../../tools/check-bloom-widget.py  # касания и рисунок без дисплея
 python3 scripts/gen_presets.py   # пересоздать lv2/presets.ttl и lv2/manifest.ttl
 ```
 

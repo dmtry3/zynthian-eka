@@ -73,6 +73,10 @@ jobs:
         run: python3 tools/check-fold-widget.py
       - name: Check Weave-4 idle rendering and scene/page lifecycle
         run: python3 tools/check-weave4-widget.py
+      - name: Check Mist retained waveform controls and live marks
+        run: python3 tools/check-mist-widget.py
+      - name: Check Bloom retained views and gesture lifecycle
+        run: python3 tools/check-bloom-widget.py
       - uses: actions/upload-artifact@v4
         with:
           name: eka-lv2-${{ matrix.arch }}

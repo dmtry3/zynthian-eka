@@ -93,6 +93,9 @@ make test       # the engine offline and the widget with stub Zynthian modules
 The presets are generated: edit `scripts/gen_presets.py`, then run it. `scripts/bench.sh` measures the CPU load
 (only numbers from a Pi 5 count).
 
+The host drives widget updates. Static frames send no Canvas commands; waveform
+items and live markers are retained. Hiding cancels unfinished touches.
+
 ## How it works
 
 - `src/grain_core.c`: the engine in plain C without LV2 (tested as a normal program); windows from tables, linear

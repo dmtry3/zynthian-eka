@@ -29,3 +29,5 @@ cd "$ROOT/build_test"
 mkdir -p "$ROOT/build_test/presets"
 ./preset_check "$ROOT/build/eka-mist.lv2/eka_mist.so" "$ROOT/build/eka-mist.lv2/presets.ttl" \
     "$ROOT/samples" "$ROOT/build_test/presets"
+
+python3 "$ROOT/../../tools/check-mist-widget.py"

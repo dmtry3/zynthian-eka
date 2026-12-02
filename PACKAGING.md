@@ -174,6 +174,17 @@ keeps its existing real-Tk/formula checks; it needs a working display.
 idle/changed rendering, voice/tone gestures, scene snapshots and deferred page
 binding across hide/show/destroy. Both widgets inherit the host update loop.
 
+`python3 tools/check-mist-widget.py` covers six Mist tabs, four sizes, retained
+waveform images/controls and moving grains, notes and filter markers. Mist inherits
+the host update loop. Its background waveform file reader still needs a separate
+LV2 Worker/monitor migration to satisfy the strict no-widget-thread/I/O rule.
+
+`python3 tools/check-bloom-widget.py` covers Bloom's four retained views, idle frames,
+gestures, ownership and timer/mapping cleanup. Its note ring and zynseq feedback
+still use `/dev/shm`; the transport heartbeat remains active while hidden to preserve
+musical behavior. Standard LV2 transport/history and UI independence remain open.
+These rendering checks do not certify full data-flow conformance for either widget.
+
 ### Host limitation: first user bank
 
 The current Tomita `zynthian_engine_jalv.create_user_bank()` opens the user's manifest before

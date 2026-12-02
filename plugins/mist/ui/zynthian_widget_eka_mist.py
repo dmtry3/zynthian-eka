@@ -5,7 +5,7 @@
 # - The sample path is the "sample" LV2 parameter (atom:Path, notOnGUI): a tap opens Zynthian's file selector.
 # - The waveform is read from the file here, in a background thread, and drawn once into an image:
 #   marks move over a plain image, which is cheap to redraw (a big filled polygon was not, on the Pi).
-# - Zynthian calls update() every 32 ms; monitors and marks are refreshed only every UPDATE_PERIOD.
+# - Zynthian owns monitor polling and refreshes; unchanged items send no Canvas commands.
 # - The plugin's own state comes from its output ports: status (0 empty, 1 loading, 2 loaded, 3 error), seconds.
 # - Window zone (from the Position and Window knobs), playhead and grain read positions (output ports
 #   playhead, grain1..16: 0..1 of the sample, -1 = none). The marks are moved, not recreated, and only
@@ -117,7 +117,6 @@ TAB_COLOR = "#4dabf7"
 BUTTON_ON = "#4dabf7"
 BUTTON_OFF = "#2a2a2a"
 MAX_VOICES = 8
-UPDATE_PERIOD = 0.08            # s: monitors and marks at ~12 per second, not at Zynthian's 30
 ZONE_BAND = 5                   # px: the Window zone is a band above the waveform
 GRAIN_STRIP = 9                 # px: grain marks are ticks in a strip between the band and the waveform
 
@@ -333,6 +332,12 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
 
     def __init__(self, parent):
         super().__init__(parent)
+        self._item_coords = {}
+        self._item_options = {}
+        self._layers = {}
+        self._building = {}
+        self._reorder = {}
+        self._layer_order = {}
         self.peaks = None            # peaks of the file in peaks_path
         self.peaks_path = None
         self.loading_path = None     # file read by the thread now
@@ -348,7 +353,6 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
         self.mark_state = []         # last (x, shown) of each mark
         self.wave_img = None         # PhotoImage of the waveform (kept: Tk drops images without a reference)
         self.header_h = {}           # font size -> line height
-        self.next_update = 0.0
         self.tab = 0
         self.tabs_drawn = None       # (tab, size) the tab bar was drawn for
         self.tab_boxes = []          # (x0, x1) of each tab
@@ -357,7 +361,7 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
         self.buttons = []            # Grain and Pitch tabs: (x0, y0, x1, y1, symbol, value)
         self.pitch_view = None       # values the Pitch tab was drawn for
         self.filter_view = None      # values the Filter tab was drawn for
-        self.filter_live = None      # live filter cutoff marker on the Filter tab
+        self.filter_live = object()      # live filter cutoff marker on the Filter tab
         self.mod_items = None        # Mod tab: {(s, d): (rect, text)} and side controls
         self.mod_vals = {}           # values the cells were drawn with
         self.mod_side = None         # values the side controls were drawn for
@@ -373,13 +377,76 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
         self.widget_canvas.bind("<B1-Motion>", self._on_motion)
         self.widget_canvas.bind("<ButtonRelease-1>", self._on_release)
 
-    def update(self):
-        """Zynthian calls this every 32 ms: each call also asks jalv for all monitors. Slow it down."""
-        now = time.monotonic()
-        if now < self.next_update:
+    def _coords(self, item, *coords):
+        if self._item_coords.get(item) != coords:
+            self.widget_canvas.coords(item, *coords)
+            self._item_coords[item] = coords
+
+    def _configure(self, item, **options):
+        previous = self._item_options.setdefault(item, {})
+        changed = {key: value for key, value in options.items()
+                   if key not in previous or previous[key] != value}
+        if changed:
+            self.widget_canvas.itemconfigure(item, **changed)
+            previous.update(changed)
+
+    def _begin_layer(self, tag):
+        self._building[tag] = []
+        self._reorder[tag] = False
+
+    def _create(self, kind, *coords, **options):
+        tags = options.get("tags", ())
+        tag = tags if isinstance(tags, str) else tags[0]
+        if tag not in self._building:
+            # Items outside a rebuilt layer are created once by their view.
+            item = getattr(self.widget_canvas, "create_" + kind)(*coords, **options)
+            self._item_coords[item] = coords
+            self._item_options[item] = dict(options)
+            return item
+        index = len(self._building[tag])
+        key = (tag, index, kind, tuple(sorted(options)))
+        previous = self._layer_order.get(tag, ())
+        if index >= len(previous) or previous[index] != key:
+            self._reorder[tag] = True
+        self._building[tag].append(key)
+        item = self._layers.get(key)
+        options.setdefault("state", "normal")
+        if item is None:
+            item = getattr(self.widget_canvas, "create_" + kind)(*coords, **options)
+            self._layers[key] = item
+            self._item_coords[item] = coords
+            self._item_options[item] = dict(options)
+        else:
+            self._coords(item, *coords)
+            self._configure(item, **options)
+            if self._reorder[tag]:
+                self.widget_canvas.tag_raise(item)
+        return item
+
+    def _finish_layers(self):
+        if not self._building:
             return
-        self.next_update = now + UPDATE_PERIOD
-        super().update()
+        used = {tag: set(keys) for tag, keys in self._building.items()}
+        for key, item in self._layers.items():
+            if key[0] in used and key not in used[key[0]]:
+                self._configure(item, state="hidden")
+        self._layer_order.update(self._building)
+        self._building.clear()
+
+    def hide(self):
+        self.drag = None
+        self.last_tap = (None, 0.0)
+        super().hide()
+
+    def destroy(self):
+        self.hide()
+        super().destroy()
+
+    def set_processor(self, processor):
+        if self.processor is not processor:
+            self.drag = None
+            self.last_tap = (None, 0.0)
+        super().set_processor(processor)
 
     def on_size(self, event):
         if not super().on_size(event):
@@ -392,6 +459,12 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
     def _clear(self):
         """Empty canvas: everything is drawn again on the next refresh (tab switch, resize)."""
         self.widget_canvas.delete("all")
+        self._item_coords.clear()
+        self._item_options.clear()
+        self._layers.clear()
+        self._building.clear()
+        self._layer_order.clear()
+        self._reorder.clear()
         self.info = None
         self.title = None
         self.zone = None
@@ -403,7 +476,7 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
         self.pitch_view = None
         self.pitch_notes = None
         self.filter_view = None
-        self.filter_live = None
+        self.filter_live = object()
         self.mod_items = None
         self.mod_vals = {}
         self.mod_side = None
@@ -617,6 +690,8 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
 
     # ---------- touch ----------
     def _on_press(self, event):
+        if not self.shown or not self.zyngui_control.shown:
+            return
         if event is not None and event.y < self._header_h():          # tab bar
             for i, (x0, x1) in enumerate(self.tab_boxes):
                 if x0 <= event.x < x1 and i != self.tab:
@@ -664,6 +739,10 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
 
     # ---------- drawing ----------
     def refresh_gui(self):
+        self._refresh_gui()
+        self._finish_layers()
+
+    def _refresh_gui(self):
         if not self.processor:
             return
         path = self._path()
@@ -708,8 +787,8 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
             self.wave_size = size
             self.wave_shown = False
         if not self.wave_shown:
-            self.widget_canvas.delete("wave")
-            self.widget_canvas.create_image(0, self._area()[0], anchor="nw", image=self.wave_img, tags="wave")
+            self._begin_layer("wave")
+            self._create("image", 0, self._area()[0], anchor="nw", image=self.wave_img, tags="wave")
             self.wave_shown = True
             self.widget_canvas.tag_raise("zone")
             self.widget_canvas.tag_raise("marks")
@@ -735,7 +814,7 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
             return
         self.mark_view = view
         c = self.widget_canvas
-        c.delete("markers")
+        self._begin_layer("markers")
         if not self.peaks:
             return
         w = self._wave_w()
@@ -743,13 +822,13 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
         s0 = self._strip()[0] - ZONE_BAND - 1
         for x0, x1 in ((0, a * w), (b * w, w)):
             if x1 - x0 >= 1:
-                c.create_rectangle(x0, top, x1, bottom, fill=zynthian_gui_config.color_bg, stipple="gray50",
+                self._create("rectangle", x0, top, x1, bottom, fill=zynthian_gui_config.color_bg, stipple="gray50",
                                    width=0, tags="markers")
         tab = max(8, self._font_size() // 2 + 4)
         for x, d in ((a * w, 1), (b * w, -1)):
             x = min(max(x, 1), w - 1)
-            c.create_line(x, s0, x, bottom, fill=MARKER_COLOR, width=2, tags="markers")
-            c.create_polygon(x, s0, x + d * tab, s0, x, s0 + tab, fill=MARKER_COLOR, outline="", tags="markers")
+            self._create("line", x, s0, x, bottom, fill=MARKER_COLOR, width=2, tags="markers")
+            self._create("polygon", x, s0, x + d * tab, s0, x, s0 + tab, fill=MARKER_COLOR, outline="", tags="markers")
         c.tag_raise("marks")
         c.tag_raise("info")
 
@@ -800,19 +879,18 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
         if view == self.gain_view:
             return
         self.gain_view = view
-        c = self.widget_canvas
-        c.delete("gain")
+        self._begin_layer("gain")
         box = self._gain_box()
         x0, y0, x1, y1 = box
-        c.create_rectangle(x0, y0, x1, y1, fill=BUTTON_OFF, outline="#505050", tags="gain")
+        self._create("rectangle", x0, y0, x1, y1, fill=BUTTON_OFF, outline="#505050", tags="gain")
         yz, yg = self._gain_y(0, box), self._gain_y(gain, box)
-        c.create_line(x0, yz, x1, yz, fill="#606060", tags="gain")              # 0 dB
+        self._create("line", x0, yz, x1, yz, fill="#606060", tags="gain")              # 0 dB
         if gain:
-            c.create_rectangle(x0 + 2, min(yz, yg), x1 - 2, max(yz, yg), fill="#2d6c99", width=0, tags="gain")
+            self._create("rectangle", x0 + 2, min(yz, yg), x1 - 2, max(yz, yg), fill="#2d6c99", width=0, tags="gain")
         if norm is not None:
             yn = self._gain_y(norm, box)
-            c.create_line(x0, yn, x1, yn, fill=NORM_COLOR, width=2, tags="gain")
-        c.create_line(x0, yg, x1, yg, fill=zynthian_gui_config.color_tx, width=3, tags="gain")
+            self._create("line", x0, yn, x1, yn, fill=NORM_COLOR, width=2, tags="gain")
+        self._create("line", x0, yg, x1, yg, fill=zynthian_gui_config.color_tx, width=3, tags="gain")
 
     def _draw_wave_ctl(self):
         """Root, Tune and Auto at the right of the bottom row; redrawn only when their values change."""
@@ -824,8 +902,7 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
         if view == self.wave_ctl:
             return
         self.wave_ctl = view
-        c = self.widget_canvas
-        c.delete("wctl")
+        self._begin_layer("wctl")
         w = max(self.width, 80)
         fam, bfs = zynthian_gui_config.font_family, self._btn_font_size()
         tx = zynthian_gui_config.color_tx
@@ -859,8 +936,8 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
                 tcol = "#000000" if on else (tx if det >= 0 else "#505050")
             else:
                 fill, tcol = BUTTON_OFF, tx
-            c.create_rectangle(x0, y0, x, y1, fill=fill, outline="#505050", tags="wctl")
-            c.create_text((x0 + x) / 2, (y0 + y1) / 2, text=text, fill=tcol,
+            self._create("rectangle", x0, y0, x, y1, fill=fill, outline="#505050", tags="wctl")
+            self._create("text", (x0 + x) / 2, (y0 + y1) / 2, text=text, fill=tcol,
                           font=self._fit_font(text, bw - 8, bfs), tags="wctl")
             self.wave_boxes[sym] = (x0, y0, x, y1)
             x = x0 - 4
@@ -908,7 +985,7 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
             return
         self.zone = key
         c = self.widget_canvas
-        c.delete("zone")
+        self._begin_layer("zone")
         if not self.peaks:
             return
         w = self._wave_w()
@@ -917,18 +994,17 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
         b0 = b1 - ZONE_BAND
         ra, rl = ma * w, max(mb - ma, 0.0002) * w          # Position and Window live between the markers
         x0, x1 = ra + pos * rl, ra + (pos + win) * rl
-        c.create_rectangle(x0, b0, min(x1, ra + rl), b1, fill=ZONE_COLOR, width=0, tags="zone")
+        self._create("rectangle", x0, b0, min(x1, ra + rl), b1, fill=ZONE_COLOR, width=0, tags="zone")
         if x1 > ra + rl:
-            c.create_rectangle(ra, b0, x1 - rl, b1, fill=ZONE_COLOR, width=0, tags="zone")
-        c.create_line(x0, b0, x0, bottom, fill="#5c7a99", tags="zone")      # Position
+            self._create("rectangle", ra, b0, x1 - rl, b1, fill=ZONE_COLOR, width=0, tags="zone")
+        self._create("line", x0, b0, x0, bottom, fill="#5c7a99", tags="zone")      # Position
         c.tag_raise("marks")
 
     def _draw_marks(self):
-        c = self.widget_canvas
         if self.marks is None:
-            self.marks = [c.create_line(0, 0, 0, 0, fill=PLAYHEAD_COLOR, width=2, state="hidden", tags="marks")]
+            self.marks = [self._create("line", 0, 0, 0, 0, fill=PLAYHEAD_COLOR, width=2, state="hidden", tags="marks")]
             for _ in range(NGRAIN_MARKS):
-                self.marks.append(c.create_line(0, 0, 0, 0, fill=GRAIN_COLOR, width=1, state="hidden", tags="marks"))
+                self.marks.append(self._create("line", 0, 0, 0, 0, fill=GRAIN_COLOR, width=1, state="hidden", tags="marks"))
             self.mark_state = [None] * len(self.marks)
         w = self._wave_w()
         top, bottom = self._area()
@@ -939,12 +1015,9 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
         span = int(round((size_s / secs) * w)) if secs > 0.0 else 0
         vals = [self._mon("playhead", -1.0)] + [self._mon("grain%d" % (i + 1), -1.0) for i in range(NGRAIN_MARKS)]
         show = bool(self.peaks)
-        # Tk redraws one rectangle around everything that changed: grain ticks (thin strip, full width) are
-        # flushed first, so the playhead (full height, narrow) is redrawn as a separate small rectangle.
+        # Retained playhead/grain marks send only changed geometry and visibility.
         for k in list(range(1, len(self.marks))) + [0]:
             item, v = self.marks[k], vals[k]
-            if k == 0:
-                c.update_idletasks()
             x = int(v * w) if show and 0.0 <= v <= 1.0 else None
             st = (x, top, bottom, 0 if k == 0 else span) if x is not None else None
             if st == self.mark_state[k]:
@@ -952,16 +1025,16 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
             prev = self.mark_state[k]
             self.mark_state[k] = st
             if st is None:
-                c.itemconfigure(item, state="hidden")
+                self._configure(item, state="hidden")
                 continue
             if k == 0:
-                c.coords(item, x, s0, x, bottom)
+                self._coords(item, x, s0, x, bottom)
             elif span >= 2:
-                c.coords(item, x, s0, x, s1, x, ym, min(w, x + span), ym)
+                self._coords(item, x, s0, x, s1, x, ym, min(w, x + span), ym)
             else:
-                c.coords(item, x, s0, x, s1)
+                self._coords(item, x, s0, x, s1)
             if prev is None:
-                c.itemconfigure(item, state="normal")
+                self._configure(item, state="normal")
 
     def _tab_metrics(self, title):
         """(font size, padding, widths, title shown): the tabs and the page title share the top line. Narrow tabs
@@ -1003,8 +1076,7 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
         if key == self.tabs_drawn:
             return
         self.tabs_drawn = key
-        c = self.widget_canvas
-        c.delete("tabs")
+        self._begin_layer("tabs")
         hh = self._header_h()
         size, pad, widths, show = self._tab_metrics(title)
         self.title_shown = show
@@ -1014,8 +1086,8 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
         self.tab_boxes = []
         for i, (t, tw) in enumerate(zip(TABS, widths)):
             sel = i == self.tab
-            c.create_rectangle(x, 1, x + tw, hh - 2, outline=TAB_COLOR, fill=(TAB_COLOR if sel else ""), tags="tabs")
-            c.create_text(x + tw / 2, hh / 2, text=t, font=font, tags="tabs",
+            self._create("rectangle", x, 1, x + tw, hh - 2, outline=TAB_COLOR, fill=(TAB_COLOR if sel else ""), tags="tabs")
+            self._create("text", x + tw / 2, hh / 2, text=t, font=font, tags="tabs",
                           fill=("#000000" if sel else TAB_COLOR))
             self.tab_boxes.append((max(0, x - 2), x + tw + 1))
             x += tw + 3
@@ -1039,33 +1111,32 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
         if key == self.grain_view:
             return
         self.grain_view = key
-        c = self.widget_canvas
-        c.delete("grain")
+        self._begin_layer("grain")
         w, h, top, pad, (px0, py0, px1, py1), right = self._grain_layout()
         fam, fs = zynthian_gui_config.font_family, self._font_size()
         tx, tx_off = zynthian_gui_config.color_tx, zynthian_gui_config.color_tx_off
         # window shape (as the engine quantizes it: 1/30 steps)
         q = round(shape * 30) / 30.0
-        c.create_rectangle(px0, py0, px1, py1, outline="#303030", tags="grain")
+        self._create("rectangle", px0, py0, px1, py1, outline="#303030", tags="grain")
         n = 64
         pts = []
         for i in range(n + 1):
             x = i / float(n)
             pts.extend((px0 + x * (px1 - px0), py1 - window_value(x, q) * (py1 - py0 - 4) - 2))
-        c.create_line(pts, fill=WAVE_COLOR, width=2, tags="grain")
+        self._create("line", pts, fill=WAVE_COLOR, width=2, tags="grain")
         names = {0: "square", 10: "decay", 20: "bell", 30: "reverse"}
         label = names.get(round(q * 30), "")
-        c.create_text(px0, py1 + 3, anchor="nw", text="Shape %d %%  %s" % (round(shape * 100), label),
+        self._create("text", px0, py1 + 3, anchor="nw", text="Shape %d %%  %s" % (round(shape * 100), label),
                       fill=tx_off, font=(fam, fs), tags="grain")
         # size, density, overlap
         overlap = dens * size / 1000.0
-        c.create_text(right, py1 + 3, anchor="nw", tags="grain", fill=tx_off, font=(fam, fs),
+        self._create("text", right, py1 + 3, anchor="nw", tags="grain", fill=tx_off, font=(fam, fs),
                       text="%d ms  %.1f /s  overlap %.1f" % (round(size), dens, overlap))
         # voices 1..8; the first button toggles 1 (mono) <-> L (mono with legato, voices = 0)
         self.buttons = []
         bh = self._button_h()
         y = py0
-        c.create_text(right, y, anchor="nw", text="Voices   (tap 1 again: L = legato)", fill=tx_off,
+        self._create("text", right, y, anchor="nw", text="Voices   (tap 1 again: L = legato)", fill=tx_off,
                       font=(fam, fs), tags="grain")
         y += fs * 2
         bw = (w - pad - right) / float(MAX_VOICES)
@@ -1081,15 +1152,15 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
         mono = voices <= 1
         gx0, gx1 = right, w - pad
         self.glide_box = (gx0, y, gx1, y + bh) if mono else None
-        c.create_rectangle(gx0, y, gx1, y + bh, fill=BUTTON_OFF, outline=("#505050" if mono else "#303030"),
+        self._create("rectangle", gx0, y, gx1, y + bh, fill=BUTTON_OFF, outline=("#505050" if mono else "#303030"),
                            tags="grain")
         glide = int(round(self._zval("glide", 0)))
         frac = min(glide, GLIDE_MAX) / float(GLIDE_MAX)
         if mono and frac > 0:
-            c.create_rectangle(gx0 + 1, y + 1, gx0 + 1 + frac * (gx1 - gx0 - 2), y + bh - 1, fill="#2d6c99", width=0,
+            self._create("rectangle", gx0 + 1, y + 1, gx0 + 1 + frac * (gx1 - gx0 - 2), y + bh - 1, fill="#2d6c99", width=0,
                                tags="grain")
         gtext = ("Glide %d ms" % glide) if glide else "Glide off"
-        c.create_text(gx0 + 8, y + bh / 2, anchor="w", tags="grain",
+        self._create("text", gx0 + 8, y + bh / 2, anchor="w", tags="grain",
                       font=self._fit_font(gtext, gx1 - gx0 - 14, self._btn_font_size()),
                       fill=(tx if mono else "#505050"),
                       text=gtext)
@@ -1099,10 +1170,9 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
         return self._btn_h()
 
     def _button(self, x0, y0, x1, y1, text, on, enabled, sym, value, tag="grain"):
-        c = self.widget_canvas
         fill = BUTTON_ON if on else BUTTON_OFF
-        c.create_rectangle(x0, y0, x1, y1, fill=fill, outline=("#505050" if enabled else "#303030"), tags=tag)
-        c.create_text((x0 + x1) / 2, (y0 + y1) / 2, text=text, tags=tag,
+        self._create("rectangle", x0, y0, x1, y1, fill=fill, outline=("#505050" if enabled else "#303030"), tags=tag)
+        self._create("text", (x0 + x1) / 2, (y0 + y1) / 2, text=text, tags=tag,
                       fill=("#000000" if on else (zynthian_gui_config.color_tx if enabled else "#505050")),
                       font=self._fit_font(text, x1 - x0 - 6, self._btn_font_size()))
         if enabled:
@@ -1268,27 +1338,26 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
         return out
 
     def _draw_mod(self):
-        c = self.widget_canvas
         w, h, pad, top, gx0, gy0, gx1, gy1, cw, ch = self._mod_layout()
         fam, fs = zynthian_gui_config.font_family, self._font_size()
         if self.mod_items is None:                        # static part: once per size / tab switch
-            c.delete("mod")
+            self._begin_layer("mod")
             self.mod_items = {}
             self.mod_vals = {}
             self.mod_side = None
             fsmall, names = self._mod_label_font(cw)
             self.mod_fsmall = fsmall
             for di, name in enumerate(names):
-                c.create_text(gx0 + (di + 0.5) * cw, gy0 - 3, anchor="s", text=name, fill=zynthian_gui_config.color_tx_off,
+                self._create("text", gx0 + (di + 0.5) * cw, gy0 - 3, anchor="s", text=name, fill=zynthian_gui_config.color_tx_off,
                               font=(fam, fsmall), tags="mod")
             self.mod_labels = []
             for si, (_, name) in enumerate(MOD_SRCS):
-                self.mod_labels.append(c.create_text(gx0 - 4, gy0 + (si + 0.5) * ch, anchor="e", text=name,
+                self.mod_labels.append(self._create("text", gx0 - 4, gy0 + (si + 0.5) * ch, anchor="e", text=name,
                                                      font=(fam, fsmall), tags="mod", fill="#606060"))
                 for di in range(len(self._grid_dsts()[0])):
                     x0, y0 = gx0 + di * cw + 1, gy0 + si * ch + 1
-                    r = c.create_rectangle(x0, y0, x0 + cw - 2, y0 + ch - 2, fill=mix(MOD_POS, 0), width=0, tags="mod")
-                    t = c.create_text(x0 + cw / 2 - 1, y0 + ch / 2 - 1, text="", font=(fam, self.mod_fsmall), tags="mod",
+                    r = self._create("rectangle", x0, y0, x0 + cw - 2, y0 + ch - 2, fill=mix(MOD_POS, 0), width=0, tags="mod")
+                    t = self._create("text", x0 + cw / 2 - 1, y0 + ch / 2 - 1, text="", font=(fam, self.mod_fsmall), tags="mod",
                                       fill="#000000")
                     self.mod_items[(si, di)] = (r, t)
         # cells: only the changed ones are touched
@@ -1303,14 +1372,13 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
             self.mod_vals[(si, di)] = (v, idle)
             f = min(abs(v), 100) / 100.0
             if idle:                                      # tempo LFO: its Rate cells are greyed out
-                c.itemconfigure(r, fill=mix((90, 90, 90), 0.35 * f + 0.1))
+                self._configure(r, fill=mix((90, 90, 90), 0.35 * f + 0.1))
             else:
-                c.itemconfigure(r, fill=mix(MOD_POS if v >= 0 else MOD_NEG, 0.25 + 0.75 * f if v else 0))
-            c.itemconfigure(t, text=("%+d" % v) if v else "", fill=("#000000" if f > 0.5 else "#e0e0e0"))
+                self._configure(r, fill=mix(MOD_POS if v >= 0 else MOD_NEG, 0.25 + 0.75 * f if v else 0))
+            self._configure(t, text=("%+d" % v) if v else "", fill=("#000000" if f > 0.5 else "#e0e0e0"))
         for si, item in enumerate(self.mod_labels):
             want = zynthian_gui_config.color_tx if used[si] else "#606060"
-            if c.itemcget(item, "fill") != want:
-                c.itemconfigure(item, fill=want)
+            self._configure(item, fill=want)
         if self.tab == 4:
             self._draw_mod_side()
 
@@ -1327,8 +1395,7 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
         if key == self.mod_side:
             return
         self.mod_side = key
-        c = self.widget_canvas
-        c.delete("modside")
+        self._begin_layer("modside")
         fam, fs = zynthian_gui_config.font_family, self._font_size()
         fsmall = max(7, fs - 2)
         tx, tx_off = zynthian_gui_config.color_tx, zynthian_gui_config.color_tx_off
@@ -1336,12 +1403,12 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
         for (sym, kind, x0, y0, x1, y1, label), v in items:
             if kind == "pol":                             # +- (both ways) or + (0..1): what the LFO puts out
                 on = v == 1
-                c.create_rectangle(x0, y0, x1, y1, outline="#707070", fill=(BUTTON_ON if on else BUTTON_OFF),
+                self._create("rectangle", x0, y0, x1, y1, outline="#707070", fill=(BUTTON_ON if on else BUTTON_OFF),
                                    tags="modside")
-                c.create_text((x0 + x1) / 2, (y0 + y1) / 2, text=("+" if on else "\u00b1"), tags="modside",
+                self._create("text", (x0 + x1) / 2, (y0 + y1) / 2, text=("+" if on else "\u00b1"), tags="modside",
                               fill=("#000000" if on else tx), font=(fam, max(fs + 2, int((y1 - y0) * 0.5)), "bold"))
                 continue
-            c.create_rectangle(x0, y0, x1, y1, outline="#505050", fill=BUTTON_OFF, tags="modside")
+            self._create("rectangle", x0, y0, x1, y1, outline="#505050", fill=BUTTON_OFF, tags="modside")
             if kind == "sync":
                 on = v >= 1
                 rate = rates[0 if sym == "lfo1_sync" else 1]
@@ -1349,9 +1416,9 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
                     text = "\u2669 " + LFO_DIVS[rate_div(rate)]
                 else:
                     text = "%s\n%s" % (LFO_SYNCS[min(max(v, 0), 1)], hz_text(rate_hz(rate)))
-                c.create_rectangle(x0, y0, x1, y1, outline="#505050", fill=(BUTTON_ON if on else BUTTON_OFF),
+                self._create("rectangle", x0, y0, x1, y1, outline="#505050", fill=(BUTTON_ON if on else BUTTON_OFF),
                                    tags="modside")
-                c.create_text((x0 + x1) / 2, (y0 + y1) / 2, text=text, tags="modside",
+                self._create("text", (x0 + x1) / 2, (y0 + y1) / 2, text=text, tags="modside",
                               fill=("#000000" if on else tx), font=(fam, fsmall))
                 continue
             # label and value on top, a picture of the shape below
@@ -1368,14 +1435,14 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
                     pass
             else:
                 text = "%s %d %%" % (label, v)
-            c.create_text(x0 + 3, y0 + 2, anchor="nw", text=text, fill=tx, font=(fam, fsmall), tags="modside")
+            self._create("text", x0 + 3, y0 + 2, anchor="nw", text=text, fill=tx, font=(fam, fsmall), tags="modside")
             py0, py1 = y0 + fsmall * 2 + 2, y1 - 3
             if py1 - py0 < 4:
                 continue
             if kind == "shape":                           # zero reference line: middle for +-, bottom for +
                 uni = int(round(self._zval("lfo%d_uni" % (1 if sym == "lfo1_shape" else 2), 0)))
                 zy = py1 if uni else (py0 + py1) / 2.0
-                c.create_line(x0 + 4, zy, x1 - 4, zy, fill="#454545", tags="modside")
+                self._create("line", x0 + 4, zy, x1 - 4, zy, fill="#454545", tags="modside")
             n = 32
             pts = []
             for i in range(n + 1):
@@ -1387,7 +1454,7 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
                 else:
                     yv = env_value(v / 100.0, x)
                 pts.extend((x0 + 4 + x * (x1 - x0 - 8), py1 - yv * (py1 - py0)))
-            c.create_line(pts, fill=WAVE_COLOR, width=2, tags="modside")
+            self._create("line", pts, fill=WAVE_COLOR, width=2, tags="modside")
 
     def _mod_press(self, event):
         w, h, pad, top, gx0, gy0, gx1, gy1, cw, ch = self._mod_layout()
@@ -1430,6 +1497,8 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
             self.drag = (sym, int(round(self._zval(sym, 0))), event.y, lo, hi, 1.0 / DRAG_PX)
 
     def _on_motion(self, event):
+        if not self.shown or not self.zyngui_control.shown:
+            return
         if not self.drag:
             return
         sym, start, p0, lo, hi, per_px = self.drag[:6]
@@ -1448,6 +1517,8 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
         self.refresh_gui()
 
     def _on_release(self, event):
+        if not self.shown or not self.zyngui_control.shown:
+            return
         self.drag = None
         sp = getattr(self, "sync_press", None)
         self.sync_press = None
@@ -1491,22 +1562,21 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
         open_hp = ftype in (1, 4) and fc <= 21.0 and res < 0.01
         if view != self.filter_view:
             self.filter_view = view
-            self.filter_live = None
-            c = self.widget_canvas
-            c.delete("filter")
+            self.filter_live = object()
+            self._begin_layer("filter")
             x0, y0, x1, y1 = self._filter_layout()
             fam, fs = zynthian_gui_config.font_family, self._font_size()
             tx_off = zynthian_gui_config.color_tx_off
-            c.create_rectangle(x0, y0, x1, y1, outline="#303030", tags="filter")
+            self._create("rectangle", x0, y0, x1, y1, outline="#303030", tags="filter")
             for f in (100, 1000, 10000):                      # grid
                 x = self._fx(f, x0, x1)
-                c.create_line(x, y0, x, y1, fill="#262626", tags="filter")
-                c.create_text(x, y1 + 2, anchor="n", text=("%dk" % (f // 1000)) if f >= 1000 else str(f),
+                self._create("line", x, y0, x, y1, fill="#262626", tags="filter")
+                self._create("text", x, y1 + 2, anchor="n", text=("%dk" % (f // 1000)) if f >= 1000 else str(f),
                               fill=tx_off, font=(fam, fs), tags="filter")
             for db in (24, 12, 0, -12, -24, -36):
                 y = self._dby(db, y0, y1)
-                c.create_line(x0, y, x1, y, fill=("#404040" if db == 0 else "#262626"), tags="filter")
-                c.create_text(x0 - 3, y, anchor="e", text="%+d" % db if db else "0", fill=tx_off,
+                self._create("line", x0, y, x1, y, fill=("#404040" if db == 0 else "#262626"), tags="filter")
+                self._create("text", x0 - 3, y, anchor="e", text="%+d" % db if db else "0", fill=tx_off,
                               font=(fam, max(7, fs - 2)), tags="filter")
             pts = []
             n = max(64, int(x1 - x0) // 3)
@@ -1515,7 +1585,7 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
                 g = 1.0 if (open_lp or open_hp or mix == 0) else filter_gain(f, fc, res, ftype, mix=mix / 100.0,
                                                                                     lows=lows / 100.0, highs=highs / 100.0)
                 pts.extend((self._fx(f, x0, x1), self._dby(20 * math.log10(max(g, 1e-9)), y0, y1)))
-            c.create_line(pts, fill=WAVE_COLOR, width=2, tags="filter")
+            self._create("line", pts, fill=WAVE_COLOR, width=2, tags="filter")
             fct = ("%.1f kHz" % (fc / 1000.0)) if fc >= 1000 else ("%d Hz" % round(fc))
             if ftype == 7:                                    # Vowel: the cutoff picks the vowel, not a frequency
                 pos = vowel_pos(fc)
@@ -1524,11 +1594,11 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
                 fct = "AEIOU"[a + (t >= 0.5)] if abs(t - 0.5) > 0.2 else "%s-%s" % ("AEIOU"[a], "AEIOU"[a + 1])
             else:
                 xc = self._fx(min(max(fc, 20.0), 20000.0), x0, x1)
-                c.create_line(xc, y0, xc, y1, fill="#5c7a99", dash=(3, 3), tags="filter")
+                self._create("line", xc, y0, xc, y1, fill="#5c7a99", dash=(3, 3), tags="filter")
             name = "%s %d" % (FILTER_TYPES[knob], FILTER_SLOPES[slope]) if sloped else FILTER_TYPES[knob]
             info = "%s  %s  Res %d %%  Key %d %%%s" % (name, fct, round(res * 100), round(kt),
                                                      "  (off)" if (open_lp or open_hp or mix == 0) else "")
-            c.create_text(x0, max(self.height, 60) - 1, anchor="sw", text=info, fill=tx_off,
+            self._create("text", x0, max(self.height, 60) - 1, anchor="sw", text=info, fill=tx_off,
                           font=(fam, fs), tags="filter")
             # Mix (dry/wet): a bar in the top right corner of the plot, finger left/right, double tap = 100 %
             self.mix_box = self._mix_box()
@@ -1547,9 +1617,9 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
                 for i, db in enumerate(FILTER_SLOPES):
                     b = (bx0 + i * half, by0, bx0 + (i + 1) * half - (2 if i == 0 else 0), by1)
                     on = i == slope
-                    c.create_rectangle(*b, fill=(BUTTON_ON if on else BUTTON_OFF), outline="#505050", tags="filter")
+                    self._create("rectangle", *b, fill=(BUTTON_ON if on else BUTTON_OFF), outline="#505050", tags="filter")
                     stext = "%d dB" % db
-                    c.create_text((b[0] + b[2]) / 2, (b[1] + b[3]) / 2, text=stext, tags="filter",
+                    self._create("text", (b[0] + b[2]) / 2, (b[1] + b[3]) / 2, text=stext, tags="filter",
                                   fill=("#000000" if on else zynthian_gui_config.color_tx),
                                   font=self._fit_font(stext, b[2] - b[0] - 6, self._btn_font_size()))
                     self.slope_boxes.append((b, i))
@@ -1563,10 +1633,9 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
         if xl == self.filter_live:
             return
         self.filter_live = xl
-        c = self.widget_canvas
-        c.delete("flive")
+        self._begin_layer("flive")
         if xl is not None:
-            c.create_line(xl, y0, xl, y1, fill=GRAIN_COLOR, width=1, tags=("flive", "filter"))
+            self._create("line", xl, y0, xl, y1, fill=GRAIN_COLOR, width=1, tags=("flive", "filter"))
 
     def _slope_press(self, event):
         """Filter tab: a tap on 12 or 24 dB (LP, HP, BP)."""
@@ -1585,13 +1654,12 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
 
     def _filter_bar(self, box, value, text):
         """A finger slider on the Filter tab: filled to value %, text on it."""
-        c = self.widget_canvas
         x0, y0, x1, y1 = box
-        c.create_rectangle(x0, y0, x1, y1, fill=BUTTON_OFF, outline="#505050", tags="filter")
+        self._create("rectangle", x0, y0, x1, y1, fill=BUTTON_OFF, outline="#505050", tags="filter")
         if value > 0:
-            c.create_rectangle(x0 + 1, y0 + 1, x0 + 1 + value / 100.0 * (x1 - x0 - 2), y1 - 1, fill="#2d6c99",
+            self._create("rectangle", x0 + 1, y0 + 1, x0 + 1 + value / 100.0 * (x1 - x0 - 2), y1 - 1, fill="#2d6c99",
                                width=0, tags="filter")
-        c.create_text(x0 + 8, (y0 + y1) / 2, anchor="w", text=text, fill=zynthian_gui_config.color_tx,
+        self._create("text", x0 + 8, (y0 + y1) / 2, anchor="w", text=text, fill=zynthian_gui_config.color_tx,
                       font=self._fit_font(text, x1 - x0 - 12, self._btn_font_size()), tags="filter")
 
     def _vowel_boxes(self):
@@ -1643,13 +1711,12 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
         spray = self._zval("pitch_spray", 0.0)
         bend = int(round(self._zval("bend_range", BEND_DEFAULT)))
         view = (scale, key, round(quant), round(pitch, 1), round(spray, 1), bend, self.width, self.height)
-        c = self.widget_canvas
         w, h, pad, (kx0, ky0, kx1, ky1) = self._pitch_layout()
         kw = (kx1 - kx0) / 12.0
         if view != self.pitch_view:
             self.pitch_view = view
             self.pitch_notes = None
-            c.delete("pitch")
+            self._begin_layer("pitch")
             self.buttons = []
             fam, fs = zynthian_gui_config.font_family, self._font_size()
             steps = SCALES[scale][1]
@@ -1664,8 +1731,8 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
                     fill = "#1f4a6b" if black else "#2d6c99"
                 else:
                     fill = "#151515" if black else "#303030"
-                c.create_rectangle(x0 + 1, ky0, x0 + kw - 2, ky1, fill=fill, outline="#505050", tags="pitch")
-                c.create_text(x0 + kw / 2, ky1 - 3, anchor="s", text=NOTE_NAMES[pc], tags="pitch",
+                self._create("rectangle", x0 + 1, ky0, x0 + kw - 2, ky1, fill=fill, outline="#505050", tags="pitch")
+                self._create("text", x0 + kw / 2, ky1 - 3, anchor="s", text=NOTE_NAMES[pc], tags="pitch",
                               fill=("#000000" if deg == 0 else (zynthian_gui_config.color_tx if in_scale else "#606060")),
                               font=(fam, fs))
                 self.buttons.append((x0 + 1, ky0, x0 + kw - 2, ky1, "key", pc))
@@ -1683,12 +1750,12 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
             by = y + rows * (bh + 4)
             bx0, bx1 = pad, pad + 2 * bw - 4
             self.bend_box = (bx0, by, bx1, by + bh)
-            c.create_rectangle(bx0, by, bx1, by + bh, fill=BUTTON_OFF, outline="#505050", tags="pitch")
+            self._create("rectangle", bx0, by, bx1, by + bh, fill=BUTTON_OFF, outline="#505050", tags="pitch")
             if bend > 0:
-                c.create_rectangle(bx0 + 1, by + 1, bx0 + 1 + bend / float(BEND_MAX) * (bx1 - bx0 - 2), by + bh - 1,
+                self._create("rectangle", bx0 + 1, by + 1, bx0 + 1 + bend / float(BEND_MAX) * (bx1 - bx0 - 2), by + bh - 1,
                                    fill="#2d6c99", width=0, tags="pitch")
             btext = ("Bend \u00b1%d" % bend) if bend else "Bend off"
-            c.create_text(bx0 + 8, by + bh / 2, anchor="w", tags="pitch",
+            self._create("text", bx0 + 8, by + bh / 2, anchor="w", tags="pitch",
                           font=self._fit_font(btext, bx1 - bx0 - 14, self._btn_font_size()),
                           fill=zynthian_gui_config.color_tx,
                           text=btext)
@@ -1698,7 +1765,7 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
                     info = "Q %d%%  P %+.1f  S %.1f" % (round(quant), pitch, spray)
             except Exception:
                 pass
-            c.create_text(bx1 + 8, by + bh / 2, anchor="w", text=info, fill=zynthian_gui_config.color_tx_off,
+            self._create("text", bx1 + 8, by + bh / 2, anchor="w", text=info, fill=zynthian_gui_config.color_tx_off,
                           font=(fam, fs), tags="pitch")
         # sounding notes (yellow dots) and newest grain pitch (blue ring), redrawn only when they change
         notes = set()
@@ -1713,16 +1780,16 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
         if state == self.pitch_notes:
             return
         self.pitch_notes = state
-        c.delete("pnotes")
+        self._begin_layer("pnotes")
         r = max(3, int(min(kw, ky1 - ky0) * 0.12))
         for pc in notes:
             cx = kx0 + (pc + 0.5) * kw
             cy = ky0 + (ky1 - ky0) * 0.3
-            c.create_oval(cx - r, cy - r, cx + r, cy + r, fill=NOTE_COLOR, outline="", tags="pnotes")
+            self._create("oval", cx - r, cy - r, cx + r, cy + r, fill=NOTE_COLOR, outline="", tags="pnotes")
         if gpc is not None:
             cx = kx0 + (gpc + 0.5) * kw
             cy = ky0 + (ky1 - ky0) * 0.56
-            c.create_oval(cx - r, cy - r, cx + r, cy + r, fill="", outline=WAVE_COLOR, width=2, tags="pnotes")
+            self._create("oval", cx - r, cy - r, cx + r, cy + r, fill="", outline=WAVE_COLOR, width=2, tags="pnotes")
 
     def _draw_title(self):
         title = self._page_title()
@@ -1731,9 +1798,8 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
         if title == self.title:
             return
         self.title = title
-        c = self.widget_canvas
-        c.delete("title")
-        c.create_text(max(self.width, 20) - 6, self._header_h() / 2, anchor="e", text=title, tags="title",
+        self._begin_layer("title")
+        self._create("text", max(self.width, 20) - 6, self._header_h() / 2, anchor="e", text=title, tags="title",
                       fill=zynthian_gui_config.color_tx_off,
                       font=(zynthian_gui_config.font_family, max(7, self._font_size() - 2)))
 
@@ -1770,15 +1836,15 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
         except Exception:
             pass
         c = self.widget_canvas
-        c.delete("info")
+        self._begin_layer("info")
         fs = self._font_size()
         y = self._area()[0] + 2                        # over the top left of the waveform, on a dark plate
-        t = c.create_text(6, y, anchor="nw", text=text, tags="info",
+        t = self._create("text", 6, y, anchor="nw", text=text, tags="info",
                           fill=("#ff6b6b" if status == ST_ERROR else zynthian_gui_config.color_tx),
                           font=(zynthian_gui_config.font_family, fs))
         b = c.bbox(t)
         if b:
-            plate = c.create_rectangle(b[0] - 3, b[1] - 1, b[2] + 3, b[3] + 1, fill=zynthian_gui_config.color_bg,
+            plate = self._create("rectangle", b[0] - 3, b[1] - 1, b[2] + 3, b[3] + 1, fill=zynthian_gui_config.color_bg,
                                        outline="", tags="info")
             c.tag_lower(plate, t)
         c.tag_raise("info")
