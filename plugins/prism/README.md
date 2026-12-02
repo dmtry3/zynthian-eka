@@ -56,6 +56,12 @@ On first installation, refresh the LV2 plugin list and enable the plugin in webc
 
 ## Controls
 
+The host drives monitor reads and elastic FX returns. Monitor/peak sampling runs
+about every 60 ms; event redraws do not accelerate peak decay. Unchanged frames
+skip drawing, and meter changes reuse cached filter-response curves. The displayed
+filter positions stay stable between samples. Hiding the widget completes active
+returns to zero while keeping HOLD values and FX Smooth unchanged.
+
 Seven pages of encoders (including a dedicated non-destructive **Effects / Play** page modeled after *Eka Echo*):
 
 | Page | Knob 1 | Knob 2 | Knob 3 | Knob 4 |

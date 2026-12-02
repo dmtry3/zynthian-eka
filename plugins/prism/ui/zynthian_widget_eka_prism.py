@@ -21,8 +21,6 @@ from zyngui import zynthian_widget_base
 MULTI_INSTANCE = True
 
 REFRESH_SEC = 0.06
-KNOB_ACTIVE_HOLD_SEC = 0.30
-KNOB_MONITOR_SEC = 0.25
 DRAG_INTERVAL = 0.033
 DOUBLE_TAP_SEC = 0.35
 LONG_PRESS_SEC = 0.45
@@ -334,9 +332,10 @@ def _eval_model_db(model, f_arr, fc, res_pct, morph_pct):
 class zynthian_widget_eka_prism(zynthian_widget_base.zynthian_widget_base):
     def __init__(self, parent):
         super().__init__(parent)
-        self._last_monitor_ts = 0.0
-        self._last_param_ts = 0.0
-        self._last_update_params = None
+        self._next_sample = 0.0
+        self._render_key = None
+        self._effective = None
+        self._effect_params = None
         self.trail = deque(maxlen=TRAIL_STEPS)
         self._last_trail_pt = None
 
@@ -357,7 +356,6 @@ class zynthian_widget_eka_prism(zynthian_widget_base.zynthian_widget_base):
         self.fx_view = False   # False = Dual Filter Graph, True = Play / Live Effects screen
         self.fx_snap = False   # False = HOLD, True = SNAP 0 (elastic 2nd-order spring-return)
         self._spring = {}      # sym -> {"pos", "vel", "last_sent", "omega", "zeta", "bipolar"}
-        self._spring_job = None
         self._spring_last_t = None
         self.node_pos = {}
         self.hit_rects = {}
@@ -384,7 +382,7 @@ class zynthian_widget_eka_prism(zynthian_widget_base.zynthian_widget_base):
         self.widget_canvas.bind("<Destroy>", self._on_destroy)
 
     def _on_destroy(self, _event=None):
-        self._cancel_spring()
+        self._settle_returns()
 
     def _cancel_spring(self, syms=None):
         if syms is None:
@@ -392,13 +390,7 @@ class zynthian_widget_eka_prism(zynthian_widget_base.zynthian_widget_base):
         else:
             for s in syms:
                 self._spring.pop(s, None)
-        if not self._spring and self._spring_job is not None:
-            try:
-                if hasattr(self.widget_canvas, "after_cancel"):
-                    self.widget_canvas.after_cancel(self._spring_job)
-            except Exception:
-                pass
-            self._spring_job = None
+        if not self._spring:
             self._spring_last_t = None
 
     def _start_spring(self, syms):
@@ -421,19 +413,8 @@ class zynthian_widget_eka_prism(zynthian_widget_base.zynthian_widget_base):
             started = True
         if started:
             self._spring_last_t = time.monotonic()
-            self._schedule_spring()
         elif not self._spring:
             self._cancel_spring()
-
-    def _schedule_spring(self):
-        if self._spring_job is not None or not self._spring:
-            return
-        if not hasattr(self.widget_canvas, "after"):
-            return
-        try:
-            self._spring_job = self.widget_canvas.after(SPRING_DT_MS, self._on_spring_tick)
-        except Exception:
-            self._spring_job = None
 
     def _step_spring(self, dt):
         if not self._spring:
@@ -478,57 +459,30 @@ class zynthian_widget_eka_prism(zynthian_widget_base.zynthian_widget_base):
             self._spring_last_t = None
         return changed
 
-    def _on_spring_tick(self):
-        self._spring_job = None
-        if not self._spring:
-            return
-        now = time.monotonic()
-        dt = (now - self._spring_last_t) if self._spring_last_t is not None else (SPRING_DT_MS * 0.001)
-        self._spring_last_t = now
-        self._step_spring(dt)
-        try:
-            self.refresh_gui(sample_telemetry=False)
-        except Exception:
-            self._cancel_spring()
-            return
-        if self._spring:
-            self._schedule_spring()
+    def _settle_returns(self):
+        for sym, st in list(self._spring.items()):
+            if abs(self._get(sym, st["last_sent"]) - st["last_sent"]) <= 2.0:
+                self._set(sym, 0.0)
+        if self.fx_snap and self.drag_mode:
+            if self.drag_mode[0] == "xy":
+                self._set("sweep_fx", 0.0)
+                self._set("morph_fx", 0.0)
+            elif self.drag_mode[0] == "fx_slider" and self.drag_mode[1] != "fx_smooth":
+                self._set(self.drag_mode[1], 0.0)
+        self._cancel_spring()
+        self.drag_mode = None
+        self._pending_drag = None
 
-    def _read_param_snapshot(self):
-        proc = self.processor
-        if proc is None:
-            return None
-        ctrls = getattr(proc, "controllers_dict", None)
-        if not ctrls:
-            return None
-        return tuple(ctrls[k].value if k in ctrls else None for k in PARAM_KEYS)
-
-    def update(self):
-        if self.processor is None:
-            return
-        now = time.monotonic()
-        snap = self._read_param_snapshot()
-        params_changed = (snap != self._last_update_params)
-        if params_changed:
-            self._last_update_params = snap
-            self._last_param_ts = now
-
-        knob_active = (self.drag_mode is not None) or ((now - self._last_param_ts) < KNOB_ACTIVE_HOLD_SEC)
-        interval = KNOB_MONITOR_SEC if knob_active else REFRESH_SEC
-
-        if (now - self._last_monitor_ts) >= interval:
-            self._last_monitor_ts = now
-            super().update()
-        elif params_changed and self._scene_key is not None:
-            self.refresh_gui(sample_telemetry=False)
+    def hide(self):
+        self._settle_returns()
+        super().hide()
 
     def set_processor(self, processor):
         if hasattr(super(), "set_processor"):
             super().set_processor(processor)
         else:
             self.processor = processor
-        self._last_update_params = None
-        self._last_monitor_ts = 0.0
+        self._next_sample = 0.0
 
     def on_size(self, event):
         if not super().on_size(event):
@@ -698,6 +652,7 @@ class zynthian_widget_eka_prism(zynthian_widget_base.zynthian_widget_base):
         self._scene_key = key
         cv = self.widget_canvas
         cv.delete("all")
+        self._render_key = None
         self._ui.clear()
         self._cache.clear()
         self.hit_rects.clear()
@@ -941,10 +896,6 @@ class zynthian_widget_eka_prism(zynthian_widget_base.zynthian_widget_base):
             cv.itemconfig(s_id, text=s, fill=fg_s)
 
     def _update_meters(self, byp, in_db, env_lv, out_db):
-        self.hold_in  = in_db  if in_db  >= self.hold_in  else max(in_db,  self.hold_in  - 1.2)
-        self.hold_out = out_db if out_db >= self.hold_out else max(out_db, self.hold_out - 1.2)
-        self.hold_env = env_lv if env_lv >= self.hold_env else max(env_lv, self.hold_env - 0.04)
-
         bot = self._geom["m_bot"]
         mh = self._geom["m_h"]
         cv = self.widget_canvas
@@ -961,13 +912,28 @@ class zynthian_widget_eka_prism(zynthian_widget_base.zynthian_widget_base):
             fy = bot - val * mh
             hy = bot - hold * mh
             bcol = BYP_MID if byp else (HOT_RED if (i != 1 and val > 0.92) else col)
-            cv.coords(bar_id, bx0 + 1, fy, bx1 - 1, bot - 1)
-            cv.itemconfig(bar_id, fill=bcol)
-            cv.coords(hold_id, bx0 + 1, hy, bx1 - 1, hy)
-            cv.itemconfig(hold_id, fill=BYP_HI if byp else LABEL_HI)
-            cv.itemconfig(lbl_id, fill=BYP_MID if byp else LABEL_DIM)
+            key = (fy, hy, bcol, byp)
+            previous = self._cache.get(("meter", i))
+            if previous is None or previous[0] != fy:
+                cv.coords(bar_id, bx0 + 1, fy, bx1 - 1, bot - 1)
+            if previous is None or previous[2] != bcol:
+                cv.itemconfig(bar_id, fill=bcol)
+            if previous is None or previous[1] != hy:
+                cv.coords(hold_id, bx0 + 1, hy, bx1 - 1, hy)
+            if previous is None or previous[3] != byp:
+                cv.itemconfig(hold_id, fill=BYP_HI if byp else LABEL_HI)
+                cv.itemconfig(lbl_id, fill=BYP_MID if byp else LABEL_DIM)
+            self._cache[("meter", i)] = key
 
     def refresh_gui(self, sample_telemetry=True):
+        if self.processor is None:
+            return
+        now = time.monotonic()
+        if self._spring:
+            dt = now - self._spring_last_t if self._spring_last_t is not None else SPRING_DT_MS * .001
+            if dt >= .005:
+                self._spring_last_t = now
+                self._step_spring(dt)
         self._follow_page()
         w = max(240, int(self.width or self.widget_canvas.winfo_width() or 640))
         h = max(180, int(self.height or self.widget_canvas.winfo_height() or 380))
@@ -1013,7 +979,11 @@ class zynthian_widget_eka_prism(zynthian_widget_base.zynthian_widget_base):
         scream_fx = _clamp(self._get("scream_fx", 0.0), 0.0, 100.0)
         fx_smooth = _clamp(self._get("fx_smooth", 50.0), 0.0, 100.0)
 
-        if sample_telemetry:
+        effect_params = (cut_a, cut_b, morph_a, morph_b, link_m, sweep_fx, fx_link,
+                         env_mod, lfo_mod, morph_mod, morph_fx)
+        sampled = sample_telemetry and now >= self._next_sample
+        if sampled:
+            self._next_sample = now + REFRESH_SEC
             in_pk  = self._get_mon("in_peak", FLOOR_DB)
             out_pk = self._get_mon("out_peak", FLOOR_DB)
             eff_ca = _clamp(self._get_mon("eff_cut_a", cut_a), F_MIN, F_MAX)
@@ -1025,7 +995,7 @@ class zynthian_widget_eka_prism(zynthian_widget_base.zynthian_widget_base):
             env_lv = _clamp(self._get_mon("env_lvl", 0.0), 0.0, 1.0)
             bpm    = _clamp(self._get_mon("host_bpm", 120.0), 20.0, 400.0)
             self._telemetry = (in_pk, out_pk, eff_ca, eff_cb, eff_ma, eff_mb, lfo_a, lfo_b, env_lv, bpm)
-        else:
+        elif not sample_telemetry or effect_params != self._effect_params or self._effective is None:
             in_pk, out_pk, _, _, _, _, lfo_a, lfo_b, env_lv, bpm = self._telemetry
             oct_a = math.log2(cut_a)
             oct_b = math.log2(cut_b)
@@ -1044,6 +1014,22 @@ class zynthian_widget_eka_prism(zynthian_widget_base.zynthian_widget_base):
             eff_ma = _clamp(morph_a + mfx_a + morph_mod * (0.65 * lfo_a + 0.55 * (env_lv - 0.3)), 0.0, 100.0)
             eff_mb = _clamp(morph_b + mfx_b + morph_mod * (0.65 * lfo_b + 0.55 * (env_lv - 0.3)), 0.0, 100.0)
 
+        else:
+            in_pk, out_pk, _, _, _, _, lfo_a, lfo_b, env_lv, bpm = self._telemetry
+            eff_ca, eff_cb, eff_ma, eff_mb = self._effective
+        # Keep the last displayed position between samples; don't alternate host data
+        # with a local preview merely because another refresh tick arrived.
+        self._effective = eff_ca, eff_cb, eff_ma, eff_mb
+        self._effect_params = effect_params
+        self.hold_in = max(in_pk, self.hold_in - (1.2 if sampled else 0))
+        self.hold_out = max(out_pk, self.hold_out - (1.2 if sampled else 0))
+        self.hold_env = max(env_lv, self.hold_env - (.04 if sampled else 0))
+        render_key = (self._scene_key, self.selected_chain, self.fx_snap,
+                      tuple(self._get(k, 0) for k in PARAM_KEYS), self._telemetry,
+                      self._effective, self.hold_in, self.hold_out, self.hold_env)
+        if render_key == self._render_key:
+            return
+
         div_lbl, _ = nearest_rate_division(rate, bpm)
         self._sync_encoder_titles(sync_on, div_lbl)
         self._update_meters(byp, in_pk, env_lv, out_pk)
@@ -1056,6 +1042,7 @@ class zynthian_widget_eka_prism(zynthian_widget_base.zynthian_widget_base):
                 routing, link_m, inv_b, sweep_fx, fx_link, morph_fx, scream_fx, fx_smooth,
                 fx_nonzero, bpm, byp
             )
+            self._render_key = render_key
             return
 
         # 1. Frequency Response Graph
@@ -1064,36 +1051,42 @@ class zynthian_widget_eka_prism(zynthian_widget_base.zynthian_widget_base):
         eff_res_a = _clamp(res_a + scr_norm * (93.0 - res_a) * 0.85, 0.0, 100.0)
         eff_res_b = _clamp(res_b + scr_norm * (93.0 - res_b) * (0.85 if fx_link else 0.35), 0.0, 100.0)
 
-        db_a = _eval_model_db(model_a, _CURVE_FREQS, eff_ca, eff_res_a, eff_ma)
-        db_b = _eval_model_db(model_b, _CURVE_FREQS, eff_cb, eff_res_b, eff_mb)
+        response_key = (model_a, model_b, eff_ca, eff_cb, eff_res_a, eff_res_b,
+                        eff_ma, eff_mb, routing, ab_bal, inv_b, mix, self.graph_box)
+        if self._cache.get("response_key") != response_key:
+            db_a = _eval_model_db(model_a, _CURVE_FREQS, eff_ca, eff_res_a, eff_ma)
+            db_b = _eval_model_db(model_b, _CURVE_FREQS, eff_cb, eff_res_b, eff_mb)
 
-        bal = ab_bal * 0.01
-        ga = _clamp(1.0 - max(0.0, bal), 0.0, 1.0)
-        gb = _clamp(1.0 + min(0.0, bal), 0.0, 1.0)
+            bal = ab_bal * 0.01
+            ga = _clamp(1.0 - max(0.0, bal), 0.0, 1.0)
+            gb = _clamp(1.0 + min(0.0, bal), 0.0, 1.0)
 
-        pts_a = []
-        pts_b = []
-        pts_sum = []
-        gw = gx1 - gx0
-        for idx, u in enumerate(_CURVE_US):
-            x = gx0 + u * gw
-            da = db_a[idx]
-            db = db_b[idx]
-            pts_a.extend((x, self._db_to_y(da, gy0, gy1)))
-            pts_b.extend((x, self._db_to_y(db, gy0, gy1)))
+            pts_a = []
+            pts_b = []
+            pts_sum = []
+            gw = gx1 - gx0
+            for idx, u in enumerate(_CURVE_US):
+                x = gx0 + u * gw
+                da = db_a[idx]
+                db = db_b[idx]
+                pts_a.extend((x, self._db_to_y(da, gy0, gy1)))
+                pts_b.extend((x, self._db_to_y(db, gy0, gy1)))
 
-            if routing == 0:
-                d_sum = da * ga + db * gb
-            elif routing == 1:
-                la = (10.0 ** (da / 20.0)) * ga
-                lb = (10.0 ** (db / 20.0)) * gb
-                comb = abs(la - lb) if inv_b else (la + lb) * 0.65
-                d_sum = 20.0 * math.log10(max(comb, 0.025))
-            else:
-                d_sum = max(da * ga, db * gb)
-            d_sum = _clamp(d_sum * (mix * 0.01), -DB_SPAN, DB_SPAN)
-            pts_sum.extend((x, self._db_to_y(d_sum, gy0, gy1)))
+                if routing == 0:
+                    d_sum = da * ga + db * gb
+                elif routing == 1:
+                    la = (10.0 ** (da / 20.0)) * ga
+                    lb = (10.0 ** (db / 20.0)) * gb
+                    comb = abs(la - lb) if inv_b else (la + lb) * 0.65
+                    d_sum = 20.0 * math.log10(max(comb, 0.025))
+                else:
+                    d_sum = max(da * ga, db * gb)
+                d_sum = _clamp(d_sum * (mix * 0.01), -DB_SPAN, DB_SPAN)
+                pts_sum.extend((x, self._db_to_y(d_sum, gy0, gy1)))
 
+            self._cache["response_key"] = response_key
+            self._cache["response_points"] = pts_a, pts_b, pts_sum
+        pts_a, pts_b, pts_sum = self._cache["response_points"]
         col_a = BYP_MID if byp else COL_A
         col_b = BYP_MID if byp else COL_B
         col_sum = BYP_HI if byp else COL_SUM
@@ -1193,6 +1186,7 @@ class zynthian_widget_eka_prism(zynthian_widget_base.zynthian_widget_base):
             ("LINK B*", "BYPASS" if byp else lnk_name,      byp or (link_m > 0), HOT_RED if byp else lnk_col),
         )
         self._update_buttons(specs, byp)
+        self._render_key = render_key
 
     def _refresh_fx_view(self, model_a, model_b, cut_a, cut_b, eff_ca, eff_cb, eff_ma, eff_mb,
                          routing, link_m, inv_b, sweep_fx, fx_link, morph_fx, scream_fx, fx_smooth,
@@ -1532,6 +1526,9 @@ class zynthian_widget_eka_prism(zynthian_widget_base.zynthian_widget_base):
         self.refresh_gui(sample_telemetry=False)
 
     def _on_release(self, event):
+        if not self.shown or not self.zyngui_control.shown:
+            self._settle_returns()
+            return
         if not self.drag_mode:
             return
         kind = self.drag_mode[0]
