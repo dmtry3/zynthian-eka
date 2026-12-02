@@ -1,11 +1,8 @@
 #!/usr/bin/python3
 # -*- coding: utf-8 -*-
 import bisect
-import ctypes
-import glob
 import logging
-import mmap
-import os
+import math
 import struct
 import time
 import tkinter
@@ -40,15 +37,8 @@ CONFIRMS = {1: "Press again: CLEAR", 2: "Press again: DELETE LAYER", 3: "Press a
 
 HDR = struct.Struct("<8I8I8i2I8B")    # magic,seq,ver,loop_len,nlayers,bpb,state,mute ; n[8] ; transp[8] ; ncc,pad ; vel[8]
 EV = struct.Struct("<IIBBBB")
-CCENT = struct.Struct("<IBBBB")                        # seq, ch, cc, val, used
-VIZ_CC_OFF = HDR.size + (8 * 4000 + 16384) * EV.size   # table of CC played by the loop
-# Values the widget writes for the engine (UiIn in eka_roll.c): magic, seq, qmask, zbeat, redo, ccm[8],
-# shift (ticks), ndel_layer, ndel_tick, ndel_pitch, ndel (counter), lmute_layer, lmute (counter), cc_sel, qswing,
-# nadd_layer, nadd_tick, nadd_dur, nadd_pitch, nadd (counter), lrev_layer, lrev (counter).
-# Zynthian's jalv ignores commands for notOnGUI ports, so these can't go through the controllers.
-UIIN = struct.Struct("<IIiiI8IiIIIIIIIi7I")
-UIIN_OFF = VIZ_CC_OFF + 4 + 32 * CCENT.size
-UIIN_MAGIC = 0x55494E31
+VIEW_KEYS = (["view_a", "view_request", "view_capture", "view_version", "view_size"]
+             + ["view_data%d" % (i + 1) for i in range(47)] + ["view_b"])
 MAGIC = 0x4D4C5A31
 PPQN = 960
 try:
@@ -95,14 +85,17 @@ def _roll_undo_zctrl(zc):
     z = getattr(zc, "zctrl", None)
     if z is None or getattr(z, "symbol", None) != "undo":
         return None
-    return ROLL_WIDGETS.get(getattr(getattr(z, "processor", None), "id", None))
+    widget = ROLL_WIDGETS.get(getattr(getattr(z, "processor", None), "id", None))
+    return widget if widget is not None and widget.shown else None
 
 
 def _hook_control_cuia(ctl):
     """Knob pushes (encoder, and touch on newer Zynthian) go to the control screen's cuia_v5_zynpot_switch,
     which would open the controller options. Ask the Roll widget first when the knob is Undo/Redo."""
-    if getattr(ctl.__dict__.get("cuia_v5_zynpot_switch"), "_eka_roll", False):
-        return
+    current = ctl.__dict__.get("cuia_v5_zynpot_switch")
+    if getattr(current, "_eka_roll", False):
+        if getattr(current, "_eka_roll_registry", None) is ROLL_WIDGETS: return
+        ctl.cuia_v5_zynpot_switch = getattr(current, "_eka_roll_orig", current)
     orig = getattr(ctl, "cuia_v5_zynpot_switch", None)
 
     def cuia_v5_zynpot_switch(params, ctl=ctl, orig=orig):
@@ -117,6 +110,8 @@ def _hook_control_cuia(ctl):
         return orig(params) if callable(orig) else False
 
     cuia_v5_zynpot_switch._eka_roll = True
+    cuia_v5_zynpot_switch._eka_roll_registry = ROLL_WIDGETS
+    cuia_v5_zynpot_switch._eka_roll_orig = orig
     ctl.cuia_v5_zynpot_switch = cuia_v5_zynpot_switch
     par = getattr(ctl, "parent", None)
     if DEBUG and par is not None and callable(getattr(par, "cuia_v5_zynpot_switch", None)):
@@ -139,9 +134,9 @@ def _hook_touch_release(zc):
     so become a Redo after 0.5 s: make a short tap a quick turn-and-back (= Undo) instead.
     A bold touch: older Zynthian (oram) decides it here (= Redo), leaving a long touch (>= zynswitch_long_seconds)
     to Zynthian's controller options / MIDI learn; newer ones send bold/long through cuia_v5_zynpot_switch."""
-    if getattr(zc, "_eka_roll_hook", False):
-        return
-    orig = getattr(zc, "cb_canvas_release", None)
+    previous = getattr(zc, "_eka_roll_release", None)
+    if getattr(previous, "_eka_roll_registry", None) is ROLL_WIDGETS: return
+    orig = getattr(previous, "_eka_roll_orig", None) or getattr(zc, "cb_canvas_release", None)
     if not callable(orig):
         return
 
@@ -174,6 +169,8 @@ def _hook_touch_release(zc):
             dbg("touch hook: %r", e)
         return orig(event)
 
+    release._eka_roll_registry = ROLL_WIDGETS
+    release._eka_roll_orig = orig
     zc.bind("<ButtonRelease-1>", release)
     zc._eka_roll_release = release
     zc._eka_roll_hook = True
@@ -193,6 +190,69 @@ def cc_value(st, d1, d2):
     return d2 / 127.0
 
 
+class _RetainedCanvas:
+    """Replay a changed drawing group into stable Tk items; unchanged frames cost no Tk calls."""
+    def __init__(self, canvas):
+        self.canvas = canvas
+        self.groups = {}
+        self.pending = {}
+        self.stacks = []
+
+    def __getattr__(self, name):
+        if name.startswith("create_"):
+            return lambda *coords, **options: self._create(name[7:], coords, options)
+        return getattr(self.canvas, name)
+
+    def _create(self, kind, coords, options):
+        tags = options.get("tags", ())
+        if isinstance(tags, str): tags = (tags,)
+        group = "roll" if "roll" in tags else "dyn"
+        self.pending.setdefault(group, []).append((kind, coords, options))
+        return len(self.pending[group])
+
+    def delete(self, tag):
+        if tag in ("roll", "dyn"):
+            self.pending[tag] = []
+        elif tag == "all":
+            self.pending.update(roll=[], dyn=[])
+        else:
+            self.canvas.delete(tag)
+
+    def tag_lower(self, *args):
+        self.stacks.append(("tag_lower", args))
+
+    def tag_raise(self, *args):
+        self.stacks.append(("tag_raise", args))
+
+    def commit(self):
+        changed_order = False
+        for group in ("roll", "dyn"):
+            if group not in self.pending: continue
+            old = self.groups.get(group, [])
+            fresh = []
+            for i, (kind, coords, options) in enumerate(self.pending[group]):
+                prev = old[i] if i < len(old) else None
+                if prev and prev[1] == kind and not (set(prev[3]) - set(options)):
+                    iid = prev[0]
+                    if prev[2] != coords: self.canvas.coords(iid, *coords)
+                    delta = {k: v for k, v in options.items() if prev[3].get(k) != v}
+                    if delta: self.canvas.itemconfigure(iid, **delta)
+                    if prev[3].get("tags") != options.get("tags"): changed_order = True
+                else:
+                    if prev: self.canvas.delete(prev[0])
+                    iid = getattr(self.canvas, "create_" + kind)(*coords, **options)
+                    changed_order = True
+                fresh.append((iid, kind, coords, options))
+            for prev in old[len(fresh):]:
+                self.canvas.delete(prev[0]); changed_order = True
+            self.groups[group] = fresh
+        if changed_order:
+            self.canvas.tag_raise("dyn")
+            for method, args in self.stacks:
+                getattr(self.canvas, method)(*args)
+        self.pending.clear(); self.stacks.clear()
+
+
 class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
 
     def __init__(self, parent):
@@ -204,6 +264,7 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
         self.widget_canvas = tkinter.Canvas(
             self, highlightthickness=0, relief='flat',
             bg=zynthian_gui_config.color_bg)
+        self.widget_canvas = _RetainedCanvas(self.widget_canvas)
         self.widget_canvas.grid(sticky='news')
         self.widget_canvas.bind("<ButtonPress-1>", self._on_click)
         self.widget_canvas.bind("<B1-Motion>", self._on_drag)
@@ -211,8 +272,6 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
         self.last_msg = None
         self.toast = ""
         self.toast_until = 0.0
-        self.mm = None
-        self.mm_path = None
         self.cache_ver = -1
         self.data = None
         self.roll_key = None
@@ -226,9 +285,6 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
         self.qgrid_t = 0.0
         self.qgrid_last = None
         self._undo_since = None
-        self.mmw = None
-        self.mmw_path = None
-        self._zb = None
         self._ccm = None
         self.mode = None
         self.edit_sel = 0
@@ -248,20 +304,84 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
         self.swing_geo = None             # slider on Quantize page: (xa, xb, ya, yb)
         self.swing_drag = False
         self.swing_tap_t = 0.0
-        self.after(300, self._follow_tick)
+        self._view_pending = None
+        self._view_wait = 0
+        self._snapshot_next = None
+        self._snapshot_buffer = bytearray()
+        self._snapshot_identity = None
+        self._snapshot_source = None
+        self._source_version = None
+        self._capture_nonce = 0
+        self._snapshot_ticks = 0
+        self._cc_sequence = None
+        self._export_sequence = None
+        self._export_pending = False
+        self._export_status = 0
+        self._pattern_number = None
+        self._data_revision = 0
+        self._frame_key = None
+        self._undo_pulse_until = None
+        self._layout_job = None
+
+    def _clear_transfer(self):
+        self._view_pending = None
+        self._snapshot_next = None
+        self._snapshot_buffer = bytearray()
+        self._snapshot_identity = None
+        self._view_wait = 0
 
     def set_processor(self, processor):
+        if processor is not self.processor:
+            self._cancel_gestures()
+            self._clear_transfer()
+            self.monitors = None
+            self.data = None
+            self._snapshot_source = self._source_version = None
+            self._cc_sequence = self._export_sequence = None
+            self._export_pending = False
+            self._ccm = None
+            self.cache_ver = -1
+            self.roll_key = self._frame_key = None
         super().set_processor(processor)
-        ROLL_WIDGETS[getattr(processor, "id", None)] = self
+        if self.shown: ROLL_WIDGETS[getattr(processor, "id", None)] = self
+
+    def show(self):
+        super().show()
+        self._clear_transfer()
+        self._cc_sequence = self._export_sequence = None
+        self._frame_key = None
+        ROLL_WIDGETS[getattr(self.processor, "id", None)] = self
+
+    def hide(self):
+        self._cancel_gestures()
+        self._clear_transfer()
+        self._export_pending = False
+        super().hide()
+
+    def destroy(self):
+        self.hide()
+        super().destroy()
+
+    def _cancel_gestures(self):
+        if self._layout_job is not None:
+            try: self.zyngui.after_cancel(self._layout_job)
+            except Exception: pass
+            self._layout_job = None
+        pid = getattr(self.processor, "id", None)
+        if ROLL_WIDGETS.get(pid) is self: ROLL_WIDGETS.pop(pid, None)
+        if self._undo_pulse_until is not None and self._zval("undo", 0) == 1:
+            self._zset("undo", 0)
+        self._undo_pulse_until = None
+        self.shift_drag = self.swing_drag = False
+        self.last_click = 0
 
     # ---------- Undo/Redo knob ----------
     UNDO_RETURN = 0.7          # s: the knob left turned (a Redo) is turned back to 0 by the widget
 
     def undo(self):
         """A quick turn-and-back of the Undo/Redo knob = Undo for the plugin."""
-        if self._zset("undo", 1):
-            dbg("undo pulse")
-            self.after(80, lambda: self._zset("undo", 0))
+        if self.shown and self._zset("undo", 1):
+            self._undo_pulse_until = time.monotonic() + .08
 
     def _undo_return(self):
         v = self._zval("undo", 0)
@@ -276,108 +396,61 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
             self._zset("undo", 0)
 
     def redo(self):
+        if not self.shown: return
         self._ui_put(redo=True) or _flip(self.processor, "redo")     # the engine posts what was redone
 
-    # ---------- values for the engine (shared memory) ----------
-    def _open_mmw(self):
-        """Writable view of the shared memory (only the UiIn block is written)."""
-        if not self._open_mm():
-            return None
-        if self.mmw is not None and self.mmw_path == self.mm_path:
-            return self.mmw
+    # ---------- transient LV2 commands ----------
+    def _set_ui(self, name, value, force=False):
         try:
-            if self.mmw is not None:
-                self.mmw.close()
-            with open(self.mm_path, "r+b") as f:
-                mm = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_WRITE)
-            if len(mm) < UIIN_OFF + UIIN.size:          # an older engine without the block
-                mm.close()
-                return None
-            self.mmw, self.mmw_path = mm, self.mm_path
-            return mm
-        except Exception as e:
-            dbg("shared memory for writing: %r", e)
-            self.mmw = None
-            return None
+            z = self.processor.controllers_dict["ui_" + name]
+            if float(z.value) != value:
+                z.set_value(value)
+            elif force:
+                z.send_value()
+            return True
+        except Exception:
+            return False
+
+    def _trigger_ui(self, name):
+        # Return the controller to zero synchronously: snapshots cannot save an armed action.
+        try:
+            z = self.processor.controllers_dict["ui_" + name]
+            z.set_value(1); z.set_value(0)
+            return True
+        except Exception:
+            return False
 
     def _ui_put(self, redo=False, ndel=None, lmute=None, nadd=None, lrev=None):
-        """Write qmask / zbeat / ccm / shift (and +1 redo, note del/add, layer mute/reverse) for the engine.
-        False if the block isn't there."""
-        mm = self._open_mmw()
-        if mm is None:
+        if not self.shown: return False
+        self._set_ui("qmask", int(round(self._zval("qmask", 255))))
+        if self._ccm is not None:
+            for i, value in enumerate(self._ccm): self._set_ui("ccm%d" % (i + 1), value)
+        self._set_ui("cc_sel", int(self.cc_sel))
+        self._set_ui("qswing", int(self.qswing))
+        self._set_ui("shift_step", SHIFT_STEPS[self.shift_i][0])
+        if redo: return self._trigger_ui("redo")
+        if (ndel is not None or nadd is not None) and self._snapshot_source != self._source_version:
+            self._toast("Loop updating; try again")
             return False
-        try:
-            cur = UIIN.unpack_from(mm, UIIN_OFF)
-            if cur[0] != UIIN_MAGIC:
-                cur = (UIIN_MAGIC, 0, 255, -1, 0) + (0,) * 8 + (0,) * 8 + (50,) + (0,) * 7
-            qmask = int(round(self._zval("qmask", 255)))
-            zb = self._zb if self._zb is not None else -1
-            ccm = self._ccm if self._ccm is not None else list(cur[5:13])
-            rcount = (cur[4] + 1) & 0xFFFFFFFF if redo else cur[4]
-            nl, nt, np_, nc = cur[14:18]
-            if ndel is not None:
-                nl, nt, np_ = ndel
-                nc = (nc + 1) & 0xFFFFFFFF
-            ml, mc = cur[18:20]
-            if lmute is not None:
-                ml = int(lmute)
-                mc = (mc + 1) & 0xFFFFFFFF
-            al, at, ad, ap, ac = cur[22:27]
-            if nadd is not None:
-                al, at, ad, ap = nadd
-                ac = (ac + 1) & 0xFFFFFFFF
-            rl, rc = cur[27:29]
-            if lrev is not None:
-                rl = int(lrev)
-                rc = (rc + 1) & 0xFFFFFFFF
-            UIIN.pack_into(mm, UIIN_OFF, UIIN_MAGIC, (cur[1] + 1) & 0xFFFFFFFF, qmask, zb, rcount, *ccm,
-                           int(self.shift_ticks), nl, nt, np_, nc, ml, mc, 1 if self.cc_sel else 0, int(self.qswing),
-                           al, at, ad, ap, ac, rl, rc)
-            return True
-        except Exception as e:
-            dbg("ui put: %r", e)
-            return False
-
-    def _dbg_watch(self):
-        """Log every change of the command ports and the roll's run flag (who pressed what, when)."""
-        vals = {}
-        vals["zbeat"] = self._zb
-        for sym in ("undo", "redo", "qapply", "qmask", "qgrid"):
-            vals[sym] = self._zval(sym, None)
-        vals["run"] = (self.monitors or {}).get("run")
-        try:
-            if self._open_mm():
-                pad = HDR.unpack_from(self.mm, 0)[25]
-                zb = ((pad >> 8) & 0xFF) - 16
-                vals["engine"] = "qmask=%d zbeat=%s rolling=%d zs_stopped=%d stop_pending=%d" % (
-                    pad & 0xFF, "beat" if zb > 0 else ("stop" if zb in (0, -2) else str(zb)), (pad >> 16) & 1, (pad >> 17) & 1, (pad >> 18) & 1)
-        except Exception:
-            pass
-        vals["state"] = (self.monitors or {}).get("state")
-        old = getattr(self, "_dbg_vals", None)
-        if old is not None:
-            ch = {k: (old.get(k), v) for k, v in vals.items() if old.get(k) != v}
-            if ch:
-                dbg("changed %r", ch)
-        self._dbg_vals = vals
-
-    def _dbg_bind(self):
-        try:
-            for zc in self.zyngui_control.zgui_controllers:
-                if getattr(zc, "_eka_roll_dbg", False):
-                    continue
-                zc._eka_roll_dbg = True
-
-                def press(ev, zc=zc):
-                    zc._eka_t = time.monotonic()
-                    dbg("touch press knob %d (%r)", zc.index, getattr(getattr(zc, "zctrl", None), "symbol", None))
-
-                def release(ev, zc=zc):
-                    dbg("touch release knob %d after %.2f s", zc.index, time.monotonic() - getattr(zc, "_eka_t", 0))
-                zc.bind("<Button-1>", press, add="+")
-                zc.bind("<ButtonRelease-1>", release, add="+")
-        except Exception as e:
-            dbg("dbg bind: %r", e)
+        self._set_ui("version", self._snapshot_source or 0)
+        action = None
+        if ndel is not None:
+            for key, value in zip(("ndel_layer", "ndel_tick", "ndel_pitch"), ndel): self._set_ui(key, value)
+            action = "ndel"
+        elif nadd is not None:
+            for key, value in zip(("nadd_layer", "nadd_tick", "nadd_dur", "nadd_pitch"), nadd): self._set_ui(key, value)
+            action = "nadd"
+        elif lmute is not None:
+            self._set_ui("lmute_layer", lmute); action = "lmute"
+        elif lrev is not None:
+            self._set_ui("lrev_layer", lrev); action = "lrev"
+        if action:
+            ok = self._trigger_ui(action)
+            if ok:
+                self._snapshot_source = None
+                self._clear_transfer()
+            return ok
+        return True
 
     def _hook_controllers(self):
         if DEBUG:
@@ -453,14 +526,18 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
             return False
 
     def _set_rows(self, n):
-        if n == self.rows:
-            return
+        if n == self.rows: return
         self.rows = n
+        processor = self.processor
+        def layout():
+            self._layout_job = None
+            if self.shown and self.processor is processor:
+                self.zyngui_control.display_widget("eka_roll#%s" % processor.id)
         try:
-            name = "eka_roll#%s" % self.processor.id
-            self.zyngui.after_idle(self.zyngui_control.display_widget, name)
+            if self._layout_job is not None: self.zyngui.after_cancel(self._layout_job)
+            self._layout_job = self.zyngui.after_idle(layout)
         except Exception:
-            pass
+            self._layout_job = None
 
     def _shift_pick(self, x):
         xa, sp, _, _ = self.shift_geo
@@ -473,11 +550,12 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
         self._ui_put()
 
     def _on_click(self, event):
+        if not self.shown: return
         g = self.shift_geo if self.shift_show and self.mode == "roll" else None
         if g and g[2] <= event.y <= g[3] and g[0] - g[1] / 2 <= event.x <= g[0] + g[1] * (len(SHIFT_STEPS) - 0.5):
             self.shift_drag = True               # the slider: the step follows the finger
             self._shift_pick(event.x)
-            self.refresh_gui()
+            self._render()
             return
         sg = self.swing_geo if self.mode == "quant" else None
         if sg and sg[2] <= event.y <= sg[3] and sg[0] - 12 <= event.x <= sg[1] + 12:
@@ -490,7 +568,7 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
                 self.swing_tap_t = now
                 self.swing_drag = True
                 self._swing_pick(event.x)
-            self.refresh_gui()
+            self._render()
             return
         now = time.monotonic()
         if now - self.last_click < 0.25:
@@ -551,18 +629,20 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
                     self._ui_put(nadd=cell)
 
     def _on_drag(self, event):
+        if not self.shown: return
         if self.shift_drag and self.shift_geo:
             i = self.shift_i
             self._shift_pick(event.x)
             if i != self.shift_i:
-                self.refresh_gui()
+                self._render()
         elif self.swing_drag and self.swing_geo:
             old = self.qswing
             self._swing_pick(event.x)
             if old != self.qswing:
-                self.refresh_gui()
+                self._render()
 
     def _on_release(self, event):
+        if not self.shown: return
         self.shift_drag = False
         self.swing_drag = False
 
@@ -614,22 +694,18 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
 
     # ---------- Shift (Edit page) ----------
     def _shift_follow(self):
-        """Every click of the Shift knob adds one slider step to the pending shift."""
+        """The native plugin computes pending Shift; the widget only previews it."""
         v = int(round(self._zval("shift", 0)))
-        if self.shift_last is None:
-            self.shift_last = v
-        elif v != self.shift_last:
-            self.shift_ticks += (v - self.shift_last) * SHIFT_STEPS[self.shift_i][0]
-            self.shift_last = v
+        if self.shift_last is not None and v != self.shift_last:
             self.shift_show = True
-            self._ui_put()
+        self.shift_last = v
 
     def _shift_reset(self):
         self.shift_ticks = 0
         self.shift_show = False
         self.shift_last = 0
         self._zset("shift", 0)
-        self._ui_put()
+        self._set_ui("shift", 0, force=True)
 
     @staticmethod
     def _shift_text(ticks):
@@ -667,81 +743,133 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
         c.create_text(w - 8, yc, anchor="e", text=self._shift_text(self.shift_ticks), fill="#ffffff",
                       tags="dyn", font=fh)
 
-    def _open_mm(self):
-        path = None
+    def _accept_snapshot(self, raw):
         try:
-            pid = self.processor.engine.proc.pid
-            path = "/dev/shm/eka_roll_%d" % pid
-        except Exception:
-            files = glob.glob("/dev/shm/eka_roll_*")
-            if len(files) == 1:
-                path = files[0]
-        if not path or not os.path.exists(path):
-            return False
-        if path == self.mm_path and self.mm:
+            if len(raw) < HDR.size: return False
+            h = HDR.unpack_from(raw)
+            if h[0] != MAGIC or h[4] > 8 or h[5] < 1 or h[5] > 16: return False
+            ns = list(h[8:16]); nl = h[4]; ncc = h[24]
+            if any(n > 4000 for n in ns) or ncc > 16384: return False
+            total = sum(ns[:nl])
+            if len(raw) != HDR.size + (total + ncc) * EV.size: return False
+            events = raw[HDR.size:]
+            layers, ccs, fnotes, opens, off = [], [], [], [], 0
+            for i in range(nl):
+                notes, full = [], []
+                for t, dur, st, pitch, velocity, _ in EV.iter_unpack(events[off * EV.size:(off + ns[i]) * EV.size]):
+                    if pitch > 127 or velocity > 127: return False
+                    typ = st & 0xF0
+                    if typ == 0x90 and dur:
+                        notes.append((t, dur, pitch)); full.append((t, dur, st, pitch, velocity))
+                    elif typ == 0x90 and velocity: opens.append((i, t, pitch))
+                    elif typ in (0xB0, 0xA0, 0xD0, 0xE0): ccs.append((t, st, pitch, velocity))
+                layers.append(notes); fnotes.append(full); off += ns[i]
+            for t, dur, st, d1, d2, _ in EV.iter_unpack(events[total * EV.size:]):
+                if d1 > 127 or d2 > 127: return False
+                ccs.append((t, st, d1, d2))
+            data = {"loop_len": h[3], "bpb": h[5], "mute": h[7], "transp": list(h[16:24]),
+                    "vel": [v if 25 <= v <= 200 else 100 for v in h[26:34]],
+                    "layers": layers, "ccs": ccs, "fnotes": fnotes, "opens": opens}
+            if self.data != data:
+                self.data = data
+                self._data_revision += 1
+                self.cache_ver = self._data_revision
+            self._snapshot_source = h[2]
             return True
-        try:
-            if self.mm:
-                self.mm.close()
-            with open(path, "rb") as f:
-                self.mm = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
-            self.mm_path = path
-            self.cache_ver = -1
-            return True
-        except Exception:
-            self.mm = None
+        except (ValueError, TypeError, struct.error):
             return False
 
     def _read(self):
-        if not self._open_mm():
-            return False
-        mm = self.mm
-        for _ in range(3):
-            h = HDR.unpack_from(mm, 0)
-            if h[0] != MAGIC or (h[1] & 1):
-                continue
-            seq, ver = h[1], h[2]
-            if ver == self.cache_ver and self.data is not None:
-                return True
-            nl = min(h[4], 8)
-            ns = list(h[8:16])
-            ncc = min(h[24], 16384)
-            total = sum(ns[:nl])
-            raw = mm[HDR.size:HDR.size + (total + ncc) * EV.size]
-            if HDR.unpack_from(mm, 0)[1] != seq:
-                continue
-            layers, ccs, fnotes, opens, off = [], [], [], [], 0
-            for i in range(nl):
-                chunk = raw[off * EV.size:(off + ns[i]) * EV.size]
-                notes, fl = [], []
-                for (t, d, st, p, v, _) in EV.iter_unpack(chunk):
-                    typ = st & 0xF0
-                    if typ == 0x90 and d > 0:
-                        notes.append((t, d, p))
-                        fl.append((t, d, st, p, v))
-                    elif typ == 0x90 and v > 0:                       # still sounding (being recorded)
-                        opens.append((i, t, p))
-                    elif typ in (0xB0, 0xA0, 0xD0, 0xE0):          # old layers could contain CC
-                        ccs.append((t, st, p, v))
-                layers.append(notes)
-                fnotes.append(fl)
-                off += ns[i]
-            chunk = raw[total * EV.size:(total + ncc) * EV.size]
-            for (t, d, st, p, v, _) in EV.iter_unpack(chunk):
-                ccs.append((t, st, p, v))
-            if DEBUG:
-                # per layer: note count, a checksum of all (start, length, pitch), the first notes as start+length
-                dbg("loop data v%d: %s", ver, " | ".join(
-                    "L%d n%d #%04x %s" % (i + 1, len(lay), hash(tuple(lay)) & 0xFFFF,
-                                          ["%d+%d" % (t, du) for (t, du, p) in lay[:4]])
-                    for i, lay in enumerate(layers)))
-            self.data = {"loop_len": h[3], "bpb": h[5] or 4, "mute": h[7],
-                         "transp": list(h[16:24]), "vel": [v if 25 <= v <= 200 else 100 for v in h[26:34]],
-                         "layers": layers, "ccs": ccs, "fnotes": fnotes,
-                         "opens": opens}
-            self.cache_ver = ver
+        return self.data is not None
+
+    def _view_packet(self):
+        try:
+            monitor = dict(self.monitors or {})
+            v = [float(monitor[key]) for key in VIEW_KEYS]
+            if not all(math.isfinite(x) and x == int(x) for x in v): return None
+            if v[0] < 0 or v[0] != v[-1] or v[0] > 16777215: return None
+            if not -65538 <= v[1] <= 5000 or any(not 0 <= x <= 16777215 for x in v[2:]): return None
+            return tuple(map(int, v))
+        except (KeyError, ValueError, TypeError, OverflowError):
+            return None
+
+    def _send_view(self, request):
+        try:
+            z = self.processor.controllers_dict["view_page"]
+            if int(z.value) == request: z.send_value()
+            else: z.set_value(request)
+            self._view_pending = request; self._view_wait = 0
             return True
-        return False
+        except Exception:
+            return False
+
+    def _new_capture(self, export=False):
+        self._snapshot_buffer = bytearray(); self._snapshot_identity = None
+        if export:
+            self._snapshot_next = -1
+        else:
+            self._capture_nonce = (self._capture_nonce + 1) & 65535
+            self._snapshot_next = -3 - self._capture_nonce
+
+    def _receive_view(self):
+        v = self._view_packet()
+        if v is None or v[1] != self._view_pending:
+            self._view_wait += 1
+            if self._view_pending is not None and self._view_wait >= 8:
+                self._send_view(self._view_pending)
+            elif self._view_pending is None:
+                self._send_view(-2)
+            return
+        self._view_pending = None
+        request, capture, source, size = v[1:5]
+        self._source_version = source
+        if request == -2:
+            self._follow_cc(v)
+            sequence, status = v[39], v[40]
+            if self._export_sequence is not None and sequence != self._export_sequence:
+                self._export_pending = True; self._pattern_number = None
+                self._new_capture(export=True)
+            self._export_sequence = sequence
+            if status != self._export_status:
+                self._export_status = status
+                if status == 2: self._toast("MID export failed; see capture folder")
+                elif status == 1 and self._pattern_number is not None:
+                    self._toast("Exported: MID + pattern %s" % self._pattern_number)
+            self.shift_ticks = v[41] - 8388607
+            if self.shift_ticks: self.shift_show = True
+        else:
+            if not capture or not HDR.size <= size <= HDR.size + (8 * 4000 + 16384) * EV.size:
+                self._snapshot_next = None
+                return
+            if request < 0:
+                self._snapshot_identity = (capture, size)
+                self._snapshot_buffer = bytearray()
+            page = 0 if request < 0 else request
+            if self._snapshot_identity != (capture, size) or len(self._snapshot_buffer) != page * 141:
+                self._new_capture(export=self._export_pending)
+            else:
+                for word in v[5:52]: self._snapshot_buffer.extend(word.to_bytes(3, "little"))
+                if len(self._snapshot_buffer) >= size:
+                    if self._accept_snapshot(bytes(self._snapshot_buffer[:size])):
+                        if self._export_pending:
+                            self._export_pending = False
+                            self._export(self.monitors or {})
+                    else: self._snapshot_source = None
+                    self._snapshot_next = None
+                    self._snapshot_buffer = bytearray(); self._snapshot_identity = None
+                else:
+                    self._snapshot_next = page + 1
+        self._snapshot_ticks += 1
+        if self._snapshot_next is not None and self._snapshot_ticks % 4:
+            self._send_view(self._snapshot_next)
+        elif self._snapshot_next is None and (self.data is None or self._snapshot_source != self._source_version):
+            self._new_capture()
+            self._send_view(self._snapshot_next)
+        elif request != -2 or self._snapshot_next is not None:
+            self._send_view(-2)
+        else:
+            # Keep CC mode without resending the same controller every tick.
+            self._view_pending = -2
 
     # ---------- piano roll + CC ----------
     def _draw_swing(self, w, h, fh):
@@ -902,51 +1030,6 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
         self.toast_until = time.monotonic() + secs
 
     @staticmethod
-    def _vlq(n):
-        out = [n & 0x7F]
-        n >>= 7
-        while n:
-            out.append((n & 0x7F) | 0x80)
-            n >>= 7
-        return bytes(reversed(out))
-
-    def _write_smf(self, notes, ccs, L, bpm, bpb):
-        ev = []
-        for (t, du, ch, p, v) in notes:
-            t = int(t) % L if L > 0 else max(0, int(t))
-            end = min(t + max(1, int(du)), L)
-            if end <= t:
-                end = min(t + 1, L)
-            ev.append((t, 1, bytes([0x90 | ch, p, v])))
-            ev.append((end, 0, bytes([0x80 | ch, p, 0])))
-        for (t, st, d1, d2) in ccs:
-            t = int(t) % L if L > 0 else max(0, int(t))
-            if (st & 0xF0) in (0xC0, 0xD0):
-                ev.append((t, 1, bytes([st, d1])))
-            else:
-                ev.append((t, 1, bytes([st, d1, d2])))
-        ev.sort(key=lambda e: (e[0], e[1]))
-        tr = bytearray()
-        tempo = int(60000000.0 / max(20.0, bpm))
-        tr += b"\x00\xff\x51\x03" + tempo.to_bytes(3, "big")
-        tr += b"\x00\xff\x58\x04" + bytes([max(1, min(bpb, 16)), 2, 24, 8])
-        name = b"Eka Roll"
-        tr += b"\x00\xff\x03" + bytes([len(name)]) + name
-        last = 0
-        for (t, _, data) in ev:
-            tr += self._vlq(t - last) + data
-            last = t
-        tr += self._vlq(max(0, L - last)) + b"\xff\x2f\x00"
-        base = os.environ.get("ZYNTHIAN_MY_DATA_DIR", "/zynthian/zynthian-my-data")
-        d = os.path.join(base, "capture")
-        os.makedirs(d, exist_ok=True)
-        path = os.path.join(d, time.strftime("eka_roll_%Y%m%d_%H%M%S.mid"))
-        with open(path, "wb") as f:
-            f.write(b"MThd" + struct.pack(">IHHH", 6, 0, 1, PPQN))
-            f.write(b"MTrk" + struct.pack(">I", len(tr)) + bytes(tr))
-        return path
-
-    @staticmethod
     def _is_playing(state):
         names = []
         if zynseq_mod:
@@ -1055,7 +1138,6 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
         return target
 
     def _export(self, m):
-        self.cache_ver = -1
         ok = self._read()
         d = self.data
         if not ok or not d or d["loop_len"] <= 0:
@@ -1077,25 +1159,14 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
             chan = int(self.processor.midi_chan)
         except Exception:
             chan = notes[0][2] if notes else 0
-        mid_ok, pat = False, None
-        try:
-            path = self._write_smf(notes, ccs, L, float(m.get("bpm", 120.0)), bpb)
-            logging.info("Eka Roll: exported %s", path)
-            mid_ok = True
-        except Exception as e:
-            logging.error("Eka Roll: MID export failed => %s", e)
         try:
             pat = self._write_pattern(notes, ccs, L, bpb, chan)
+            self._pattern_number = pat
+            self._toast("Exported: MID + pattern %s" % pat if self._export_status == 1
+                        else "Pattern %s written; MID saving" % pat)
         except Exception as e:
             logging.error("Eka Roll: pattern export failed => %s", e)
-        if mid_ok and pat is not None:
-            self._toast("Exported: MID + pattern %s" % pat)
-        elif mid_ok:
-            self._toast("MID saved, pattern failed (see log)")
-        elif pat is not None:
-            self._toast("Pattern %s written, MID failed" % pat)
-        else:
-            self._toast("Export failed (see log)")
+            self._toast("Pattern failed; MID export is separate")
 
     # ---------- main loop ----------
     # ---------- CC follower: play the loop's CC into Zynthian's MIDI-learn bindings ----------
@@ -1160,84 +1231,56 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
                 pass
             z.midi_control_change(val)
 
-    def _follow_cc(self):
-        if not self._open_mm():
-            return
-        mm = self.mm
-        gseq = struct.unpack_from("<I", mm, VIZ_CC_OFF)[0]
-        if gseq < self.cc_seq:
-            self.cc_seq = 0
-        if gseq == self.cc_seq:
-            return
-        ents = []
+    def _follow_cc(self, packet):
+        sequence = packet[2]
+        previous = self._cc_sequence
+        self._cc_sequence = sequence
+        if previous is None: return
+        delta = (sequence - previous) & 16777215
+        if not delta: return
+        used = packet[5] | (packet[6] << 16)
         for i in range(32):
-            seq, ch, cc, val, used = CCENT.unpack_from(mm, VIZ_CC_OFF + 4 + i * CCENT.size)
-            if used and seq > self.cc_seq:
-                ents.append((seq, ch, cc, val))
-        self.cc_seq = gseq
-        for (seq, ch, cc, val) in sorted(ents):
-            self._inject_cc(ch, cc, val)
+            if (used >> i) & 1:
+                word = packet[7 + i]
+                age = word >> 18
+                if delta > 63 or age < delta:
+                    self._inject_cc(word & 15, (word >> 4) & 127, (word >> 11) & 127)
 
-    def _sync_zynseq(self):
-        """zynseq beat / state -> the zbeat port (0 = zynseq stopped, 1..16 = current beat).
-        Zynseq may stop or restart scenes while the JACK transport keeps rolling; the plugin can't see that."""
-        try:
-            lib = self.zyngui.state_manager.zynseq.libseq
-            st = self._zs_state(lib)
-            beat = int(lib.getBeat())
-        except Exception as e:
-            if not getattr(self, "_dbg_zs_err", False):
-                self._dbg_zs_err = True
-                dbg("zynseq read failed: %r", e)
-            return
-        if st != getattr(self, "_dbg_zs_st", None):
-            self._dbg_zs_st = st
-            dbg("zynseq state %d beat %d, zbeat %r, roll run %r", st, beat, self._zb,
-                (self.monitors or {}).get("run"))
-        if st == 1 and 1 <= beat <= 16:          # PLAYING
-            z = beat
-        elif st in (0, 3, 5):                    # STOPPED, STOPPING (zynseq is already silent):
-            z = 0 if int(time.monotonic() * 2) % 2 == 0 else -2      # 0 / -2 alternating = "still stopped"
-        else:                                    # STARTING: wait for the first beat
-            return
-        self._zb = z
+    def refresh_gui(self):
+        if not self.shown: return
+        now = time.monotonic()
+        if self._undo_pulse_until is not None and now >= self._undo_pulse_until:
+            if self._zval("undo", 0) == 1: self._zset("undo", 0)
+            self._undo_pulse_until = None
+        self._undo_return()
+        self._sync_n += 1
+        if self._sync_n >= 15 or self._ccm is None:
+            self._sync_n = 0
+            try: self._sync_cc_ignore()
+            except Exception: pass
+        self._ui_put()
+        self._receive_view()
+        self._render()
 
-    _zs_fn = None
+    def _render_key(self):
+        m = self.monitors or {}; now = time.monotonic()
+        controls = tuple(sorted((k, str(z.value)) for k, z in list(self.processor.controllers_dict.items())
+                                if not k.startswith("ui_") and k != "view_page")) if self.processor else ()
+        state = int(m.get("state", 0))
+        return (self.width, self.height, tuple(m.get(k) for k in ("state","pos","bars","layers","mute","confirm","bpm","beat","run","slots","msg")),
+                controls, tuple(sorted(self._page_symbols())), self.cache_ver,
+                self.shift_i, self.shift_ticks, self.shift_show, self.cc_sel, self.qswing,
+                self.toast, now < self.toast_until, now < self.qgrid_t,
+                len(self._snapshot_buffer) * 100 // self._snapshot_identity[1] if self._snapshot_identity else None,
+                int(now * 4) % 2 if state in (1, 3, 7) else None)
 
-    @classmethod
-    def _zs_state(cls, lib):
-        """zynseq's local transport state (0 stopped, 1 playing, 2 starting, 3 stopping). getTransportState is
-        exported without extern "C" in some builds (vangelis-2610), so try the C++ name, then the global."""
-        if cls._zs_fn is None:
-            for name in ("getTransportState", "_Z17getTransportStatev"):
-                try:
-                    f = lib[name]
-                    f.restype = ctypes.c_uint8
-                    f.argtypes = []
-                    cls._zs_fn = f
-                    break
-                except Exception:
-                    pass
-            if cls._zs_fn is None:
-                var = ctypes.c_uint8.in_dll(lib, "g_nTransportState")
-                cls._zs_fn = lambda: var.value
-        return int(cls._zs_fn())
-
-    def _follow_tick(self):
-        try:
-            if DEBUG:
-                self._dbg_watch()
-            self._sync_zynseq()
-            self._ui_put()
-            self._undo_return()
-            self._follow_cc()
-            self._sync_n += 1
-            if self._sync_n >= 15:
-                self._sync_n = 0
-                self._sync_cc_ignore()
-        except Exception as e:
-            logging.debug("Eka Roll CC follower: %s", e)
-        self.after(33, self._follow_tick)
+    def _render(self):
+        if not self.shown: return
+        key = self._render_key()
+        if key == self._frame_key: return
+        self._paint()
+        self.widget_canvas.commit()
+        self._frame_key = self._render_key()
 
     def _sync_lvel_for(self, idx):
         d = self.data
@@ -1288,7 +1331,7 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
                     c.create_text(x + lw // 2, (ya + yb) // 2, text="CC", tags="dyn",
                                   fill="#505050", font=self._font(h, 22, 7))
 
-    def refresh_gui(self):
+    def _paint(self):
         m = self.monitors or {}
         c = self.widget_canvas
         c.delete("dyn")
@@ -1322,8 +1365,6 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
                 self._zset("transp", 0)
             if code in (16, 18, 21, 22):                      # Apply done: the slider goes away
                 self._shift_reset()
-            if code == 19:
-                self._export(m)
 
         blink = int(now * 4) % 2 == 0
         col = COLORS[st]
@@ -1552,8 +1593,10 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
             text = CONFIRMS[conf]
         elif now < self.toast_until:
             text, tcol = self.toast, "#ffffff"
+        elif self._snapshot_next is not None and self._snapshot_identity:
+            text = "Loading loop %d%%" % min(99, len(self._snapshot_buffer) * 100 // self._snapshot_identity[1])
         elif not run:
-            text = "waiting for zynseq (press Play)"
+            text = "waiting for JACK transport (press Play)"
         elif mode == "roll" and nl > 0:
             c.create_text(w // 2, int(h * 0.99), anchor="s", tags="dyn", fill="#808080",
                           text="Tap empty to add, tap note to delete (layer %d)" % (self.edit_sel + 1),

@@ -20,7 +20,6 @@
 
 #include <dirent.h>
 #include <fcntl.h>
-#include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -78,7 +77,9 @@ enum Port : uint32_t {
   O_COUNT,              // счёт перед записью на активной дорожке: долей до начала (0 — нет)
   O_PSTAT,              // сдвиг высоты: 0 работает, 1 выключен из-за перегрузки, 2 недоступен
   O_SOLOS,              // маски: биты 0..5 solo, 6..11 solo_pending, 12..17 fade_clearing
-  P_COUNT
+  O_PEAK_A, O_PEAK_REQUEST, O_PEAK_CONTEXT, O_PEAK_REV, O_PEAK_INFO, O_PEAK_LAYER, O_PEAK_SECONDS,
+  O_PEAK_CHANGED, O_PEAK_DATA = O_PEAK_CHANGED + 6,
+  O_PEAK_B = O_PEAK_DATA + 50, P_COUNT
 };
 
 // Выходы по месту дорожки в парте 1..6
@@ -310,8 +311,15 @@ struct Plugin {
   LV2_Atom_Forge forge;
   LV2_Worker_Schedule* schedule = nullptr;
   Looper* looper = nullptr;
-  PeakShm* peaks = nullptr;  // общая память с виджетом: /dev/shm/eka_tape_<pid>
-  char peaks_path[64] = {};
+  PeakShm* peaks = nullptr;  // private worker/audio peak storage
+  // Display transfer only: no files, no musical State or parameter-array changes.
+  LV2_URID peak_page_urid = 0;
+  int peak_request = 0, peak_capture_request = -1, peak_context = -1;
+  bool peak_capture_pending = true, peak_valid = false;
+  PeakWave peak_wave{};
+  uint32_t peak_seq[6] = {}, peak_live[6] = {}, peak_rev[6] = {};
+  uint32_t peak_snapshot_rev = 0, peak_info = 0, peak_layer = 0, peak_publication = 0;
+  float peak_seconds = 0;
   Button buttons[kButtons];
   TempoClock clock;
   MidiClock midi_clock;
@@ -608,7 +616,16 @@ void handle_patch_set(Plugin* pl, const LV2_Atom_Object* obj) {
   const LV2_Atom *prop = nullptr, *val = nullptr;
   lv2_atom_object_get(obj, pl->u.patch_property, &prop, pl->u.patch_value, &val, 0);
   if (!prop || prop->type != pl->u.atom_URID || !val) return;
-  int i = find_param(pl, reinterpret_cast<const LV2_Atom_URID*>(prop)->body);
+  const auto key = reinterpret_cast<const LV2_Atom_URID*>(prop)->body;
+  if (key == pl->peak_page_urid) {
+    const double v = atom_number(pl, val, -1);
+    if (!std::isfinite(v) || v < 0 || v > 767) return;
+    pl->peak_request = (int)std::lround(v);
+    if ((pl->peak_request & 7) == 0 || (pl->peak_request >> 3) != (pl->peak_capture_request >> 3))
+      pl->peak_capture_pending = true;
+    return;
+  }
+  int i = find_param(pl, key);
   if (i < 0) return;
   set_param(pl, i, atom_number(pl, val, pl->vals[i]));
   on_param(pl, i);
@@ -800,23 +817,12 @@ Plugin* create_plugin(double rate, LV2_URID_Map* map, LV2_Worker_Schedule* sched
   lv2_atom_forge_init(&pl->forge, map);
   pl->apply_all();
 
-  // Пики волн для виджета: файл в /dev/shm, виджет находит его по pid процесса jalv.
-  std::snprintf(pl->peaks_path, sizeof pl->peaks_path, "/dev/shm/eka_tape_%d", (int)getpid());
-  int fd = open(pl->peaks_path, O_RDWR | O_CREAT | O_TRUNC, 0644);
-  if (fd >= 0) {
-    if (ftruncate(fd, (off_t)sizeof(PeakShm)) == 0) {
-      void* mem = mmap(nullptr, sizeof(PeakShm), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-      if (mem != MAP_FAILED) {
-        pl->peaks = static_cast<PeakShm*>(mem);
-        std::memset(pl->peaks, 0, sizeof(PeakShm));
-        pl->peaks->ncols = kPeakCols;
-        pl->peaks->ntracks = kMaxSlots;
-        pl->peaks->nlayers = kPeakLayers;
-        pl->peaks->magic = kPeakMagic;
-        pl->looper->set_peaks(pl->peaks);
-      }
-    }
-    close(fd);
+  pl->peak_page_urid = M(AL_URI "#peak_page");
+  pl->peaks = new (std::nothrow) PeakShm{};
+  if (pl->peaks) {
+    pl->peaks->ncols = kPeakCols; pl->peaks->ntracks = kMaxSlots;
+    pl->peaks->nlayers = kPeakLayers; pl->peaks->magic = kPeakMagic;
+    pl->looper->set_peaks(pl->peaks);
   }
 
   pl->clock.set_sample_rate(rate);
@@ -840,6 +846,67 @@ LV2_Handle instantiate(const LV2_Descriptor*, double rate, const char*, const LV
 
 void connect_port(LV2_Handle h, uint32_t port, void* data) {
   if (port < P_COUNT) static_cast<Plugin*>(h)->ports[port] = data;
+}
+
+// Fixed 64-float display packet. Each packed word is exactly representable in float.
+// A capture is at most 1 KiB; a busy worker is retried once on the next audio block.
+void publish_peaks(Plugin* pl) {
+  if (!pl->peaks) return;
+  const int context = pl->looper->part() | (pl->looper->grid() << 3);
+  if (context != pl->peak_context) {
+    pl->peak_context = context; pl->peak_valid = false; pl->peak_capture_pending = true;
+    for (auto& r : pl->peak_rev) r = r % 16777215u + 1;
+  }
+  for (int i = 0; i < 6; ++i) {
+    const PeakTrack& t = pl->peaks->t[i];
+    const uint32_t seq = __atomic_load_n(&t.seq, __ATOMIC_ACQUIRE);
+    const uint32_t live = __atomic_load_n(&t.live, __ATOMIC_ACQUIRE);
+    if (!(seq & 1u) && (seq != pl->peak_seq[i] || live != pl->peak_live[i])) {
+      pl->peak_seq[i] = seq; pl->peak_live[i] = live;
+      pl->peak_rev[i] = pl->peak_rev[i] % 16777215u + 1;
+    }
+  }
+  const int track = pl->peak_request >> 7, wave = (pl->peak_request >> 3) & 15, page = pl->peak_request & 7;
+  if (track >= 6 || wave >= 11 || page >= 7) { pl->peak_valid = false; }
+  else if (pl->peak_capture_pending) {
+    const PeakTrack& t = pl->peaks->t[track];
+    const uint32_t seq = __atomic_load_n(&t.seq, __ATOMIC_ACQUIRE);
+    if (!(seq & 1u)) {
+      const PeakWave* src = wave == 0 ? &t.sum : wave == 1 ? &t.dub : wave == 2 ? &t.rec : &t.layer[wave - 3];
+      std::memcpy(&pl->peak_wave, src, sizeof(PeakWave));
+      pl->peak_info = (t.rec_cols <= kPeakCols ? t.rec_cols : 0) | (std::min(t.nlayers, kPeakLayers) << 10)
+                      | ((t.dub_active ? 1u : 0u) << 14);
+      pl->peak_seconds = t.rec_col_s;
+      pl->peak_layer = wave >= 3 ? t.layer_no[wave - 3] & 16777215u : 0;
+      std::atomic_thread_fence(std::memory_order_acquire);
+      if (__atomic_load_n(&t.seq, __ATOMIC_ACQUIRE) == seq) {
+        pl->peak_snapshot_rev = pl->peak_rev[track]; pl->peak_capture_request = pl->peak_request;
+        pl->peak_valid = true; pl->peak_capture_pending = false;
+      }
+    }
+  }
+  pl->out(O_PEAK_A, -1); pl->out(O_PEAK_B, -1);
+  std::atomic_thread_fence(std::memory_order_release);
+  pl->out(O_PEAK_REQUEST, (float)pl->peak_request);
+  pl->out(O_PEAK_CONTEXT, (float)context);
+  pl->out(O_PEAK_REV, (float)pl->peak_snapshot_rev);
+  pl->out(O_PEAK_INFO, (float)pl->peak_info); pl->out(O_PEAK_LAYER, (float)pl->peak_layer);
+  pl->out(O_PEAK_SECONDS, pl->peak_seconds);
+  for (int i = 0; i < 6; ++i) pl->out(O_PEAK_CHANGED + i, (float)pl->peak_rev[i]);
+  for (unsigned i = 0; i < 50; ++i) {
+    uint32_t packed = 0;
+    for (unsigned j = 0; j < 3; ++j) {
+      const unsigned byte = (unsigned)page * 150 + i * 3 + j;
+      if (byte < kPeakCols * 2) {
+        const int8_t v = (byte & 1) ? pl->peak_wave.mx[byte / 2] : pl->peak_wave.mn[byte / 2];
+        packed |= (uint32_t)(v + 128) << (j * 8);
+      }
+    }
+    pl->out(O_PEAK_DATA + i, (float)packed);
+  }
+  std::atomic_thread_fence(std::memory_order_release);
+  const float token = pl->peak_valid && !pl->peak_capture_pending ? (float)(++pl->peak_publication & 16777215u) : -1;
+  pl->out(O_PEAK_A, token); pl->out(O_PEAK_B, token);
 }
 
 void run(LV2_Handle h, uint32_t n) {
@@ -967,16 +1034,14 @@ void run(LV2_Handle h, uint32_t n) {
   pl->out(O_POOL, lp->pool_fill());
   pl->out(O_MPK_L, lp->master_peak(0));
   pl->out(O_MPK_R, lp->master_peak(1));
+  publish_peaks(pl);
 }
 
 void cleanup(LV2_Handle h) {
   Plugin* pl = static_cast<Plugin*>(h);
   stop_saver(pl);
-  if (pl->peaks) {
-    munmap(pl->peaks, sizeof(PeakShm));
-    unlink(pl->peaks_path);
-  }
   delete pl->looper;
+  delete pl->peaks;
   delete pl;
 }
 

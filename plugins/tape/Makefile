@@ -27,6 +27,7 @@ test: build_test/test_core build_test/test_looper build_test/test_session build_
 	./build_test/test_session
 	./build_test/test_plugin
 	python3 tests/check_ttl.py
+	python3 ../../tools/check-tape-peaks.py
 
 build_test/test_core: tests/test_core.cpp $(CORE_H)
 	@mkdir -p build_test

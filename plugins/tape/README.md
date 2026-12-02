@@ -98,3 +98,5 @@ make test       # the core offline: tracks, layers, parts, crossfades, speed, se
 
 GPL-3.0-or-later, see [LICENSE](LICENSE). Pitch uses Signalsmith Stretch (MIT), see
 [THIRD_PARTY.md](THIRD_PARTY.md). Changes: [CHANGELOG.md](CHANGELOG.md).
+
+Waveforms use standard LV2 monitor pages. All original 512-column extrema and layer colours are retained; after opening Loop or Trim, waveforms and layers appear progressively. Playback, recording and sessions work without the widget.

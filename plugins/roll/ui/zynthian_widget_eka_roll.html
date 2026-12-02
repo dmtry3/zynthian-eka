@@ -11,3 +11,7 @@
 </ul>
 <h2>Reading the widget</h2>
 <p>The piano roll shows notes by layer, a CC lane, loop progress and beat markers. Slots replaces it with the slot map. Short Undo / Redo performs Undo; holding it for half a second performs Redo. Export writes a MIDI file and a Zynthian sequencer pattern.</p>
+
+<p>Roll follows the common JACK transport. Stopping only sequencer scenes while JACK keeps rolling does not stop the loop.</p>
+<p>Recorded CC always leave the MIDI output. Other processors' MIDI Learn controls follow them only while this widget is open.</p>
+<p>Loop history loads progressively. Large loops show progress; wait for a fresh view before editing notes. MIDI files export without the widget. Pattern export needs the open widget and the complete loop snapshot, so large patterns can take longer.</p>

@@ -7,11 +7,7 @@
 #   Настройки (шестерёнка): разделы с сегментами и ползунками, прокрутка пальцем.
 # Чёрный фон без плашек, цвет несёт состояние. Виджет читает выходные порты (self.monitors),
 # настройки пишет через контроллеры Zynthian (это LV2-параметры плагина), ничего не ждёт.
-import glob
 import math
-import mmap
-import os
-import struct
 import time
 import tkinter
 import tkinter.font
@@ -58,21 +54,13 @@ ACTIONS = [
     ("SOLO", "#ffd23a"),
     ("FADE CLEAR", ORANGE),
 ]
-# Пики волн: общая память с плагином, раскладка как PeakShm в core/peaks.h
-PK_MAGIC = 0x33504C41                   # "ALP3": 6 дорожек, с волной записи
-PK_TRACKS = 6
-PK_COLS = 512
-PK_LAYERS = 8
-PK_HDR = 16
-PK_TRACK = 24 + 4 * PK_LAYERS + 2 * PK_COLS * (3 + PK_LAYERS)
-PK_SUM = 24 + 4 * PK_LAYERS             # смещения внутри дорожки
-PK_DUB = PK_SUM + 2 * PK_COLS
-PK_REC = PK_DUB + 2 * PK_COLS
-PK_LAY = PK_REC + 2 * PK_COLS
-PEAKS_PATH_OVERRIDE = None              # для превью без Zynthian
+# LV2 waveform pages; 512 original signed 8-bit min/max columns are retained.
+PK_TRACKS, PK_COLS, PK_LAYERS = 6, 512, 8
+PEAK_KEYS = (["peak_a", "peak_request", "peak_context", "peak_revision", "peak_info", "peak_layer", "peak_seconds"]
+             + ["peak_changed%d" % (i + 1) for i in range(6)]
+             + ["peak_data%d" % (i + 1) for i in range(50)] + ["peak_b"])
 # Цвета слоёв овердабов (полупрозрачно поверх волны), по номеру слоя
 LAYER_COLORS = ["#ff6b6b", "#ffd43b", "#69db7c", "#4dabf7", "#da77f2", "#ff922b", "#38d9a9", "#f783ac"]
-FRAME_MS = 33                           # своя перерисовка 30 кадров в секунду
 DOUBLE_TAP_S = 0.35                     # двойной тап по фейдеру или панораме — значение по умолчанию
 MIN_DB, MAX_DB = -60.0, 6.0             # −60 = −∞
 
@@ -412,8 +400,6 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
         self.s_scroll = 0.0       # прокрутка настроек, px
         self.s_max = 0.0
         self.hits = []          # (x0, y0, x1, y1, действие, аргумент) для касаний
-        self.mm = None
-        self.mm_path = None
         self.peaks = [None] * PK_TRACKS  # кэш пиков по дорожкам
         self.grid_confirm = None  # (символ, вариант, до какого времени ждём второго касания)
         self.geo = {}            # картинки волн по строкам
@@ -421,7 +407,16 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
         self.flash_bar = None
         self.sess_code = None    # последний код сессии из порта и когда он появился
         self.sess_since = 0.0
-        self.after(FRAME_MS, self._tick)
+        self._peak_context = None
+        self._peak_pending = None
+        self._peak_parts = []
+        self._peak_waves = {}
+        self._peak_info = {}
+        self._peak_last = {}
+        self._peak_turn = 0
+        self._peak_wait = 0
+        self._peak_revisions = [0] * 6
+        self._pulse_jobs = {}
 
     def on_size(self, event):
         if not super().on_size(event):
@@ -451,14 +446,14 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
         return self._zset(sym, value)
 
     def _zpulse(self, sym):
-        """Короткий импульс 0 -> 1 -> 0 на порту-кнопке (rec): плагин ловит фронт 0 -> 1."""
+        """Owned button pulse, advanced only by visible host refreshes."""
+        now = time.monotonic()
         if self._zval(sym):
             self._zset(sym, 0)
-            self.after(40, lambda: self._zset(sym, 1))
-            self.after(120, lambda: self._zset(sym, 0))
+            self._pulse_jobs[sym] = (now + .04, 0, 1)
         else:
             self._zset(sym, 1)
-            self.after(80, lambda: self._zset(sym, 0))
+            self._pulse_jobs[sym] = (now + .08, 1, 0)
 
     def _zfloat(self, sym, default=0.0):
         try:
@@ -476,9 +471,9 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
             except Exception:
                 pass
 
-    def _on_track_hold(self):
+    def _on_track_hold(self, expected=None):
         th = self.track_hold
-        if not th:
+        if not th or not self.shown or (expected is not None and th is not expected):
             return
         th["after_id"] = None
         th["fired"] = True
@@ -496,6 +491,8 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
         self.refresh_gui()
 
     def _on_press(self, event):
+        if not self.shown:
+            return
         self._cancel_track_hold()
         self._block_release = False
         for (x0, y0, x1, y1, what, arg) in self.hits:
@@ -531,7 +528,7 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
                 if what == "trow":  # строка дорожки на Loop: короткий тап — выбор, долгий — окно Trim
                     hold_ms = max(250, min(1500, self._zval("hold_ms")))
                     th = {"slot": arg, "x": event.x, "y": event.y, "fired": False, "after_id": None}
-                    th["after_id"] = self.after(hold_ms, self._on_track_hold)
+                    th["after_id"] = self.after(hold_ms, lambda th=th: self._on_track_hold(th))
                     self.track_hold = th
                     return
                 if what in ("tsel", "psel"):  # касание строки дорожки / точки парта (этап 7б)
@@ -849,6 +846,8 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
             self.grid_confirm = (sym, k, now + GRID_CONFIRM_S)
 
     def _on_motion(self, event):
+        if not self.shown:
+            return
         if self.track_hold:
             if math.hypot(event.x - self.track_hold["x"], event.y - self.track_hold["y"]) > 20:
                 self._cancel_track_hold()
@@ -874,6 +873,8 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
             return "break"
 
     def _on_release(self, event):
+        if not self.shown:
+            return
         if self.track_hold:
             th = self.track_hold
             self._cancel_track_hold()
@@ -1014,21 +1015,54 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
 
     # ---------- кадр ----------
     def refresh_gui(self):
-        """Zynthian обновил значения портов: запоминаем время и рисуем."""
+        if not self.shown:
+            return
         self.mon_t = time.monotonic()
+        self._advance_pulses()
+        self._receive_peaks()
         self._draw()
 
-    def _tick(self):
-        """Своя перерисовка 30 раз в секунду: позиция и доли досчитываются между обновлениями."""
-        try:
-            if self.winfo_ismapped() and self.monitors:
-                self._draw()
-        except Exception:
-            pass
-        try:
-            self.after(FRAME_MS, self._tick)
-        except Exception:
-            pass
+    def set_processor(self, processor):
+        if processor is not self.processor:
+            self._cancel_gestures()
+            self.monitors = None
+            self._reset_peaks()
+        super().set_processor(processor)
+
+    def show(self):
+        super().show()
+        self._peak_pending = None
+        self._peak_parts = []
+
+    def hide(self):
+        self._cancel_gestures()
+        super().hide()
+
+    def destroy(self):
+        self.hide()
+        super().destroy()
+
+    def _cancel_gestures(self):
+        self._cancel_track_hold()
+        for sym, (_, owned, _) in list(self._pulse_jobs.items()):
+            if self._zval(sym) == owned:
+                self._zset(sym, 0)
+        self._pulse_jobs.clear()
+        self.drag = self.sdrag = self.track_hold = None
+        self._block_release = False
+        self.last_tap = (None, 0.0)
+
+    def _advance_pulses(self):
+        now = time.monotonic()
+        for sym, (deadline, owned, pending) in list(self._pulse_jobs.items()):
+            if now < deadline:
+                continue
+            if self._zval(sym) == owned:
+                self._zset(sym, pending)
+                if pending:
+                    self._pulse_jobs[sym] = (now + .08, 1, 0)
+                    continue
+            self._pulse_jobs.pop(sym, None)
 
     def _draw(self):
         m = self.monitors or {}
@@ -1389,72 +1423,151 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
         self._master(wx1 + 6, y0, x1 - 4, y1)
 
     # ---------- волны ----------
-    def _peaks_path(self):
-        if PEAKS_PATH_OVERRIDE:
-            return PEAKS_PATH_OVERRIDE
-        try:
-            return "/dev/shm/eka_tape_%d" % self.processor.engine.proc.pid
-        except Exception:
-            files = glob.glob("/dev/shm/eka_tape_*")
-            return files[0] if len(files) == 1 else None
+    def _reset_peaks(self):
+        self._peak_context = None
+        self._peak_pending = None
+        self._peak_parts = []
+        self._peak_waves = {}
+        self._peak_info = {}
+        self._peak_last = {}
+        self._peak_turn = 0
+        self._peak_wait = 0
+        self._peak_revisions = [0] * 6
+        self.peaks = [None] * PK_TRACKS
+        self.geo = {}
 
-    def _open_mm(self):
-        path = self._peaks_path()
-        if not path or not os.path.exists(path):
-            return None
-        if path == self.mm_path and self.mm is not None:
-            return self.mm
+    def _request_peak_page(self, request):
         try:
-            if self.mm is not None:
-                self.mm.close()
-            with open(path, "rb") as f:
-                mm = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
-            if len(mm) < PK_HDR + PK_TRACKS * PK_TRACK or struct.unpack_from("<I", mm, 0)[0] != PK_MAGIC:
-                mm.close()
-                return None
-            self.mm, self.mm_path = mm, path
-            self.peaks = [None] * PK_TRACKS
-            return mm
+            z = self.processor.controllers_dict["peak_page"]
+            if int(z.value) == request:
+                z.send_value()
+            else:
+                z.set_value(request)
+            self._peak_pending = request
+            self._peak_wait = 0
+            return True
         except Exception:
-            self.mm = None
+            return False
+
+    def _peak_packet(self):
+        m = dict(self.monitors or {})
+        try:
+            v = [float(m[k]) for k in PEAK_KEYS]
+            if not all(math.isfinite(x) for x in v) or v[0] != v[-1] or not 0 <= v[0] <= 16777215:
+                return None
+            if any(x != int(x) or not 0 <= x <= 16777215 for i, x in enumerate(v) if i != 6):
+                return None
+            if not 0 <= v[6] <= 86400:
+                return None
+            request, context, rev, info, layer = map(int, v[1:6])
+            if request > 767 or (context >> 3) not in (2, 4, 6) or (context & 7) >= (context >> 3):
+                return None
+            if info & ~32767 or (info & 1023) > PK_COLS or ((info >> 10) & 15) > PK_LAYERS:
+                return None
+            return request, context, rev, info, layer, v[6], tuple(map(int, v[7:13])), tuple(map(int, v[13:-1]))
+        except (KeyError, ValueError, TypeError, OverflowError):
             return None
+
+    def _receive_peaks(self):
+        packet = self._peak_packet()
+        if packet is None:
+            self._retry_peak_page()
+            return
+        request, context, rev, info, layer, seconds, revisions, packed = packet
+        if context != self._peak_context:
+            self._reset_peaks()
+            self._peak_context = context
+        self._peak_revisions = revisions
+        if self._peak_pending == request:
+            track, wave, page = request >> 7, (request >> 3) & 15, request & 7
+            if wave < 11 and page < 7 and track < (context >> 3):
+                signature = (context, track, wave, rev, info, layer, seconds)
+                if page == 0:
+                    self._peak_parts = [signature, bytearray()]
+                if self._peak_parts and self._peak_parts[0] == signature:
+                    raw = self._peak_parts[1]
+                    if len(raw) == page * 150:
+                        for word in packed:
+                            raw.extend(word.to_bytes(3, "little"))
+                        if page < 6:
+                            self._request_peak_page(request + 1)
+                            return
+                        data = bytes(raw[:1024])
+                        mn, mx = tuple(x - 128 for x in data[::2]), tuple(x - 128 for x in data[1::2])
+                        if any(a > b for a, b in zip(mn, mx)):
+                            self._peak_pending = None; self._peak_parts = []
+                            return
+                        self._peak_waves[track, wave] = (rev, mn, mx, layer, info, seconds)
+                        self._peak_info[track] = info
+                        self._peak_turn += 1
+                        self._peak_last[track, wave] = self._peak_turn
+                        self._compose_peaks(track)
+                        self._peak_pending = None; self._peak_parts = []
+                    else:
+                        self._peak_pending = None; self._peak_parts = []
+                else:
+                    self._peak_pending = None; self._peak_parts = []
+        elif self._peak_pending is not None:
+            self._retry_peak_page()
+            return
+        self._schedule_peak_wave()
+
+    def _retry_peak_page(self):
+        if self._peak_pending is not None:
+            self._peak_wait += 1
+            if self._peak_wait >= 8:
+                self._request_peak_page(self._peak_pending)
+
+    def _schedule_peak_wave(self):
+        if self._peak_pending is not None or self._peak_context is None:
+            return
+        jobs = []
+        tracks = [self.trim_slot] if self.trim_slot is not None else range(self._peak_context >> 3)
+        if self.settings_open or self.speed_slot is not None or self.filter_slot is not None:
+            return
+        if self.trim_slot is None and int((self.monitors or {}).get("o_widget", 0)) == 1:
+            return
+        for i in tracks:
+            info = self._peak_info.get(i, 0)
+            waves = [0] + ([2] if info & 1023 else []) + ([1] if info & 16384 else [])
+            waves += list(range(3, 3 + ((info >> 10) & 15)))
+            for wave in waves:
+                cached = self._peak_waves.get((i, wave))
+                if cached is None or cached[0] != self._peak_revisions[i]:
+                    # Ages guarantee layer colours make progress even during recording.
+                    age = self._peak_last.get((i, wave), -1000 if wave < 3 else -900)
+                    jobs.append((age + (4 if wave >= 3 else 0), i, wave))
+        if jobs:
+            _, track, wave = min(jobs)
+            self._request_peak_page((track << 7) | (wave << 3))
+
+    def _compose_peaks(self, i):
+        waves = self._peak_waves
+        info = self._peak_info.get(i, 0)
+        base = waves.get((i, 0))
+        zero = (0,) * PK_COLS
+        summed = (base[1], base[2]) if base else (zero, zero)
+        old = self.peaks[i]
+        d = {"sum": summed, "dub": None, "rec": None, "layers": []}
+        dub, rec = waves.get((i, 1)), waves.get((i, 2))
+        if info & 16384 and dub:
+            d["dub"] = (dub[1], dub[2])
+        if info & 1023 and rec:
+            d["rec"] = (rec[4] & 1023, rec[5], rec[1][:rec[4] & 1023], rec[2][:rec[4] & 1023])
+        for j in range((info >> 10) & 15):
+            w = waves.get((i, j + 3))
+            if w:
+                d["layers"].append((w[3], w[1], w[2]))
+        peak = max(1, max(summed[1]), -min(summed[0]))
+        d["gain"] = min(4.0, 120.0 / peak)
+        if old is not None and all(old.get(k) == v for k, v in d.items()):
+            return
+        d["seq"] = (old["seq"] + 1) if old else 1
+        d["live"] = d["seq"]
+        self.peaks[i] = d
 
     def _read_peaks(self, i):
-        """Пики дорожки из общей памяти; перечитываем, только когда плагин их обновил."""
-        mm = self._open_mm()
-        old = self.peaks[i]
-        if mm is None:
-            return old
-        off = PK_HDR + i * PK_TRACK
-        try:
-            seq, live, nl, dub = struct.unpack_from("<4I", mm, off)
-            if old and old["seq"] == seq and old["live"] == live:
-                return old
-            if seq & 1:
-                return old  # плагин как раз пишет
-            fmt = "%db" % PK_COLS
-            nos = struct.unpack_from("<%dI" % PK_LAYERS, mm, off + 24)
-            d = {"seq": seq, "live": live,
-                 "sum": (struct.unpack_from(fmt, mm, off + PK_SUM), struct.unpack_from(fmt, mm, off + PK_SUM + PK_COLS)),
-                 "dub": None, "layers": [], "rec": None}
-            rec_cols, rec_col_s = struct.unpack_from("<If", mm, off + 16)
-            if 0 < rec_cols <= PK_COLS:  # идёт запись основы
-                d["rec"] = (rec_cols, rec_col_s, struct.unpack_from("%db" % rec_cols, mm, off + PK_REC),
-                            struct.unpack_from("%db" % rec_cols, mm, off + PK_REC + PK_COLS))
-            if dub:
-                d["dub"] = (struct.unpack_from(fmt, mm, off + PK_DUB),
-                            struct.unpack_from(fmt, mm, off + PK_DUB + PK_COLS))
-            for j in range(min(nl, PK_LAYERS)):
-                b = off + PK_LAY + j * 2 * PK_COLS
-                d["layers"].append((nos[j], struct.unpack_from(fmt, mm, b), struct.unpack_from(fmt, mm, b + PK_COLS)))
-            if struct.unpack_from("<I", mm, off)[0] != seq:
-                return old
-            peak = max(1, max(d["sum"][1]), -min(d["sum"][0]))
-            d["gain"] = min(4.0, 120.0 / peak)  # тихий луп тоже видно, но не больше 4x
-            self.peaks[i] = d
-            return d
-        except Exception:
-            return old
+        return self.peaks[i]
 
     def _rec_wave(self, st, i, x0, x1, cy, row_h, color, u):
         """Запись основы: волна растёт слева направо, черты тактов, счёт тактов.

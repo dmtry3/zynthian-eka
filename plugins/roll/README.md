@@ -7,7 +7,7 @@ Demo video: https://www.youtube.com/watch?v=ChqsykTJQ88
 A MIDI looper for [Zynthian](https://zynthian.org) implemented as an **LV2 MIDI-tool plugin** that sits inside a
 chain, plus an optional **on-screen widget** (piano roll, layers, slots) for the Zynthian touch UI.
 
-It records and overdubs notes and controller moves, stays locked to the Zynthian transport (`zynseq`), and can export
+It records and overdubs notes and controller moves, stays locked to the Zynthian transport (JACK/LV2), and can export
 a loop to a Standard MIDI File and straight into a `zynseq` pattern.
 
 > Tested on: Zynthian **Vangelis** (stable 2610), Raspberry Pi 5, V5 kit, 800x480 touch screen.
@@ -15,7 +15,7 @@ a loop to a Standard MIDI File and straight into a `zynseq` pattern.
 
 ## Features
 
-- **Transport-locked looping.** The loop runs only while the Zynthian transport (`zynseq`) is playing and follows
+- **Transport-locked looping.** The loop runs only while the Zynthian transport (JACK/LV2) is playing and follows
   tempo changes. Recording starts/stops on a beat/bar/loop boundary (*Launch*), so the first beat always matches.
 - **Rec / Overdub / Play / Stop** with up to **8 layers**, per-layer mute, delete, undo/redo.
 - **Fixed or free length** (Free, 1, 2, 4, 8, 16 bars); fixed length stops recording automatically.
@@ -46,7 +46,7 @@ a loop to a Standard MIDI File and straight into a `zynseq` pattern.
 
 ## Requirements
 
-- Zynthian with `zynseq` running as transport/tempo master.
+- Zynthian with JACK/LV2 transport and tempo support.
 - `gcc`, `pkg-config`, and LV2 headers (`lv2-dev` or installed from source).
 - In the chain's MIDI settings, **"Route CC" must be enabled**, otherwise Zynthian does not pass CC to the chain.
 
@@ -99,13 +99,11 @@ All buttons are toggle-type: any change counts as a press.
 | | Delete | Delete the tapped slot's file (press twice) |
 | | Export | `.mid` file + `zynseq` pattern |
 
-When the transport starts (or zynseq starts a scene after a stop) the loop plays from its first bar.
+When the common JACK transport starts, the loop plays from its first bar.
 
 A second Undo/Redo within 0.3 s is ignored (touch screens sometimes report one tap twice).
 
-Zynthian's sequencer can stop or restart a scene while the JACK transport keeps running. The widget passes
-zynseq's beat to the looper (through shared memory, together with the Quantize layer choice), so the loop pauses when zynseq stops and its downbeat follows
-zynseq's when a scene starts.
+Stopping only sequencer scenes while JACK keeps rolling does not pause or restart Roll. The plugin follows standard LV2 `time:Position` without a widget heartbeat.
 
 Half, Double, Apply (both) and Export react only to the press (the release of a momentary pedal is ignored), so
 they can be mapped to hardware buttons.
@@ -123,9 +121,14 @@ they can be mapped to hardware buttons.
 - **Slots:** 16-cell map of occupied slots; tap a slot to select it (filled light green). The selected slot is an LV2
   parameter, so Zynthian snapshots keep it.
 
+Loop history loads progressively; large loops show progress. Wait for a fresh view before editing notes.
+
 ## Export
 
-- `.mid`: `/zynthian/zynthian-my-data/capture/eka_roll_YYYYMMDD_HHMMSS.mid` (unmuted layers, transposition
+MIDI files export in LV2 Worker without the widget. Pattern export needs the open
+widget and waits for the complete frozen loop snapshot; large loops take longer.
+
+- `.mid`: `/zynthian/zynthian-my-data/capture/eka_roll_YYYYMMDD_HHMMSS_*.mid` (unmuted layers, transposition
   applied, tempo and time signature included).
 - Pattern: if the sequencer cell of the chain (current phrase x chain's MIDI channel) is playing, its pattern is
   overwritten; otherwise the first empty pattern is filled and assigned to that cell if it is free.
@@ -136,7 +139,7 @@ they can be mapped to hardware buttons.
 
 - Needs a running transport. Stopping/relocating the transport or changing tempo during the *first* recording
   cancels that recording.
-- Played-back CC also drive Zynthian MIDI-learn bindings (synth and effect parameters, on-screen knobs). This is done by the widget, so it starts once the Eka Roll page has been opened after boot. An echo guard prevents feedback loops.
+- Played-back CC also drive Zynthian MIDI-learn bindings (synth and effect parameters, on-screen knobs). This is done by the widget, so it works only while the Eka Roll widget is open. An echo guard prevents feedback loops.
 - Capacity: 8 layers x 4000 events, 16384 controller events.
 - Snapshots store control values only; loop data lives in slots (the selected slot is auto-loaded on restore).
   Snapshots saved before 0.9 don't remember the slot: tap it once on the Slots page and save the snapshot again.
@@ -149,16 +152,16 @@ they can be mapped to hardware buttons.
 | Plugin not listed | `lv2ls \| grep zynthian-eka/roll`, restart Zynthian |
 | CC are not recorded | Enable *Route CC* in the chain; check with `jack_midi_dump` on the chain's router output |
 | No widget | Widget is declared in the installed bundle manifest; `journalctl -u zynthian \| grep -i widget` |
-| Piano roll is empty | `ls /dev/shm \| grep eka_roll` |
+| Piano roll is empty | Wait for the LV2 history transfer; reload the processor after updating its ports. |
 | Loop does not play | The transport must be running (press Play in zynseq) |
 
 ## How it works
 
 - `src/eka_roll.c`: the whole engine. Time is kept in ticks (960 per beat) and slaved to the JACK transport via
   `time:Position`. Playback is sample-accurate inside each audio block.
-- Slot files are written/read by a worker thread (never in the audio thread).
-- The widget reads the loop from shared memory (`/dev/shm/eka_roll_<pid>`) and reads state from the plugin's
-  output ports (Zynthian "monitors"). It writes only through regular controllers.
+- Slot files and MIDI exports are written/read by LV2 Worker (never in the audio thread).
+- The widget receives exact frozen loop pages and live state through LV2 output ports
+  (Zynthian "monitors"). Commands use hidden LV2 patch controllers; no mapped files or widget polling.
 
 ## Building manually
 

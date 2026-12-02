@@ -192,7 +192,24 @@ transport; stopping only sequencer scenes while JACK rolls keeps it playing, as
 agreed. Initial waveform/history acquisition is paged (~1 / ~2 seconds).
 
 These checks run in plugin tests and CI; native checks also support `SAN=1`.
-Other widgets' private transports (including Tape, Roll and Pads) remain separate work.
+Tape also uses standard LV2 monitors/controllers: a private per-instance worker peak
+buffer replaces its mapped file. All 512 signed min/max columns, recording/overdub
+and eight layer colours are transferred exactly using guarded seven-page waveforms.
+Six source revisions avoid requests for unchanged data; layer acquisition is progressive.
+The host owns refresh; hide/change/destroy cancel gesture callbacks and owned pulses.
+`python3 tools/check-tape-peaks.py` checks the real C++ publisher (67584 extrema,
+worker-busy and frozen/live revisions, optional ports, instance isolation, RT heap=0)
+and drives the Python widget with native `%f` replies. `tools/check-tape-widget.py`
+checks six retained views at four sizes, all grids, idle rendering and lifecycle.
+Roll replaces its mapped notes/commands with private instance data and 64 total LV2
+monitors. Frozen event pages retain every note/CC (including the maximum 48384 events);
+large histories load progressively, and sequencer export waits for a complete snapshot.
+JACK transport, native Shift and Worker MIDI export work without a widget. As agreed,
+other processors' MIDI Learn controls follow recorded CC only while Roll is shown;
+CC always remain on its MIDI output. `tools/check-roll-engine.py` tests the real
+transport/Undo/edit/slot/State paths, Worker SMF output, codec and RT heap, then drives
+`tools/check-roll-widget.py` from the native publisher. Both widget and native checks
+run in plugin tests and CI. Pads remains the last private widget transport to migrate.
 
 ### Host limitation: first user bank
 

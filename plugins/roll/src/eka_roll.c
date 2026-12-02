@@ -6,16 +6,15 @@
 #include <lv2/state/state.h>
 #include <lv2/time/time.h>
 #include <lv2/urid/urid.h>
+#include <lv2/worker/worker.h>
+#include <time.h>
 #include <fcntl.h>
 #include <math.h>
-#include <pthread.h>
-#include <semaphore.h>
 #include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -36,10 +35,6 @@
 #define OUT_BASE 35
 #define P_SHIFT 46         /* Shift knob: read by the widget only (it turns the knob into ticks, see UiIn) */
 #define P_LVEL 47          /* Layer velocity scale (25..200 %) for the selected layer */
-/* zbeat (UiIn): zynseq beat written by the widget: -1 unknown, 0 / -2 zynseq stopped, 1..16 beat */
-#define ZS_STOP_FRESH 1.5  /* s: "zynseq stopped" counts only while the widget keeps alternating 0 / -2 */
-#define ZS_START_GRACE 1.0 /* s: after a JACK start, wait for the widget to see zynseq playing */
-#define ZB_UNSET (-1000)
 #define UNDO_DEBOUNCE 0.3  /* s: a second Undo/Redo this soon is a touch bounce */
 #define UNDO_HOLD 0.5      /* s: Undo/Redo knob turned and back sooner = Undo, held this long = Redo */
 #define VIZ_MAGIC 0x4D4C5A31u
@@ -88,8 +83,7 @@ typedef struct { uint32_t seq; uint8_t ch, cc, val, used; } VizCcEnt;
 typedef struct { uint32_t seq; VizCcEnt e[32]; } VizCc;
 #define VIZ_CC_OFF (sizeof(VizHdr) + (size_t)MAX_LAYERS * MAX_EVENTS * sizeof(Ev) + (size_t)MAX_CC * sizeof(Ev))
 
-/* Values the widget writes for the engine (after VizCc). Zynthian's jalv (asyncli) has no control for
-   notOnGUI ports, so "qmask=..." etc. never reached the plugin: the widget writes them here instead. */
+/* Private command state, set exclusively by transient LV2 patch parameters. */
 typedef struct {
   uint32_t magic, seq;
   int32_t qmask, zbeat;
@@ -108,6 +102,7 @@ typedef struct {
 #define UIIN_MAGIC 0x55494E31u
 #define UIIN_OFF (VIZ_CC_OFF + sizeof(VizCc))
 
+static const char* const ui_names[28] = {"qmask", "redo", "ccm1", "ccm2", "ccm3", "ccm4", "ccm5", "ccm6", "ccm7", "ccm8", "shift", "ndel_layer", "ndel_tick", "ndel_pitch", "ndel", "lmute_layer", "lmute", "cc_sel", "qswing", "nadd_layer", "nadd_tick", "nadd_dur", "nadd_pitch", "nadd", "lrev_layer", "lrev", "shift_step", "version"};
 typedef struct {
   const LV2_Atom_Sequence* in;
   LV2_Atom_Sequence* out;
@@ -126,8 +121,6 @@ typedef struct {
   uint64_t samples;
   uint32_t nframes, cur_frame;
   int rolling, stop_pending, stop_has_pos;
-  int zb_prev, zs_stopped, zb_miss_n, zb_miss_cnt;
-  uint64_t zs_stop_at, zs_grace_until;
   int undo_down;
   uint64_t undo_at;
   uint64_t stop_deadline;
@@ -185,10 +178,24 @@ typedef struct {
   double load_clk;
   int msg_seq, msg_code;
 
-  VizHdr* viz; size_t viz_size; int viz_fd; char viz_path[64];
+  VizHdr* viz; size_t viz_size;
   int viz_dirty; uint64_t viz_next; uint32_t viz_ver;
 
-  pthread_t thr; sem_t sem; int thr_ok;
+  LV2_Worker_Schedule* schedule;
+  int scan_pending;
+  LV2_URID view_page_urid, ui_urid[28];
+  const float* shift_p;
+  int shift_step, previous_shift, have_shift, shift_return;
+  uint32_t ui_version, ui_fields;
+  float* view_out[53];
+  UiIn ui;
+  int view_request;
+  uint32_t view_capture, view_sequence, source_version;
+  size_t view_size, export_size;
+  void* export_viz;
+  uint32_t export_sequence;
+  atomic_int export_status;
+  double export_bpm; int export_bpb;
   atomic_int req, req_slot, quit, load_state, state_load, wmsg, slot_mask;
   char dir[256];
 } Looper;
@@ -197,22 +204,24 @@ static const int bars_tbl[6] = { 0, 1, 2, 4, 8, 16 };
 
 /* ---------- utilities ---------- */
 static double pmod(double a, double b) { double r = fmod(a, b); return r < 0 ? r + b : r; }
+static void update_source_version(Looper* L) {
+  if (L->viz_dirty) { L->source_version=L->source_version % 16777215u + 1; L->viz_dirty=0; }
+}
 static int ui_ok(const Looper* L) { return L->uiin && L->uiin->magic == UIIN_MAGIC; }
-static int qmask_of(const Looper* L) { return ui_ok(L) ? (int)L->uiin->qmask : (int)(*L->ctl[I_QMASK] + 0.5f); }
+static int qmask_of(const Looper* L) { return L->ui_fields & 1u ? (int)L->uiin->qmask : (int)(*L->ctl[I_QMASK] + 0.5f); }
 static int qswing_of(const Looper* L) {
   int sw = ui_ok(L) ? (int)L->uiin->qswing : 50;
   return (sw >= 50 && sw <= 75) ? sw : 50;
 }
-static int zbeat_of(const Looper* L) { return ui_ok(L) ? (int)L->uiin->zbeat : -1; }
 static int ccm_of(const Looper* L, int k) {
-  return ui_ok(L) ? (int)L->uiin->ccm[k & 7] : (int)(*L->ctl[I_CCM0 + (k & 7)] + 0.5f);
+  return L->ui_fields & (1u << (2 + (k & 7))) ? (int)L->uiin->ccm[k & 7] : (int)(*L->ctl[I_CCM0 + (k & 7)] + 0.5f);
 }
 static double tps(const Looper* L) { return L->bpm * PPQN / (60.0 * L->sr); }
 static double bar_ticks(const Looper* L) { return (double)L->bpb * PPQN; }
 static int is_armed(const Looper* L) {
   return L->state == ST_ARM_REC || L->state == ST_ARM_STOP || L->state == ST_ARM_PLAY;
 }
-static int advancing(const Looper* L) { return L->rolling && !L->stop_pending && !L->zs_stopped; }
+static int advancing(const Looper* L) { return L->rolling && !L->stop_pending; }
 static int msg_len(uint8_t st) { uint8_t t = st & 0xF0; return (t == 0xC0 || t == 0xD0) ? 2 : 3; }
 static void post_msg(Looper* L, int code) { L->msg_seq = (L->msg_seq + 1) % 1000; L->msg_code = code; }
 
@@ -249,7 +258,9 @@ static double next_boundary(const Looper* L, int kind, int inclusive) {
 /* ---------- widget snapshot (piano roll) ---------- */
 static void viz_export(Looper* L) {
   if (!L->viz) return;
+  update_source_version(L);
   VizHdr* h = L->viz;
+  h->magic = VIZ_MAGIC;
   Ev* dst = (Ev*)(h + 1);
   uint32_t s = h->seq;
   __atomic_store_n(&h->seq, s + 1, __ATOMIC_RELEASE);
@@ -270,8 +281,15 @@ static void viz_export(Looper* L) {
   h->mute_mask = mask;
   memcpy(dst + off, L->cc, L->ncc * sizeof(Ev));
   h->ncc = L->ncc;
-  h->ver = ++L->viz_ver;
+  h->ver = L->source_version;
+  L->view_size = sizeof(VizHdr) + (size_t)(off + L->ncc) * sizeof(Ev);
   __atomic_store_n(&h->seq, s + 2, __ATOMIC_RELEASE);
+}
+
+static void prefault(void* data, size_t size) {
+  volatile uint8_t* bytes=(volatile uint8_t*)data;
+  for(size_t i=0;i<size;i+=1024) bytes[i]=0;
+  if(size) bytes[size-1]=0;
 }
 
 /* ---------- data snapshots (backup, slots) ---------- */
@@ -279,8 +297,10 @@ static int snap_alloc(Snap* s) {
   for (int i = 0; i < MAX_LAYERS; i++) {
     s->ev[i] = (Ev*)calloc(MAX_EVENTS, sizeof(Ev));
     if (!s->ev[i]) return 0;
+    prefault(s->ev[i], MAX_EVENTS * sizeof(Ev));
   }
   s->cc = (Ev*)calloc(MAX_CC, sizeof(Ev));
+  if (s->cc) prefault(s->cc, MAX_CC * sizeof(Ev));
   return s->cc != NULL;
 }
 static void snap_free(Snap* s) {
@@ -369,7 +389,7 @@ static void hist_edit(Looper* L, int kind) {
   push(L, L->und, &L->nund, (HEnt){ H_EDIT, (uint8_t)kind, (int8_t)s });
 }
 
-/* ---------- slot files (worker thread) ---------- */
+/* ---------- slot files (LV2 Worker only) ---------- */
 static void slot_path(const Looper* L, int slot, char* out, size_t sz) {
   snprintf(out, sz, "%s/slot%02d.mlp", L->dir, slot);
 }
@@ -430,24 +450,97 @@ static int file_load(Looper* L, int slot) {
   if (ok) { s->len = len; s->nlayers = (int)nl; }
   return ok;
 }
-static void* worker_main(void* arg) {
-  Looper* L = (Looper*)arg;
-  for (;;) {
-    while (sem_wait(&L->sem) != 0) {}
-    if (atomic_load(&L->quit)) break;
-    int req = atomic_load(&L->req), slot = atomic_load(&L->req_slot);
-    if (req == 1) atomic_store(&L->wmsg, file_save(L, slot) ? 1 : 5);
-    else if (req == 2) atomic_store(&L->load_state, file_load(L, slot) ? 1 : 2);
-    else if (req == 3) { char p[320]; slot_path(L, slot, p, sizeof p); remove(p); atomic_store(&L->wmsg, 3); }
-    scan_slots(L);
-    atomic_store(&L->req, 0);
+static int clampi(int v, int lo, int hi);
+
+/* Worker-only Standard MIDI File encoder. No file or allocation calls from run(). */
+typedef struct { uint32_t tick; uint8_t st, a, b; } SmfEvent;
+static int smf_order(const void* a, const void* b) {
+  const SmfEvent* x=(const SmfEvent*)a; const SmfEvent* y=(const SmfEvent*)b;
+  if (x->tick != y->tick) return x->tick < y->tick ? -1 : 1;
+  return ((x->st & 0xF0) != 0x80) - ((y->st & 0xF0) != 0x80);
+}
+static void smf_be(FILE* f, uint32_t n, unsigned bytes) {
+  while (bytes) fputc((int)((n >> (--bytes*8)) & 255), f);
+}
+static void smf_vlq(FILE* f, uint32_t n) {
+  uint8_t b[5]; unsigned count=0; b[count++]=(uint8_t)(n & 127);
+  while ((n >>= 7)) b[count++]=(uint8_t)((n & 127)|128);
+  while (count) fputc(b[--count],f);
+}
+static int smf_save(Looper* L) {
+  const Snap* s=&L->save_s;
+  size_t capacity=s->ncc;
+  for(int i=0;i<s->nlayers;++i) capacity += (size_t)s->n[i]*2;
+  SmfEvent* events=(SmfEvent*)malloc((capacity ? capacity : 1)*sizeof(SmfEvent));
+  if(!events) return 0;
+  size_t count=0;
+  for(int i=0;i<s->nlayers;++i) for(uint32_t j=0;j<s->n[i];++j) {
+    const Ev* e=&s->ev[i][j];
+    const unsigned type=e->st & 0xF0;
+    if(type==0xA0 || type==0xB0 || type==0xD0 || type==0xE0) {
+      if(!s->cc_muted) events[count++]=(SmfEvent){s->len ? e->tick % s->len : e->tick,e->st,e->d1,e->d2};
+      continue;
+    }
+    if(s->muted[i] || type!=0x90 || !e->dur || !s->len) continue;
+    const uint32_t t=e->tick % s->len;
+    uint64_t end=(uint64_t)t+e->dur; if(end>s->len) end=s->len;
+    int pitch=clampi((int)e->d1+s->transp[i],0,127);
+    int velocity=clampi(((int)e->d2*s->vel[i]+50)/100,1,127);
+    events[count++]=(SmfEvent){t,(uint8_t)(0x90|(e->st&15)),(uint8_t)pitch,(uint8_t)velocity};
+    events[count++]=(SmfEvent){(uint32_t)end,(uint8_t)(0x80|(e->st&15)),(uint8_t)pitch,0};
   }
-  return NULL;
+  if(!s->cc_muted) for(uint32_t j=0;j<s->ncc;++j) {
+    const Ev* e=&s->cc[j];
+    events[count++]=(SmfEvent){s->len ? e->tick % s->len : e->tick,e->st,e->d1,e->d2};
+  }
+  qsort(events,count,sizeof(SmfEvent),smf_order);
+  const char* base=getenv("ZYNTHIAN_MY_DATA_DIR"); if(!base || !*base) base="/zynthian/zynthian-my-data";
+  char folder[512],path[640]; snprintf(folder,sizeof folder,"%s/capture",base); mkdir(folder,0755);
+  time_t now=time(NULL); struct tm tm; localtime_r(&now,&tm); char stamp[32]; strftime(stamp,sizeof stamp,"%Y%m%d_%H%M%S",&tm);
+  snprintf(path,sizeof path,"%s/eka_roll_%s_%d_%lx_%u.mid",folder,stamp,(int)getpid(),(unsigned long)(uintptr_t)L,L->export_sequence);
+  FILE* f=fopen(path,"wb"); if(!f) { free(events); return 0; }
+  fwrite("MThd",1,4,f); smf_be(f,6,4); smf_be(f,0,2); smf_be(f,1,2); smf_be(f,PPQN,2);
+  fwrite("MTrk",1,4,f); smf_be(f,0,4); const long start=ftell(f);
+  const uint32_t tempo=(uint32_t)(60000000.0/fmax(20,L->export_bpm));
+  fputc(0,f); fputc(255,f); fputc(0x51,f); fputc(3,f); smf_be(f,tempo,3);
+  const uint8_t meter[]={0,255,0x58,4,(uint8_t)L->export_bpb,2,24,8}; fwrite(meter,1,sizeof meter,f);
+  const uint8_t name[]={0,255,3,8,'E','k','a',' ','R','o','l','l'}; fwrite(name,1,sizeof name,f);
+  uint32_t last=0;
+  for(size_t i=0;i<count;++i) {
+    const SmfEvent* e=&events[i]; smf_vlq(f,e->tick-last); last=e->tick;
+    fputc(e->st,f); fputc(e->a,f);
+    if((e->st&0xF0)!=0xC0 && (e->st&0xF0)!=0xD0) fputc(e->b,f);
+  }
+  smf_vlq(f,s->len>last?s->len-last:0); fputc(255,f); fputc(0x2F,f); fputc(0,f);
+  const long end=ftell(f); int ok=!ferror(f) && start>=0 && end>=start;
+  if(ok && fseek(f,18,SEEK_SET)==0) { smf_be(f,(uint32_t)(end-start),4); ok=!ferror(f); } else ok=0;
+  if(fclose(f)!=0) ok=0;
+  free(events); if(!ok) remove(path); return ok;
+}
+
+typedef struct { int req, slot; } WorkRequest;
+static LV2_Worker_Status work(LV2_Handle handle, LV2_Worker_Respond_Function respond,
+                             LV2_Worker_Respond_Handle rh, uint32_t size, const void* data) {
+  (void)respond; (void)rh;
+  if (size != sizeof(WorkRequest)) return LV2_WORKER_ERR_UNKNOWN;
+  Looper* L = (Looper*)handle;
+  const WorkRequest r = *(const WorkRequest*)data;
+  if (r.req == 1) atomic_store(&L->wmsg, file_save(L, r.slot) ? 1 : 5);
+  else if (r.req == 2) atomic_store(&L->load_state, file_load(L, r.slot) ? 1 : 2);
+  else if (r.req == 3) { char p[320]; slot_path(L, r.slot, p, sizeof p); remove(p); atomic_store(&L->wmsg, 3); }
+  else if (r.req == 5) atomic_store(&L->export_status, smf_save(L) ? 1 : 2);
+  scan_slots(L);
+  atomic_store(&L->req, 0);
+  return LV2_WORKER_SUCCESS;
 }
 static void worker_request(Looper* L, int req, int slot) {
-  atomic_store(&L->req_slot, slot);
+  WorkRequest r = {req, slot};
   atomic_store(&L->req, req);
-  sem_post(&L->sem);
+  if (!L->schedule || L->schedule->schedule_work(L->schedule->handle, sizeof r, &r) != LV2_WORKER_SUCCESS) {
+    atomic_store(&L->req, 0);
+    if (req == 5) atomic_store(&L->export_status, 2);
+    else atomic_store(&L->wmsg, 15);
+  }
 }
 
 /* ---------- recording ---------- */
@@ -663,6 +756,7 @@ static void reset_layers(Looper* L) {
 }
 
 static void do_clear_ex(Looper* L, int keep_hist) {
+  L->ui.shift = 0; L->shift_return = 1;
   silence_loop(L);
   reset_layers(L);
   L->nlayers = 0; L->loop_len = 0;
@@ -719,6 +813,7 @@ static void finish_rec(Looper* L, double at) {
 }
 
 static void apply_load(Looper* L, double at) {
+  L->ui.shift = 0; L->shift_return = 1;
   silence_loop(L);
   drop_all_open(L);
   for (int i = L->load_s.nlayers; i < MAX_LAYERS; i++) {
@@ -825,7 +920,7 @@ static void request_save(Looper* L) {
   if (slot < 1 || slot > 16) { post_msg(L, 12); return; }
   if (L->loop_len == 0 || L->nlayers == 0 ||
       !(L->state == ST_PLAY || L->state == ST_STOP || L->state == ST_OVERDUB)) { post_msg(L, 6); return; }
-  if (!L->thr_ok || atomic_load(&L->req) != 0) { post_msg(L, 15); return; }
+  if (!L->schedule || atomic_load(&L->req) != 0) { post_msg(L, 15); return; }
   snap_from_layers(L, &L->save_s);
   worker_request(L, 1, slot);
 }
@@ -836,14 +931,14 @@ static void request_load(Looper* L, int slot) {
     post_msg(L, 15); return;
   }
   if (!(atomic_load(&L->slot_mask) & (1 << (slot - 1)))) { post_msg(L, 4); return; }
-  if (!L->thr_ok || atomic_load(&L->req) != 0 || atomic_load(&L->load_state) != 0 || L->pending_load) {
+  if (!L->schedule || atomic_load(&L->req) != 0 || atomic_load(&L->load_state) != 0 || L->pending_load) {
     post_msg(L, 15); return;
   }
   worker_request(L, 2, slot);
 }
 
 static void request_delete(Looper* L, int slot) {
-  if (!L->thr_ok || atomic_load(&L->req) != 0) { post_msg(L, 15); return; }
+  if (!L->schedule || atomic_load(&L->req) != 0) { post_msg(L, 15); return; }
   worker_request(L, 3, slot);
 }
 
@@ -1168,6 +1263,7 @@ static void run_cmd(Looper* L, int cmd) {
         if (sh != 0) {                                        /* shift moves notes: not while recording */
           if (!editable(L)) { post_msg(L, 10); break; }
           hist_edit(L, E_SHIFT);
+          L->ui.shift = 0; L->shift_return = 1;
           shift_layer(L, s, sh);
           if (t) L->layers[s].transp = (int8_t)clampi(L->layers[s].transp + t, -48, 48);
           silence_loop(L);
@@ -1185,7 +1281,16 @@ static void run_cmd(Looper* L, int cmd) {
       break;
     case C_EXPORT:
       if (L->loop_len > 0 && L->nlayers > 0 &&
-          (L->state == ST_PLAY || L->state == ST_STOP || L->state == ST_OVERDUB)) post_msg(L, 19);
+          (L->state == ST_PLAY || L->state == ST_STOP || L->state == ST_OVERDUB)) {
+        if (!L->schedule || atomic_load(&L->req)) { post_msg(L, 15); break; }
+        snap_from_layers(L, &L->save_s);
+        L->export_bpm = L->bpm; L->export_bpb = L->bpb;
+        VizHdr* saved = L->viz; const size_t saved_size = L->view_size;
+        L->viz = (VizHdr*)L->export_viz; viz_export(L); L->export_size = L->view_size;
+        L->viz = saved; L->view_size = saved_size;
+        L->export_sequence = L->export_sequence % 16777215u + 1;
+        atomic_store(&L->export_status, 0); worker_request(L, 5, 0); post_msg(L, 19);
+      }
       else post_msg(L, 6);
       break;
     case C_SAVE:   request_save(L); break;
@@ -1426,13 +1531,65 @@ static void handle_patch_set(Looper* L, const LV2_Atom_Object* obj) {
   const LV2_Atom *prop = NULL, *val = NULL;
   lv2_atom_object_get(obj, L->patch_property, &prop, L->patch_value, &val, 0);
   if (!prop || prop->type != L->atom_URID || !val) return;
-  if (((const LV2_Atom_URID*)prop)->body != L->par_sslot) return;
+  const LV2_URID key = ((const LV2_Atom_URID*)prop)->body;
   double v;
   if (val->type == L->atom_Float) v = ((const LV2_Atom_Float*)val)->body;
   else if (val->type == L->atom_Double) v = ((const LV2_Atom_Double*)val)->body;
   else if (val->type == L->atom_Int) v = ((const LV2_Atom_Int*)val)->body;
   else if (val->type == L->atom_Long) v = (double)((const LV2_Atom_Long*)val)->body;
   else return;
+  if (!isfinite(v) || v < -2147483647.0 || v > 2147483647.0) return;
+  if (key == L->view_page_urid) {
+    const int page = (int)lrint(v);
+    if (page < -65538 || page > 5000) return;
+    L->view_request = page;
+    if (page <= -3) {
+      viz_export(L); L->view_capture = L->view_capture % 16777215u + 1;
+    } else if (page == -1 && L->export_size) {
+      memcpy(L->viz, L->export_viz, L->export_size); L->view_size = L->export_size;
+      L->view_capture = L->view_capture % 16777215u + 1;
+    }
+    return;
+  }
+  for (int i = 0; i < 28; ++i) if (key == L->ui_urid[i]) {
+    const int32_t x = (int32_t)lrint(v);
+    L->ui_fields |= 1u << i;
+    // Explicit members keep command layout independent of C struct padding.
+    switch (i) {
+      case 0: L->ui.qmask = clampi(x,0,255); break;
+      case 1: if (x > 0) L->ui.redo++; break;
+      case 2: L->ui.ccm[0] = clampi(x,0,65535); break;
+      case 3: L->ui.ccm[1] = clampi(x,0,65535); break;
+      case 4: L->ui.ccm[2] = clampi(x,0,65535); break;
+      case 5: L->ui.ccm[3] = clampi(x,0,65535); break;
+      case 6: L->ui.ccm[4] = clampi(x,0,65535); break;
+      case 7: L->ui.ccm[5] = clampi(x,0,65535); break;
+      case 8: L->ui.ccm[6] = clampi(x,0,65535); break;
+      case 9: L->ui.ccm[7] = clampi(x,0,65535); break;
+      case 10: L->ui.shift = clampi(x,-8388607,8388607); L->shift_return = 1; break;
+      case 11: L->ui.ndel_layer = clampi(x,0,7); break;
+      case 12: L->ui.ndel_tick = x < 0 ? 0u : (uint32_t)x; break;
+      case 13: L->ui.ndel_pitch = clampi(x,0,127); break;
+      case 14: if (x > 0) L->ui.ndel++; break;
+      case 15: L->ui.lmute_layer = clampi(x,0,8); break;
+      case 16: if (x > 0) L->ui.lmute++; break;
+      case 17: L->ui.cc_sel = x != 0; break;
+      case 18: L->ui.qswing = clampi(x,50,75); break;
+      case 19: L->ui.nadd_layer = clampi(x,0,7); break;
+      case 20: L->ui.nadd_tick = x < 0 ? 0u : (uint32_t)x; break;
+      case 21: L->ui.nadd_dur = x < 0 ? 0u : (uint32_t)x; break;
+      case 22: L->ui.nadd_pitch = clampi(x,0,127); break;
+      case 23: if (x > 0) L->ui.nadd++; break;
+      case 24: L->ui.lrev_layer = clampi(x,0,7); break;
+      case 25: if (x > 0) L->ui.lrev++; break;
+
+      case 26: if (x==60 || x==120 || x==240 || x==480 || x==960) L->shift_step=x; break;
+      case 27: L->ui_version=(uint32_t)clampi(x,0,16777215); break;
+      default: break;
+    }
+    return;
+  }
+  if (key != L->par_sslot) return;
   int ns = clampi((int)lrint(v), 0, 16);
   if (L->confirm == 3 && ns != L->sel_slot) L->confirm = 0;
   L->sel_slot = ns;
@@ -1440,11 +1597,7 @@ static void handle_patch_set(Looper* L, const LV2_Atom_Object* obj) {
 }
 
 /* ---------- MIDI and transport ---------- */
-/* Zynseq (Zynthian vangelis) can stop or restart its scenes while the JACK transport keeps rolling (e.g. after a
-   Zynthian restart), and jalv sends time:Position only on a JACK start/stop/jump. The widget reads zynseq's state
-   and beat and writes them to the zbeat port: 0 / -2 alternating = zynseq stopped (pause the loop; a value that
-   stops changing, e.g. one restored from a snapshot, is ignored), 1..bpb = current beat (restart after a pause,
-   fix whole-beat offsets). -1 = no widget: plain JACK behaviour. */
+/* Common JACK/LV2 transport; independent of widget/scene state. */
 static void recalc_targets(Looper* L);
 /* Transport (re)started: the loop plays from its first bar, starting at the bar the transport starts in. */
 static void loop_from_start(Looper* L) {
@@ -1454,51 +1607,6 @@ static void loop_from_start(Looper* L) {
   silence_loop(L);
   L->viz_dirty = 1;
 }
-static void zs_pause(Looper* L) {
-  L->zs_stopped = 1;
-  silence_loop(L);
-  if (L->state == ST_REC || L->state == ST_ARM_STOP) do_clear(L);
-  else recalc_targets(L);
-}
-static void zynseq_sync(Looper* L) {
-  const int zb = zbeat_of(L);
-  const int prev = L->zb_prev, changed = (zb != prev);
-  L->zb_prev = zb;
-  const int stop_val = (zb == 0 || zb == -2);
-  if (changed && prev != ZB_UNSET && stop_val) L->zs_stop_at = L->samples ? L->samples : 1;
-  const int fresh = stop_val && L->zs_stop_at &&
-                    L->samples - L->zs_stop_at < (uint64_t)(ZS_STOP_FRESH * L->sr);
-  const double bt = bar_ticks(L);
-  if (L->zs_stopped) {
-    if (changed && zb >= 1 && zb <= L->bpb && L->rolling) {       /* zynseq restarted without a JACK start */
-      L->zs_stopped = 0;
-      L->clk = floor(L->clk / bt) * bt + (zb - 1) * PPQN;
-      L->zb_miss_cnt = 0;
-      loop_from_start(L);
-      recalc_targets(L);
-    } else if (!fresh || !L->rolling) {
-      L->zs_stopped = 0;                                           /* no news from the widget: JACK decides */
-      recalc_targets(L);
-    }
-    return;
-  }
-  if (fresh && L->rolling && !L->stop_pending && L->samples >= L->zs_grace_until) { zs_pause(L); return; }
-  if (!changed || prev == ZB_UNSET || zb < 1 || zb > L->bpb) return;
-  if (!L->rolling || L->stop_pending) return;
-  double d = (zb - 1) - pmod(L->clk, bt) / PPQN;          /* beats the loop clock is behind zynseq */
-  d -= L->bpb * floor(d / L->bpb + 0.5);
-  const int n = (int)lround(d);
-  if (n == 0 || fabs(d - n) > 0.45) { L->zb_miss_cnt = 0; return; }
-  if (n == L->zb_miss_n) L->zb_miss_cnt++;
-  else { L->zb_miss_n = n; L->zb_miss_cnt = 1; }
-  if (L->zb_miss_cnt < 2) return;                        /* same offset on two beats in a row */
-  if (L->state == ST_REC || L->state == ST_ARM_STOP || L->state == ST_OVERDUB) return;
-  L->zb_miss_cnt = 0;
-  silence_loop(L);
-  L->clk += n * PPQN;
-  recalc_targets(L);
-}
-
 static double numv(const Looper* L, const LV2_Atom* a, double def) {
   if (!a) return def;
   if (a->type == L->atom_Float)  return ((const LV2_Atom_Float*)a)->body;
@@ -1542,10 +1650,6 @@ static void handle_pos(Looper* L, const LV2_Atom_Object* obj) {
       if (!L->rolling && has_pos) set_clock(L, ht);
     } else {
       const int start = !L->rolling || L->stop_pending;   /* a real transport start (or a quick stop + start) */
-      if (!L->rolling) {
-        L->zs_stopped = 0;
-        L->zs_grace_until = L->samples + (uint64_t)(ZS_START_GRACE * L->sr);
-      }
       L->stop_pending = 0;
       L->rolling = 1;
       if (has_pos) set_clock(L, ht);
@@ -1646,14 +1750,50 @@ static void reconcile_notes(Looper* L) {
     }
 }
 
+static void publish_view(Looper* L) {
+  float v[53] = {0};
+  const uint32_t token = ++L->view_sequence & 16777215u;
+  v[0] = v[52] = (float)token; v[1] = (float)L->view_request;
+  v[2] = (float)L->view_capture; v[3] = (float)L->source_version; v[4] = (float)L->view_size;
+  if (L->view_request == -2) {
+    const VizCc* cc = L->ccout; uint32_t used = 0;
+    v[2] = (float)(cc->seq & 16777215u);
+    for (unsigned i = 0; i < 32; ++i) if (cc->e[i].used) {
+      const VizCcEnt* e = &cc->e[i]; used |= 1u << i;
+      uint32_t age = cc->seq - e->seq; if (age > 63) age = 63;
+      v[7+i] = (float)(e->ch | ((unsigned)e->cc << 4) | ((unsigned)e->val << 11) | (age << 18));
+    }
+    v[5] = (float)(used & 65535u); v[6] = (float)(used >> 16);
+    v[39] = (float)L->export_sequence; v[40] = (float)atomic_load(&L->export_status);
+    v[41] = (float)(clampi(L->ui.shift, -8388607, 8388607) + 8388607);
+  } else {
+    const unsigned page = L->view_request < 0 ? 0u : (unsigned)L->view_request;
+    if (!L->view_capture || (size_t)page * 141 >= L->view_size) v[0] = v[52] = -1;
+    for (unsigned i = 0; i < 47; ++i) {
+      uint32_t packed = 0;
+      for (unsigned j = 0; j < 3; ++j) {
+        const size_t at = (size_t)page * 141 + i * 3 + j;
+        if (at < L->view_size) packed |= (uint32_t)((const uint8_t*)L->viz)[at] << (8*j);
+      }
+      v[5+i] = (float)packed;
+    }
+  }
+  if (L->view_out[0]) *L->view_out[0] = -1;
+  if (L->view_out[52]) *L->view_out[52] = -1;
+  atomic_thread_fence(memory_order_release);
+  for (unsigned i = 1; i < 52; ++i) if (L->view_out[i]) *L->view_out[i] = v[i];
+  atomic_thread_fence(memory_order_release);
+  if (L->view_out[0]) *L->view_out[0] = v[0];
+  if (L->view_out[52]) *L->view_out[52] = v[52];
+}
+
 /* ---------- LV2 ---------- */
 static void free_all(Looper* L) {
   for (int i = 0; i < MAX_LAYERS; i++) free(L->layers[i].ev);
   for (int i = 0; i < NSNAP; i++) snap_free(&L->pool[i]);
   snap_free(&L->save_s); snap_free(&L->load_s);
   free(L->cc);
-  if (L->viz) { munmap(L->viz, L->viz_size); unlink(L->viz_path); }
-  if (L->viz_fd > 0) close(L->viz_fd);
+  free(L->viz); free(L->export_viz);
   free(L);
 }
 
@@ -1663,16 +1803,19 @@ static LV2_Handle instantiate(const LV2_Descriptor* d, double rate, const char* 
   if (!L) return NULL;
   for (int i = 0; f[i]; i++)
     if (!strcmp(f[i]->URI, LV2_URID__map)) L->map = (LV2_URID_Map*)f[i]->data;
+    else if (!strcmp(f[i]->URI, LV2_WORKER__schedule)) L->schedule = (LV2_Worker_Schedule*)f[i]->data;
   if (!L->map) { free(L); return NULL; }
   int ok = 1;
   for (int i = 0; i < MAX_LAYERS; i++) {
     L->layers[i].ev = (Ev*)calloc(MAX_EVENTS, sizeof(Ev));
     if (!L->layers[i].ev) ok = 0;
+    else prefault(L->layers[i].ev, MAX_EVENTS * sizeof(Ev));
   }
   if (!snap_alloc(&L->save_s) || !snap_alloc(&L->load_s)) ok = 0;
   for (int i = 0; i < NSNAP; i++) if (!snap_alloc(&L->pool[i])) ok = 0;
   L->cc = (Ev*)calloc(MAX_CC, sizeof(Ev));
   if (!L->cc) ok = 0;
+  else prefault(L->cc, MAX_CC * sizeof(Ev));
   if (!ok) { free_all(L); return NULL; }
 
   LV2_URID_Map* m = L->map;
@@ -1695,32 +1838,33 @@ static LV2_Handle instantiate(const LV2_Descriptor* d, double rate, const char* 
   L->atom_Chunk     = m->map(m->handle, LV2_ATOM__Chunk);
   L->par_sslot      = m->map(m->handle, LOOPER_URI "#sslot");
   L->st_loop        = m->map(m->handle, LOOPER_URI "#loop");
-  L->sr = rate; L->bpm = 120.0; L->bpb = 4; L->zb_prev = ZB_UNSET;
+  L->sr = rate; L->bpm = 120.0; L->bpb = 4;
   L->state = ST_EMPTY; L->arm_clk = -1; L->auto_clk = -1;
   reset_layers(L);
 
-  /* shared memory for the widget's piano roll */
-  snprintf(L->viz_path, sizeof L->viz_path, "/dev/shm/eka_roll_%d", (int)getpid());
-  L->viz_size = UIIN_OFF + sizeof(UiIn);
-  L->viz_fd = open(L->viz_path, O_RDWR | O_CREAT | O_TRUNC, 0644);
-  if (L->viz_fd > 0 && ftruncate(L->viz_fd, (off_t)L->viz_size) == 0) {
-    void* mp = mmap(NULL, L->viz_size, PROT_READ | PROT_WRITE, MAP_SHARED, L->viz_fd, 0);
-    if (mp != MAP_FAILED) {
-      L->viz = (VizHdr*)mp;
-      memset(L->viz, 0, sizeof(VizHdr));
-      L->viz->magic = VIZ_MAGIC;
-      L->ccout = (VizCc*)((uint8_t*)L->viz + VIZ_CC_OFF);
-      L->uiin = (volatile UiIn*)((uint8_t*)L->viz + UIIN_OFF);
-    }
+  L->viz_size = VIZ_CC_OFF + sizeof(VizCc);
+  L->viz = (VizHdr*)calloc(1, L->viz_size);
+  L->export_viz = calloc(1, L->viz_size);
+  if (!L->viz || !L->export_viz) { free_all(L); return NULL; }
+  // Prefault all private snapshot pages before entering run().
+  for (size_t i = 0; i < L->viz_size; i += 1024) {
+    ((volatile uint8_t*)L->viz)[i] = 0; ((volatile uint8_t*)L->export_viz)[i] = 0;
   }
+  L->viz->magic = VIZ_MAGIC;
+  L->ccout = (VizCc*)((uint8_t*)L->viz + VIZ_CC_OFF);
+  L->uiin = &L->ui; L->ui.magic = UIIN_MAGIC; L->ui.qmask = 255; L->ui.qswing = 50;
+  L->ui_redo_seen = L->ui_ndel_seen = L->ui_lmute_seen = L->ui_nadd_seen = L->ui_lrev_seen = 1;
+  L->view_page_urid = m->map(m->handle, LOOPER_URI "#view_page");
+  for (int i = 0; i < 28; ++i) {
+    char uri[128]; snprintf(uri, sizeof uri, LOOPER_URI "#ui_%s", ui_names[i]);
+    L->ui_urid[i] = m->map(m->handle, uri);
+  }
+  L->shift_step = 240;
+  L->scan_pending = 1;
 
   const char* base = getenv("ZYNTHIAN_MY_DATA_DIR");
   snprintf(L->dir, sizeof L->dir, "%s/eka-roll", (base && *base) ? base : "/zynthian/zynthian-my-data");
-  sem_init(&L->sem, 0, 0);
-  if (pthread_create(&L->thr, NULL, worker_main, L) == 0) {
-    L->thr_ok = 1;
-    worker_request(L, 4, 0);
-  }
+
   return L;
 }
 
@@ -1730,7 +1874,9 @@ static void connect_port(LV2_Handle h, uint32_t port, void* data) {
   else if (port == 1) L->out = (LV2_Atom_Sequence*)data;
   else if (port >= 2 && port < 2 + N_IN) L->ctl[port - 2] = (const float*)data;
   else if (port >= OUT_BASE && port < OUT_BASE + N_OUT) L->outp[port - OUT_BASE] = (float*)data;
+  else if (port == P_SHIFT) L->shift_p = (const float*)data;
   else if (port == P_LVEL) L->lvel_p = (const float*)data;
+  else if (port >= 48 && port < 101) L->view_out[port - 48] = (float*)data;
 }
 
 static void activate(LV2_Handle h) { (void)h; }
@@ -1743,14 +1889,25 @@ static void run(LV2_Handle h, uint32_t n) {
   L->out->atom.type = L->in->atom.type;
   L->nframes = n; L->cur_frame = 0;
 
+  if (L->scan_pending) { L->scan_pending = 0; worker_request(L, 4, 0); }
   poll_worker(L);
+  if (L->shift_p && isfinite(*L->shift_p)) {
+    const int raw = clampi((int)lrintf(*L->shift_p), -64, 64);
+    if (L->have_shift && raw != L->previous_shift) {
+      if (!(L->shift_return && raw == 0))
+        L->ui.shift = clampi(L->ui.shift + (raw - L->previous_shift) * L->shift_step, -8388607, 8388607);
+      L->shift_return = 0;
+    }
+    L->previous_shift = raw; L->have_shift = 1;
+  }
   process_controls(L);
+  update_source_version(L);
   if (ui_ok(L)) {                                        /* Redo from the widget (touch / push) */
     const uint32_t r = L->uiin->redo;
     if (L->ui_redo_seen && r != L->ui_redo) fire_undo_redo(L, C_REDO);
     L->ui_redo = r; L->ui_redo_seen = 1;
     const uint32_t d = L->uiin->ndel;                    /* a note tapped on the Edit page */
-    if (L->ui_ndel_seen && d != L->ui_ndel)
+    if (L->ui_ndel_seen && d != L->ui_ndel && L->ui_version == L->source_version)
       delete_note(L, (int)L->uiin->ndel_layer, L->uiin->ndel_tick, (int)L->uiin->ndel_pitch);
     L->ui_ndel = d; L->ui_ndel_seen = 1;
     const uint32_t lm = L->uiin->lmute;                  /* tap on selected layer in the strip -> toggle mute */
@@ -1767,7 +1924,7 @@ static void run(LV2_Handle h, uint32_t n) {
     }
     L->ui_lmute = lm; L->ui_lmute_seen = 1;
     const uint32_t na = L->uiin->nadd;                   /* Edit: tap empty piano roll cell -> add note */
-    if (L->ui_nadd_seen && na != L->ui_nadd)
+    if (L->ui_nadd_seen && na != L->ui_nadd && L->ui_version == L->source_version)
       add_note(L, (int)L->uiin->nadd_layer, L->uiin->nadd_tick, L->uiin->nadd_dur, (int)L->uiin->nadd_pitch);
     L->ui_nadd = na; L->ui_nadd_seen = 1;
     const uint32_t lr = L->uiin->lrev;                   /* Edit: Rev button -> reverse selected layer */
@@ -1775,7 +1932,6 @@ static void run(LV2_Handle h, uint32_t n) {
       reverse_layer(L, (int)L->uiin->lrev_layer);
     L->ui_lrev = lr; L->ui_lrev_seen = 1;
   }
-  zynseq_sync(L);
 
   LV2_ATOM_SEQUENCE_FOREACH(L->in, ev) {
     uint32_t f = (uint32_t)ev->time.frames;
@@ -1802,29 +1958,13 @@ static void run(LV2_Handle h, uint32_t n) {
   if (L->confirm && L->samples >= L->confirm_until) L->confirm = 0;
   reconcile_notes(L);
   update_outputs(L);
-  if (L->viz) {
-    const int zb = zbeat_of(L);
-    L->viz->pad = ((uint32_t)qmask_of(L) & 0xFF) | ((uint32_t)(zb + 16) & 0xFF) << 8 |
-                  (uint32_t)(L->rolling ? 1 : 0) << 16 | (uint32_t)(L->zs_stopped ? 2 : 0) << 16 |
-                  (uint32_t)(L->stop_pending ? 4 : 0) << 16;
-  }
-  if (L->viz_dirty && L->samples >= L->viz_next) {
-    viz_export(L);
-    L->viz_dirty = 0;
-    L->viz_next = L->samples + (uint64_t)(0.1 * L->sr);
-  }
+  update_source_version(L);
+  publish_view(L);
+
 }
 
-static void cleanup(LV2_Handle h) {
-  Looper* L = (Looper*)h;
-  if (L->thr_ok) {
-    atomic_store(&L->quit, 1);
-    sem_post(&L->sem);
-    pthread_join(L->thr, NULL);
-  }
-  sem_destroy(&L->sem);
-  free_all(L);
-}
+static void cleanup(LV2_Handle h) { free_all((Looper*)h); }
+
 /* ---------- LV2 State: save/restore the current loop directly in Zynthian snapshots ---------- */
 static LV2_State_Status state_save(LV2_Handle h, LV2_State_Store_Function store, LV2_State_Handle handle,
                                    uint32_t flags, const LV2_Feature* const* features) {
@@ -1869,6 +2009,7 @@ static LV2_State_Status state_restore(LV2_Handle h, LV2_State_Retrieve_Function 
                                       uint32_t flags, const LV2_Feature* const* features) {
   (void)flags; (void)features;
   Looper* L = (Looper*)h;
+  L->ui.shift = 0; L->have_shift = 0;
   size_t sz = 0; uint32_t type = 0, rflags = 0;
   const void* sptr = retrieve(handle, L->par_sslot, &sz, &type, &rflags);
   if (sptr && sz >= 4 && type == L->atom_Int) L->sel_slot = clampi(*(const int32_t*)sptr, 0, 16);
@@ -1910,10 +2051,13 @@ static LV2_State_Status state_restore(LV2_Handle h, LV2_State_Retrieve_Function 
   return LV2_STATE_SUCCESS;
 }
 
+static const LV2_Worker_Interface worker_iface = {work, NULL, NULL};
+
 static const LV2_State_Interface state_iface = { state_save, state_restore };
 
 static const void* extension_data(const char* uri) {
   if (!strcmp(uri, LV2_STATE__interface)) return &state_iface;
+  if (!strcmp(uri, LV2_WORKER__interface)) return &worker_iface;
   return NULL;
 }
 

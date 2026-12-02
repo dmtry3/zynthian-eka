@@ -11,12 +11,9 @@ install:
 uninstall:
 	./scripts/uninstall.sh
 
-# Тест движка (транспорт, Undo) и виджета вне Zynthian (виджету нужен дисплей)
+# Public native LV2/Worker/State tests plus retained widget/native-publisher checks.
 test:
-	mkdir -p build_test
-	gcc -O1 -Wall $$(pkg-config --cflags lv2) -o build_test/test_transport test/test_transport.c -lm -pthread
-	./build_test/test_transport
-	python3 test/widget_preview.py
+	python3 ../../tools/check-roll-engine.py
 
 clean:
 	rm -rf build build_test dist

@@ -81,6 +81,10 @@ jobs:
         run: python3 tools/check-bloom-widget.py
       - name: Check Bloom UI-independent transport and paged history
         run: python3 tools/check-bloom-transport.py
+      - name: Check Tape waveform pages, retained widget and lifecycle
+        run: python3 tools/check-tape-peaks.py
+      - name: Check Roll transport, Worker, exact snapshots and retained widget
+        run: python3 tools/check-roll-engine.py
       - uses: actions/upload-artifact@v4
         with:
           name: eka-lv2-${{ matrix.arch }}
