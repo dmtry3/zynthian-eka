@@ -7,7 +7,7 @@ if ! pkg-config --exists lv2 sndfile; then
     exit 1
 fi
 mkdir -p "$B"
-cp "$ROOT/lv2/manifest.ttl" "$ROOT/lv2/eka_pads.ttl" "$B/"
+cp "$ROOT/lv2/manifest.ttl" "$ROOT/lv2/eka_pads.ttl" "$ROOT/lv2/presets.ttl" "$B/"
 CPU=""
 [ "$(uname -m)" = "aarch64" ] && CPU="${EKA_AARCH64_CPU--mcpu=cortex-a76}"  # CI: cortex-a72, runs on Pi 4 and Pi 5
 gcc -O3 $CPU -fPIC -shared -Wall -Wextra $(pkg-config --cflags lv2 sndfile) \

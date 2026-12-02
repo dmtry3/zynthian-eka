@@ -1,7 +1,20 @@
 @prefix lv2:  <http://lv2plug.in/ns/lv2core#> .
+@prefix pset: <http://lv2plug.in/ns/ext/presets#> .
 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
 
 <http://dmtry3.github.io/zynthian-eka/pads>
     a lv2:Plugin , lv2:InstrumentPlugin ;
     lv2:binary <eka_pads.so> ;
     rdfs:seeAlso <eka_pads.ttl> .
+
+<http://dmtry3.github.io/zynthian-eka/pads#bank_factory>
+    a pset:Bank ;
+    lv2:appliesTo <http://dmtry3.github.io/zynthian-eka/pads> ;
+    rdfs:label "Factory" .
+
+<http://dmtry3.github.io/zynthian-eka/pads#preset_init>
+    a pset:Preset ;
+    lv2:appliesTo <http://dmtry3.github.io/zynthian-eka/pads> ;
+    rdfs:label "Init" ;
+    pset:bank <http://dmtry3.github.io/zynthian-eka/pads#bank_factory> ;
+    rdfs:seeAlso <presets.ttl> .

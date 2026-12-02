@@ -1,0 +1,28 @@
+@prefix lv2:   <http://lv2plug.in/ns/lv2core#> .
+@prefix pset:  <http://lv2plug.in/ns/ext/presets#> .
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix state: <http://lv2plug.in/ns/ext/state#> .
+
+<http://dmtry3.github.io/zynthian-eka/pads#preset_init>
+    a pset:Preset ;
+    lv2:appliesTo <http://dmtry3.github.io/zynthian-eka/pads> ;
+    rdfs:label "Init" ;
+    pset:bank <http://dmtry3.github.io/zynthian-eka/pads#bank_factory> ;
+    state:state [
+        <http://dmtry3.github.io/zynthian-eka/pads#sample1>  <samples/01_kick.wav> ;
+        <http://dmtry3.github.io/zynthian-eka/pads#sample2>  <samples/02_sub_kick.wav> ;
+        <http://dmtry3.github.io/zynthian-eka/pads#sample3>  <samples/03_snare.wav> ;
+        <http://dmtry3.github.io/zynthian-eka/pads#sample4>  <samples/04_clap.wav> ;
+        <http://dmtry3.github.io/zynthian-eka/pads#sample5>  <samples/05_rim.wav> ;
+        <http://dmtry3.github.io/zynthian-eka/pads#sample6>  <samples/06_chh.wav> ;
+        <http://dmtry3.github.io/zynthian-eka/pads#sample7>  <samples/07_ohh.wav> ;
+        <http://dmtry3.github.io/zynthian-eka/pads#sample8>  <samples/08_pedal_hat.wav> ;
+        <http://dmtry3.github.io/zynthian-eka/pads#sample9>  <samples/09_tom_lo.wav> ;
+        <http://dmtry3.github.io/zynthian-eka/pads#sample10> <samples/10_tom_mid.wav> ;
+        <http://dmtry3.github.io/zynthian-eka/pads#sample11> <samples/11_tom_hi.wav> ;
+        <http://dmtry3.github.io/zynthian-eka/pads#sample12> <samples/12_crash.wav> ;
+        <http://dmtry3.github.io/zynthian-eka/pads#sample13> <samples/13_shaker.wav> ;
+        <http://dmtry3.github.io/zynthian-eka/pads#sample14> <samples/14_cowbell.wav> ;
+        <http://dmtry3.github.io/zynthian-eka/pads#sample15> <samples/15_zap.wav> ;
+        <http://dmtry3.github.io/zynthian-eka/pads#sample16> <samples/16_chord_stab.wav> ;
+    ] .

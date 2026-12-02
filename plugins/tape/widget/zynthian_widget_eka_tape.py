@@ -1489,9 +1489,13 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
                     if len(raw) == page * 150:
                         for word in packed:
                             raw.extend(word.to_bytes(3, "little"))
-                        if page < 6:
+                        nrec = info & 1023
+                        last_page = min(6, max(0, (nrec * 2 - 1) // 150)) if (wave == 2 and nrec > 0) else 6
+                        if page < last_page:
                             self._request_peak_page(request + 1)
                             return
+                        if len(raw) < 1024:
+                            raw.extend(b"\x80" * (1024 - len(raw)))
                         data = bytes(raw[:1024])
                         mn, mx = tuple(x - 128 for x in data[::2]), tuple(x - 128 for x in data[1::2])
                         if any(a > b for a, b in zip(mn, mx)):
@@ -1529,8 +1533,12 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
             return
         for i in tracks:
             info = self._peak_info.get(i, 0)
-            waves = [0] + ([2] if info & 1023 else []) + ([1] if info & 16384 else [])
-            waves += list(range(3, 3 + ((info >> 10) & 15)))
+            st_i = int((self.monitors or {}).get("o_st%d" % (i + 1), 0))
+            if st_i == ST_REC:
+                waves = [2]
+            else:
+                waves = [0] + ([2] if info & 1023 else []) + ([1] if info & 16384 else [])
+                waves += list(range(3, 3 + ((info >> 10) & 15)))
             for wave in waves:
                 cached = self._peak_waves.get((i, wave))
                 if cached is None or cached[0] != self._peak_revisions[i]:
@@ -1610,7 +1618,10 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
             for j in range(len(bot) // 2 - 1, -1, -1):
                 botrev += bot[2 * j:2 * j + 2]
             c.create_polygon(top + botrev, fill=color, outline="")
-            xe = x0 + bw * n / PK_COLS
+            frac = n / float(PK_COLS)
+            if span_s > 0 and tr["len"] > 0:
+                frac = max(frac, min(1.0, tr["len"] / span_s))
+            xe = x0 + bw * frac
             c.create_line(xe, cy - hh, xe, cy + hh, fill=TEXT, width=2)       # голова записи
         txt = bars_txt or "REC %.1f s" % tr["len"]
         self._text(x1 - 6, cy - hh * 0.62, txt, bw * 0.3, u * 0.26, TEXT, "e")
