@@ -171,6 +171,9 @@ class PathCtrl:
 
 
 class NumCtrl:
+    def send_value(self, send=True):
+        if send: self.writes += 1
+
     def __init__(self, sym, value):
         self.symbol, self.value = sym, value
         self.writes = 0
@@ -364,6 +367,107 @@ check(w.drag is None,"Mist processor switch cancels drag")
 w.set_processor(proc)
 w.destroy()
 check(not w.shown,"Mist destroy hides widget")
+
+# Real host-driven paged waveform reception. No Tk thread or sample file is used.
+import ast
+source_path=os.path.join(ROOT,"ui/zynthian_widget_eka_mist.py")
+tree=ast.parse(open(source_path).read())
+check(not any(isinstance(n,ast.Import) and any(x.name in ("threading","soundfile","wave") for x in n.names)
+              for n in ast.walk(tree)),"Mist widget has no waveform reader/thread imports")
+check(not any(isinstance(n,ast.Call) and isinstance(n.func,ast.Name) and n.func.id=="open" for n in ast.walk(tree)),
+      "Mist widget does not open files")
+ctl["wave_page"]=NumCtrl("wave_page",34)
+ctl["sample"].value="monitor-only.wav"
+control.shown=True
+w=W.zynthian_widget_eka_mist(control)
+w.set_processor(proc)
+w._clear()
+w.tab=0
+proc.engine.status=W.ST_LOADED
+base_monitors=proc.engine.get_monitors_dict
+state={"generation":1,"page":None,"scale":2.0,"bad":False,"status":W.ST_LOADED,"offset":0.0}
+def waveform_reply():
+    m=base_monitors()
+    page=state["page"] if state["page"] is not None else int(ctl["wave_page"].value)
+    token=(state["generation"]<<6)|page
+    m.update(status=state["status"],wave_a=float(token),wave_b=float(token+(1 if state["bad"] else 0)),wave_scale=state["scale"])
+    for i in range(30):
+        bin=min(page*30+i,1023)
+        low=-bin/1023+state["offset"]
+        high=1-bin/1023+state["offset"]
+        lo=round(low*2047)+2047;hi=round(high*2047)+2047
+        m["wave%d" %(i+1)]=float(lo|(hi<<12))
+    return m
+proc.engine.get_monitors_dict=waveform_reply
+state["page"]=34
+tick()
+check(ctl["wave_page"].value==0 and not w._wave_parts,"Mist requests page zero before accepting stale last-page data")
+state["page"]=None
+state["bad"]=True
+tick()
+check(not w._wave_parts,"Mist rejects an incomplete asynchronous monitor reply")
+w.monitors=waveform_reply();w.monitors.update(wave_a=-1.0,wave_b=-1.0)
+w._sync_waveform(ctl["sample"].value)
+check(not w._wave_parts,"Mist rejects busy publication guards")
+state["bad"]=False
+for _ in range(35):tick()
+check(w._wave_ready and len(w.peaks)==1024,"Mist assembles all 1024 columns on host ticks")
+check(abs(w.peaks[0][0])<.001 and abs(w.peaks[0][1]-2)<.001 and abs(w.peaks[-1][0]+2)<.001,
+      "Mist decodes signed extrema and float-file scale")
+writes=ctl["wave_page"].writes
+image=w.wave_img
+for _ in range(10):tick()
+check(ctl["wave_page"].writes==writes and w.wave_img is image,"Mist complete waveform stops requesting/rebuilding")
+w.hide();polls=w.ipc_polls
+tick()
+check(w.ipc_polls==polls,"Mist hidden waveform transfer does not poll")
+w.show()
+state["generation"]=2
+state["page"]=1
+tick()
+check(not w._wave_ready and not w.peaks and ctl["wave_page"].value==0,"Mist same-path reload starts a fresh generation")
+state["page"]=None
+tick()
+check(0 in w._wave_parts and ctl["wave_page"].value==1,"Mist new generation accepts page zero")
+state["generation"]=3
+state["scale"]=1.0
+tick()
+check(not w._wave_parts and ctl["wave_page"].value==0,"Mist mid-transfer reload discards prior chunks")
+state["page"]=0
+tick()
+request=ctl["wave_page"].value
+tick()
+check(ctl["wave_page"].value==request and len(w._wave_parts)==1,"Mist duplicate old pages do not advance transfer")
+writes=ctl["wave_page"].writes
+for _ in range(8):tick()
+check(ctl["wave_page"].writes>writes and ctl["wave_page"].value==request,"Mist retries an unacknowledged request through host ticks")
+state["page"]=None
+for _ in range(34):tick()
+check(w._wave_ready and abs(w.peaks[0][1]-1)<.001,"Mist new sample never mixes old scaled chunks")
+state["status"]=W.ST_ERROR
+tick()
+check(not w.peaks and not w._wave_ready,"Mist failed load clears old waveform")
+state["status"]=W.ST_LOADED
+state["generation"]=262143
+for _ in range(36):tick()
+check(w._wave_ready,"Mist accepts the largest exact-float generation")
+state["generation"]=1
+tick()
+check(not w._wave_ready and ctl["wave_page"].value==0,"Mist generation wrap starts a new transfer")
+# A missing field or invalid float cannot publish a partially decoded page.
+state["page"]=0
+w.monitors=waveform_reply();w.monitors["wave1"]=float("nan")
+w._sync_waveform(ctl["sample"].value)
+check(not w._wave_parts,"Mist rejects invalid column values")
+w.monitors=waveform_reply();del w.monitors["wave2"]
+w._sync_waveform(ctl["sample"].value)
+check(not w._wave_parts,"Mist rejects a missing column")
+old_frame=waveform_reply()
+w.monitors=old_frame
+other_proc=Processor()
+w.set_processor(other_proc)
+check(w.monitors is None and not w.peaks and not w._wave_parts,"Mist processor changes cannot reuse another instance's waveform reply")
+w.destroy()
 
 print("%s: mist widget, %d failed" % ("FAIL" if fails else "OK",fails))
 sys.exit(1 if fails else 0)

@@ -68,9 +68,8 @@ Hold a chord and the arpeggiator plays its notes one per step.
 - **Playing:** steps are locked to the song grid. A new chord comes in on the next step of the grid.
   Every start plays the pattern from step 1 at the bar it starts in. Jumping to another position silences the
   sounding note.
-- **Stopped** (after playing): silent; held and latched keys stay for the next start.
-- The sequencer may stop or restart a scene while Zynthian's JACK transport keeps running; the widget passes
-  zynseq's state to Bloom (shared memory), so Bloom stops and restarts with the scene too.
+- **Stopped** (after playing): silent; Latch releases saved keys, while physically held keys remain for the next start.
+- Bloom follows the common JACK/LV2 transport. Stopping only sequencer scenes while JACK keeps running leaves Bloom playing.
 
 **Note order** follows the last played pitch. If you add a note to the chord, Up continues upward from
 where it was rather than starting over.
@@ -128,7 +127,7 @@ The controllers are grouped into pages of four:
 - **On:** released keys keep playing. A new chord, pressed after all keys were released, replaces the old one.
 - **Off:** only the keys still held keep playing.
 - On the **Play** page: a knob and a LATCH button under the pads. Stopping the transport switches Latch off
-  (done by the widget, so it needs Bloom's widget opened once since Zynthian started).
+  in the DSP, including when its widget has never been opened.
 
 The control can be mapped to a button on a MIDI controller (Zynthian's MIDI learn; use the momentary
 switch option in the binding settings if you want it to act only while held).
@@ -297,6 +296,7 @@ Snapshots work too: Zynthian saves the controls and the pattern.
 
 What is not saved: the grown mutation (step drift and the note loop). It lives only while the plugin runs.
 
+The note roll fills its history over about two seconds after opening.
 Unchanged widget frames send no Canvas commands. Pads and XY release on hide;
 external controller edits are preserved. Transport synchronization continues while hidden.
 

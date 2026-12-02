@@ -174,16 +174,25 @@ keeps its existing real-Tk/formula checks; it needs a working display.
 idle/changed rendering, voice/tone gestures, scene snapshots and deferred page
 binding across hide/show/destroy. Both widgets inherit the host update loop.
 
-`python3 tools/check-mist-widget.py` covers six Mist tabs, four sizes, retained
-waveform images/controls and moving grains, notes and filter markers. Mist inherits
-the host update loop. Its background waveform file reader still needs a separate
-LV2 Worker/monitor migration to satisfy the strict no-widget-thread/I/O rule.
+Mist and Bloom now use only LV2 monitors/controllers for widget data. Each has 64
+output control ports; new ports are appended and optional, and display requests are
+transient hidden patch parameters excluded from plugin State.
 
-`python3 tools/check-bloom-widget.py` covers Bloom's four retained views, idle frames,
-gestures, ownership and timer/mapping cleanup. Its note ring and zynseq feedback
-still use `/dev/shm`; the transport heartbeat remains active while hidden to preserve
-musical behavior. Standard LV2 transport/history and UI independence remain open.
-These rendering checks do not certify full data-flow conformance for either widget.
+`python3 tools/check-mist-widget.py` covers retained views/gestures and the guarded
+35-page waveform transfer. `python3 tools/check-mist-waveform.py` compiles a native
+worker/LV2 host check: extrema, sample/error/reload handling and RT heap=0. Waveforms
+are prepared in the sample worker, with no widget file reader or thread.
+
+`python3 tools/check-bloom-widget.py` covers retained views/gestures and history
+paging. `python3 tools/check-bloom-transport.py` checks the native JACK transport,
+UI-independent Latch release, private per-instance history and snapshot/ID wrapping,
+then connects the real C publisher to the Python decoder through test-only pipes.
+Bloom creates no `/dev/shm` files or widget timers. It follows common JACK/LV2
+transport; stopping only sequencer scenes while JACK rolls keeps it playing, as
+agreed. Initial waveform/history acquisition is paged (~1 / ~2 seconds).
+
+These checks run in plugin tests and CI; native checks also support `SAN=1`.
+Other widgets' private transports (including Tape, Roll and Pads) remain separate work.
 
 ### Host limitation: first user bank
 

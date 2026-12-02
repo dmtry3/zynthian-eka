@@ -238,6 +238,24 @@ GsSample* gs_sample_load(const char* path, double max_seconds, int* err) {
   add_guard(d, info.frames);
   for (int64_t i = 0; i < 2 * info.frames; i++) if (fabsf(d[i]) > s->peak) s->peak = fabsf(d[i]);
 
+  /* Non-RT: prepare the complete waveform once, using the channels actually played.
+   * Thirty packed columns per requested page keep the total output controls at 64. */
+  s->wave_scale = fmaxf(1.0f, s->peak);
+  for (int bin = 0; bin < GS_WAVE_BINS; bin++) {
+    const int64_t first = (int64_t)bin * info.frames / GS_WAVE_BINS;
+    int64_t last = (int64_t)(bin + 1) * info.frames / GS_WAVE_BINS;
+    if (last <= first) last = first + 1;
+    float low = d[2 * first], high = low;
+    for (int64_t i = first; i < last; i++)
+      for (int chn = 0; chn < 2; chn++) {
+        const float value = d[2 * i + chn];
+        low = fminf(low, value); high = fmaxf(high, value);
+      }
+    const unsigned lo = (unsigned)(lroundf(fmaxf(-1, fminf(1, low / s->wave_scale)) * 2047) + 2047);
+    const unsigned hi = (unsigned)(lroundf(fmaxf(-1, fminf(1, high / s->wave_scale)) * 2047) + 2047);
+    s->wave[bin] = (float)(lo | (hi << 12));
+  }
+
   for (int k = 1; k < GS_LEVELS; k++) {
     const int64_t m = s->frames[k - 1] / 2;
     if (m < 4) break;                                  /* too short: grains stay on the levels there are */

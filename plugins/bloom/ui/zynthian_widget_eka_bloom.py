@@ -4,17 +4,12 @@
 # Step values live in plugin parameters (prob1..16, shift1..16, vel1..16, gate1..16, ratch1..16);
 # the widget only writes them through regular Zynthian controllers, so snapshots keep them.
 # The view follows Zynthian's knob page (as in Eka Fold): the Arp page shows the roll of the notes Bloom
-# has played, read from shared memory /dev/shm/eka_bloom_<pid> (written by the plugin, see Viz in
+# has played, read from bounded LV2 monitor pages (see publish_roll in
 # eka_bloom.c); the Play page shows pads and an XY pad for live effects (held = on, released = off);
 # the Scale page a keyboard (tap = Key), the scales and the degrees (tap = the arpeggio moves to that chord
 # of the key); the other pages show the step editor.
-import ctypes
-import glob
 import logging
 import math
-import mmap
-import os
-import struct
 import time
 import tkinter
 import tkinter.font
@@ -85,17 +80,7 @@ def degree_chord(steps, i):
 ROLL_COLOR = "#ffd43b"
 ROLL_BARS = (1, 2, 4)        # window lengths, a tap on the roll cycles them
 PPQN = 960
-VIZ_MAGIC = 0x4D4F4C42
-VIZ_HDR = struct.Struct("<6Id32s")       # magic, seq, head, bpb, nheld, rolling, clk, held[32]
-VIZ_NOTE = struct.Struct("<ddBBB5x")     # on, off (< 0: sounding), note, vel, ch
-VIZ_NOTES = 512
-VIZ_SIZE = VIZ_HDR.size + VIZ_NOTES * VIZ_NOTE.size
-# Written by the widget for the engine (UiIn in eka_bloom.c, after the ring): magic, seq, zbeat, pad[5].
-# zynseq stops / restarts scenes while JACK keeps rolling; the widget passes zynseq's beat to the plugin:
-# 0 / -2 alternating = zynseq stopped (silent), 1..16 = the beat. (jalv drops values for notOnGUI ports.)
-UIIN = struct.Struct("<IIi5I")
-UIIN_OFF = VIZ_SIZE
-UIIN_MAGIC = 0x55494E31
+_NO_ROLL_FRAME = object()
 BLACK_KEYS = (1, 3, 6, 8, 10)
 NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 
@@ -124,20 +109,20 @@ class zynthian_widget_eka_bloom(zynthian_widget_base.zynthian_widget_base):
         self._building = {}
         self._reorder = {}
         self._layer_order = {}
-        self.mmw = None
-        self.mmw_path = None
         self.latch_box = (0, 0, 0, 0)
-        self._was_rolling = None
-        self._alive = True
-        self.zs_job = self.after(300, self._zs_tick)
+        self._latch_stop_ack = None
+        self._latch_need_fresh = True
+        self._latch_await_token = None
+        self._roll_visible = False
+        self._scale_visible = False
+        self._scale_data = ([], None)
+        self._reset_roll()
         self.rows = max(2, self.rows - 1)
         self.lane = 0
         self.drag = None             # (lane, last column, last y) while a finger is on the grid
         self.last_tap = (-1, -1, 0.0)  # (lane, column, time) for double tap
         self.geo = None
         self.roll_bars = 2           # Roll window in bars
-        self.mm = None               # shared memory of the plugin (Roll tab)
-        self.mm_path = None
         self.font_cache = {}         # (family, size, text) -> width in pixels
         self.view = "steps"          # "steps" (editor), "roll" or "play", by the knob page
         self.touch_values = {}
@@ -217,29 +202,28 @@ class zynthian_widget_eka_bloom(zynthian_widget_base.zynthian_widget_base):
 
     def destroy(self):
         self.hide()
-        self._alive = False
-        if self.zs_job is not None:
-            self.after_cancel(self.zs_job)
-            self.zs_job = None
-        for name in ("mm", "mmw"):
-            mapping = getattr(self, name, None)
-            if mapping is not None:
-                mapping.close()
-                setattr(self, name, None)
         super().destroy()
+
+    def show(self):
+        if not self.shown:
+            self._reset_roll()
+            self._scale_visible = False
+            self._latch_need_fresh = True
+            self._latch_await_token = None
+        super().show()
 
     def set_processor(self, processor):
         if self.processor is not processor:
             self._play_release(redraw=False)
             self.drag = None
-            self._was_rolling = None
+            self._latch_stop_ack = None
+            self._scale_visible = False
+            self._scale_data = ([], None)
+            self.monitors = None
+            self._latch_need_fresh = True
+            self._latch_await_token = None
+            self._reset_roll()
             self._rendered = None
-            for name in ("mm", "mmw"):
-                mapping = getattr(self, name, None)
-                if mapping is not None:
-                    mapping.close()
-                    setattr(self, name, None)
-            self.mm_path = self.mmw_path = None
         super().set_processor(processor)
 
     def on_size(self, event):
@@ -466,6 +450,7 @@ class zynthian_widget_eka_bloom(zynthian_widget_base.zynthian_widget_base):
 
     # ---------- drawing ----------
     def refresh_gui(self):
+        self._sync_latch_state()
         self._draw()
 
     def _current_group(self):
@@ -498,12 +483,20 @@ class zynthian_widget_eka_bloom(zynthian_widget_base.zynthian_widget_base):
         if not self.processor:
             return
         self._follow_page()
+        if self.view == "roll" and not self._roll_visible:
+            self._reset_roll()
+        self._roll_visible = self.view == "roll"
+        if self.view == "scale" and not self._scale_visible:
+            self._request_roll(-1, force=True)
+        self._scale_visible = self.view == "scale"
+        scale_state = self._current_scale_state() if self.view == "scale" else None
         viz_frame = self._read_viz() if self.view == "roll" else None
         viz_key = (viz_frame[0], viz_frame[1], tuple(viz_frame[2]), tuple(viz_frame[3])) if viz_frame else None
         frame = (id(self.processor), self.width, self.height, self.view, self.lane,
                  self.roll_bars, self.touch, viz_key,
-                 tuple((key, value.value) for key, value in self.processor.controllers_dict.items()),
-                 tuple((self.monitors or {}).items()))
+                 (tuple(scale_state[0]), scale_state[1]) if scale_state else None,
+                 tuple((key, value.value) for key, value in self.processor.controllers_dict.items() if key != "roll_cursor"),
+                 tuple((k, v) for k, v in (self.monitors or {}).items() if not k.startswith("roll_")) if self.view == "steps" else None)
         if frame == getattr(self, "_rendered", None):
             return
         self._rendered = frame
@@ -655,139 +648,185 @@ class zynthian_widget_eka_bloom(zynthian_widget_base.zynthian_widget_base):
             size -= 1
         return size
 
-    # ---------- zynseq -> plugin (shared memory) ----------
-    _zs_fn = None
+    # ---------- LV2 note-history pages ----------
+    def _reset_roll(self):
+        self._roll_epoch = None
+        self._roll_meter = None
+        self._roll_records = {}
+        self._roll_data = None
+        self._roll_request = -2
+        self._roll_wait = 0
+        self._roll_backfill = None
+        self._roll_end = 0
+        self._roll_latest = None
+        self._roll_raw = None
+        self._roll_signature = None
+        self._roll_wraps = 0.0
 
-    @classmethod
-    def _zs_state(cls, lib):
-        """zynseq's transport state (0 stopped, 1 playing, 2 starting, 3 stopping). In vangelis-2610
-        getTransportState is exported without extern "C": try the C++ name, then the global."""
-        if cls._zs_fn is None:
-            for name in ("getTransportState", "_Z17getTransportStatev"):
-                try:
-                    f = lib[name]
-                    f.restype = ctypes.c_uint8
-                    f.argtypes = []
-                    cls._zs_fn = f
-                    break
-                except Exception:
-                    pass
-            if cls._zs_fn is None:
-                var = ctypes.c_uint8.in_dll(lib, "g_nTransportState")
-                cls._zs_fn = lambda: var.value
-        return int(cls._zs_fn())
-
-    def _zs_beat(self):
-        """zynseq beat for the plugin: 1..16 playing, 0 / -2 alternating stopped, None = unknown / starting."""
+    def _request_roll(self, cursor, force=False):
+        self._roll_request = cursor
+        self._roll_wait = 0
         try:
-            lib = self.zyngui.state_manager.zynseq.libseq
-            st = self._zs_state(lib)
-            beat = int(lib.getBeat())
-        except Exception:
-            return None
-        if st == 1 and 1 <= beat <= 16:
-            return beat
-        if st in (0, 3, 5):
-            return 0 if int(time.monotonic() * 2) % 2 == 0 else -2
-        return None
+            controller = self.processor.controllers_dict["roll_cursor"]
+            if force and controller.value == cursor:
+                controller.send_value()
+            else:
+                controller.set_value(cursor)
+        except Exception as error:
+            logging.debug("Eka Bloom roll request: %s", error)
 
-    def _open_mmw(self):
-        if not self._open_mm():
-            return None
-        if self.mmw is not None and self.mmw_path == self.mm_path:
-            return self.mmw
+    def _roll_packet(self):
+        # jalv updates its monitor dictionary asynchronously, in port order.
+        values = dict(self.monitors or {})
         try:
-            if self.mmw is not None:
-                self.mmw.close()
-            with open(self.mm_path, "r+b") as f:
-                mm = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_WRITE)
-            if len(mm) < UIIN_OFF + UIIN.size:              # an older plugin without the block
-                mm.close()
+            token = float(values["roll_a"])
+            if not math.isfinite(token) or token != values["roll_b"] or token != int(token) or not 0 <= token < 16777216:
                 return None
-            self.mmw, self.mmw_path = mm, self.mm_path
-            return mm
-        except Exception:
-            self.mmw = None
+            head = float(values["roll_head"])
+            meta = float(values["roll_meta"])
+            raw = float(values["roll_clock"])
+            if any(not math.isfinite(v) for v in (head, meta, raw)) or not 0 <= raw < 4000000:
+                return None
+            if head != int(head) or meta != int(meta) or not 0 <= head < 16777216 or not 0 <= meta < 16777216:
+                return None
+            return values, int(token) & 65535, int(head), int(meta), raw
+        except (KeyError, ValueError, TypeError, OverflowError):
             return None
 
-    def _latch_follow(self):
-        """Transport stopped (the plugin went from playing to silent): Latch off."""
-        if not self._open_mm():
+    def _sync_latch_state(self):
+        packet = self._roll_packet()
+        if packet is None:
             return
-        rolling = struct.unpack_from("<I", self.mm, 20)[0] != 0     # Viz.rolling: playing on the transport
-        if self._was_rolling and not rolling and self._zval("latch", 0) >= 0.5:
+        token = packet[0]["roll_a"]
+        if self._latch_need_fresh:
+            if self._latch_await_token is None:
+                self._latch_await_token = token
+                return
+            if token == self._latch_await_token:
+                return
+            self._latch_need_fresh = False
+            self._latch_stop_ack = None
+        head = packet[2]
+        epoch = (head >> 18) & 15
+        if head & (1 << 22) and epoch != self._latch_stop_ack:
+            # The DSP already released Latch. Align the visible input once per stop;
+            # a delayed monitor reply must not undo the user's next Latch gesture.
             self._zset("latch", 0)
-        self._was_rolling = rolling
+            self._latch_stop_ack = epoch
 
-    def _zs_tick(self):
-        if not self._alive:
-            return
-        self.zs_job = None
-        try:
-            if self.processor is not None:
-                zb = self._zs_beat()
-                mm = self._open_mmw() if zb is not None else None
-                if mm is not None:
-                    seq = UIIN.unpack_from(mm, UIIN_OFF)[1]
-                    UIIN.pack_into(mm, UIIN_OFF, UIIN_MAGIC, (seq + 1) & 0xFFFFFFFF, zb, 0, 0, 0, 0, 0)
-                self._latch_follow()
-        except Exception as e:
-            logging.debug("Eka Bloom zynseq sync: %s", e)
-        if self._alive:
-            self.zs_job = self.after(33, self._zs_tick)
+    @staticmethod
+    def _held_from_packet(values, meta):
+        nh = (meta >> 4) & 63
+        if nh > 32:
+            raise ValueError("held count")
+        held = []
+        for i in range(10):
+            value = float(values["roll_held%d" % (i + 1)])
+            if not math.isfinite(value) or value != int(value) or not 0 <= value < 2097152:
+                raise ValueError("held packet")
+            held.extend((int(value) >> (7 * j)) & 127 for j in range(3))
+        held.extend(((meta >> 10) & 127, (meta >> 17) & 127))
+        return held[:nh]
 
-    # ---------- Roll tab: the notes Bloom has played ----------
-    def _open_mm(self):
-        path = None
+    def _current_scale_state(self):
+        packet = self._roll_packet()
+        if packet is None:
+            return self._scale_data
+        values, first, word, meta, _ = packet
         try:
-            path = "/dev/shm/eka_bloom_%d" % int(self.processor.engine.proc.pid)
-        except Exception:
-            files = glob.glob("/dev/shm/eka_bloom_*")
-            if len(files) == 1:
-                path = files[0]
-        if not path or not os.path.exists(path):
-            return False
-        if path == self.mm_path and self.mm:
-            return True
-        try:
-            if self.mm:
-                self.mm.close()
-            with open(path, "rb") as f:
-                self.mm = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
-            if len(self.mm) < VIZ_SIZE:
-                raise ValueError("short")
-            self.mm_path = path
-            return True
-        except Exception:
-            self.mm = None
-            self.mm_path = None
-            return False
+            held = self._held_from_packet(values, meta)
+            sounding = None
+            if ((word >> 16) & 3) == 0:
+                count = min(16, ((word & 65535) - first) & 65535)
+                for i in range(count - 1, max(-1, count - 9), -1):
+                    value = float(values["roll_note%d" % (i + 1)])
+                    if not math.isfinite(value) or value != int(value) or not 0 <= value < 16777216:
+                        raise ValueError("note packet")
+                    if int(value) >> 14 == 1023:
+                        sounding = (int(value) & 127) % 12
+                        break
+            self._scale_data = (held, sounding)
+        except (KeyError, ValueError, TypeError, OverflowError):
+            pass
+        return self._scale_data
 
     def _read_viz(self):
-        """(clk, bpb, held notes, [(on, off, note, vel)]) from the plugin, or None."""
-        if not self._open_mm():
-            return None
-        mm = self.mm
-        for _ in range(3):
-            try:
-                h = VIZ_HDR.unpack_from(mm, 0)
-                raw = mm[VIZ_HDR.size:VIZ_SIZE]
-                seq2 = struct.unpack_from("<I", mm, 4)[0]
-            except Exception:
-                return None
-            magic, seq, head, bpb, nheld = h[:5]
-            if magic != VIZ_MAGIC:
-                return None
-            if (seq & 1) or seq2 != seq:                     # the plugin is writing: try again
-                continue
-            n = min(head, VIZ_NOTES)
-            notes = []
-            for k in range(n):
-                on, off, note, vel, ch = VIZ_NOTE.unpack_from(raw, ((head - n + k) % VIZ_NOTES) * VIZ_NOTE.size)
-                notes.append((on, off, note, vel))
-            held = list(h[7][:min(nheld, 32)])
-            return h[6], (bpb or 4), held, notes
-        return None
+        packet = self._roll_packet()
+        if packet is None:
+            return self._roll_data
+        values, first, word, meta, raw = packet
+        epoch, mode, head = (word >> 18) & 15, (word >> 16) & 3, word & 65535
+        bpb, nh = (meta & 15) + 1, (meta >> 4) & 63
+        if epoch == 0 or mode == 3 or nh > 32:
+            return self._roll_data
+        if epoch != self._roll_epoch or bpb != self._roll_meter:
+            self._reset_roll()
+            self._roll_epoch, self._roll_meter = epoch, bpb
+            self._request_roll(-2, force=True)
+            return self._roll_data
+        wanted = 2 if self._roll_request == -2 else 0 if self._roll_request == -1 else 1
+        if mode != wanted or (mode == 1 and first != self._roll_request):
+            self._roll_wait += 1
+            if self._roll_wait >= 8:
+                self._request_roll(self._roll_request, force=True)
+            return self._roll_data
+        count = min(16, (head - first) & 65535)
+        signature = (first, tuple((key, value) for key, value in values.items()
+                                  if key.startswith("roll_") and key not in ("roll_a", "roll_b")))
+        if signature == self._roll_signature:
+            return self._roll_data
+        records = []
+        window = bpb * 4 * PPQN
+        wrap = window * 64
+        wraps = self._roll_wraps
+        if self._roll_raw is not None and raw < self._roll_raw - wrap / 2:
+            wraps += wrap
+        clock = raw + wraps
+        try:
+            held = self._held_from_packet(values, meta)
+            for i in range(count):
+                on = float(values["roll_on%d" % (i + 1)])
+                packed = float(values["roll_note%d" % (i + 1)])
+                if not math.isfinite(on) or not -1 <= on <= 0 or not math.isfinite(packed) or packed != int(packed) or not 0 <= packed < 16777216:
+                    return self._roll_data
+                packed = int(packed)
+                start = clock + on * window
+                duration = packed >> 14
+                off = -1.0 if duration == 1023 else start + duration / 1022 * window
+                records.append(((first + i) & 65535, (start, off, packed & 127, (packed >> 7) & 127)))
+        except (KeyError, ValueError, TypeError, OverflowError):
+            return self._roll_data
+        self._roll_signature = signature
+        self._roll_raw, self._roll_wraps = raw, wraps
+        if self._roll_latest is None or ((head - self._roll_latest) & 65535) < 32768:
+            self._roll_latest = head
+        for key, record in records:
+            old = self._roll_records.get(key)
+            if old:
+                off = old[1] if old[1] >= 0 and record[1] < 0 else record[1]
+                record = (min(old[0], record[0]), off, record[2], record[3])
+            self._roll_records[key] = record
+        self._roll_records = {key: value for key, value in self._roll_records.items()
+                              if 0 < ((self._roll_latest - key) & 65535) <= 512}
+        notes = sorted(self._roll_records.values())
+        self._roll_data = (clock, bpb, held[:nh], notes)
+        after = (first + count) & 65535
+        if mode == 2:
+            self._roll_end = head
+            self._roll_backfill = after if after != head else None
+            self._request_roll(-1)
+        elif mode == 1:
+            self._roll_backfill = after if after != self._roll_end else None
+            self._request_roll(-1)
+        elif self._roll_backfill is not None:
+            self._request_roll(self._roll_backfill)
+        elif len(records) and self._roll_latest is not None:
+            # A dense burst can exceed one live page. Freeze a complete history
+            # for backfill if the preceding note was never observed.
+            before = (first - 1) & 65535
+            if len(self._roll_records) < 512 and before not in self._roll_records and len(self._roll_records) > count:
+                self._request_roll(-2)
+        return self._roll_data
 
     def _scale_set(self, held):
         """Pitch classes of the current scale (None for Chromatic); Key Auto follows the lowest held key."""
@@ -801,7 +840,7 @@ class zynthian_widget_eka_bloom(zynthian_widget_base.zynthian_widget_base):
             k = min(held) % 12
         return set((k + x) % 12 for x in SCALE_STEPS[sc])
 
-    def _draw_roll(self, viz_frame=None):
+    def _draw_roll(self, viz_frame=_NO_ROLL_FRAME):
         w, h, pad, tab_h, num_h, x0, x1, y0, y1, cw = self.geo
         fam = zynthian_gui_config.font_family
         tx_off = zynthian_gui_config.color_tx_off
@@ -1040,14 +1079,7 @@ class zynthian_widget_eka_bloom(zynthian_widget_base.zynthian_widget_base):
         steps = SCALE_STEPS[sc]
         key_v = int(round(self._zval("key", 0)))
         auto = key_v >= 12
-        viz = self._read_viz()
-        held = viz[2] if viz else []
-        sounding = None
-        if viz:
-            for (on, off, note, vel) in reversed(viz[3][-8:]):
-                if off < 0:
-                    sounding = note % 12
-                    break
+        held, sounding = self._scale_data
         key = (min(held) % 12 if held else None) if auto else key_v
         deg = min(max(int(round(self._zval("degree", 0))), 0), 6)
         in_scale = set(((key or 0) + x) % 12 for x in steps) if key is not None else set()

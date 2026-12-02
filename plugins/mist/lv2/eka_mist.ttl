@@ -1332,6 +1332,12 @@
     pprops:notOnGUI true ;
     lv2:portProperty pprops:notOnGUI .
 
+# Transient display request, appended after existing parameter declarations.
+<http://dmtry3.github.io/zynthian-eka/mist#wave_page> a lv2:Parameter ;
+    lv2:symbol "wave_page" ; rdfs:label "Waveform page" ; rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 34 ;
+    pprops:notOnGUI true ; lv2:portProperty pprops:notOnGUI .
+
 <http://dmtry3.github.io/zynthian-eka/mist>
     a lv2:Plugin , lv2:InstrumentPlugin ;
     doap:name "Eka Mist" ;
@@ -1341,7 +1347,7 @@
     lv2:optionalFeature lv2:hardRTCapable , state:mapPath , state:freePath ;
     lv2:extensionData state:interface , work:interface ;
     patch:writable <http://dmtry3.github.io/zynthian-eka/mist#sample> , <http://dmtry3.github.io/zynthian-eka/mist#voices> , <http://dmtry3.github.io/zynthian-eka/mist#scale> , <http://dmtry3.github.io/zynthian-eka/mist#key> ,
-        <http://dmtry3.github.io/zynthian-eka/mist#lfo1_shape> , <http://dmtry3.github.io/zynthian-eka/mist#lfo2_shape> , <http://dmtry3.github.io/zynthian-eka/mist#lfo1_sync> , <http://dmtry3.github.io/zynthian-eka/mist#lfo2_sync> , <http://dmtry3.github.io/zynthian-eka/mist#env1_shape> , <http://dmtry3.github.io/zynthian-eka/mist#env2_shape> , <http://dmtry3.github.io/zynthian-eka/mist#mod_depth> , <http://dmtry3.github.io/zynthian-eka/mist#glide> , <http://dmtry3.github.io/zynthian-eka/mist#bend_range> , <http://dmtry3.github.io/zynthian-eka/mist#root> , <http://dmtry3.github.io/zynthian-eka/mist#tune> , <http://dmtry3.github.io/zynthian-eka/mist#gain> , <http://dmtry3.github.io/zynthian-eka/mist#mark_start> , <http://dmtry3.github.io/zynthian-eka/mist#mark_end> , <http://dmtry3.github.io/zynthian-eka/mist#lfo1_uni> , <http://dmtry3.github.io/zynthian-eka/mist#lfo2_uni> , <http://dmtry3.github.io/zynthian-eka/mist#filter_mix> , <http://dmtry3.github.io/zynthian-eka/mist#vowel_lows> , <http://dmtry3.github.io/zynthian-eka/mist#vowel_highs> , <http://dmtry3.github.io/zynthian-eka/mist#filter_slope> , <http://dmtry3.github.io/zynthian-eka/mist#m_lfo1_position> , <http://dmtry3.github.io/zynthian-eka/mist#m_lfo1_scan> , <http://dmtry3.github.io/zynthian-eka/mist#m_lfo1_spray> , <http://dmtry3.github.io/zynthian-eka/mist#m_lfo1_size> , <http://dmtry3.github.io/zynthian-eka/mist#m_lfo1_density> , <http://dmtry3.github.io/zynthian-eka/mist#m_lfo1_pitch> , <http://dmtry3.github.io/zynthian-eka/mist#m_lfo1_pan> , <http://dmtry3.github.io/zynthian-eka/mist#m_lfo1_level> , <http://dmtry3.github.io/zynthian-eka/mist#m_lfo1_cutoff> , <http://dmtry3.github.io/zynthian-eka/mist#m_lfo2_position> , <http://dmtry3.github.io/zynthian-eka/mist#m_lfo2_scan> , <http://dmtry3.github.io/zynthian-eka/mist#m_lfo2_spray> , <http://dmtry3.github.io/zynthian-eka/mist#m_lfo2_size> , <http://dmtry3.github.io/zynthian-eka/mist#m_lfo2_density> , <http://dmtry3.github.io/zynthian-eka/mist#m_lfo2_pitch> , <http://dmtry3.github.io/zynthian-eka/mist#m_lfo2_pan> , <http://dmtry3.github.io/zynthian-eka/mist#m_lfo2_level> , <http://dmtry3.github.io/zynthian-eka/mist#m_lfo2_cutoff> , <http://dmtry3.github.io/zynthian-eka/mist#m_env1_position> , <http://dmtry3.github.io/zynthian-eka/mist#m_env1_scan> , <http://dmtry3.github.io/zynthian-eka/mist#m_env1_spray> , <http://dmtry3.github.io/zynthian-eka/mist#m_env1_size> , <http://dmtry3.github.io/zynthian-eka/mist#m_env1_density> , <http://dmtry3.github.io/zynthian-eka/mist#m_env1_pitch> , <http://dmtry3.github.io/zynthian-eka/mist#m_env1_pan> , <http://dmtry3.github.io/zynthian-eka/mist#m_env1_level> , <http://dmtry3.github.io/zynthian-eka/mist#m_env1_cutoff> , <http://dmtry3.github.io/zynthian-eka/mist#m_env2_position> , <http://dmtry3.github.io/zynthian-eka/mist#m_env2_scan> , <http://dmtry3.github.io/zynthian-eka/mist#m_env2_spray> , <http://dmtry3.github.io/zynthian-eka/mist#m_env2_size> , <http://dmtry3.github.io/zynthian-eka/mist#m_env2_density> , <http://dmtry3.github.io/zynthian-eka/mist#m_env2_pitch> , <http://dmtry3.github.io/zynthian-eka/mist#m_env2_pan> , <http://dmtry3.github.io/zynthian-eka/mist#m_env2_level> , <http://dmtry3.github.io/zynthian-eka/mist#m_env2_cutoff> , <http://dmtry3.github.io/zynthian-eka/mist#m_vel_position> , <http://dmtry3.github.io/zynthian-eka/mist#m_vel_scan> , <http://dmtry3.github.io/zynthian-eka/mist#m_vel_spray> , <http://dmtry3.github.io/zynthian-eka/mist#m_vel_size> , <http://dmtry3.github.io/zynthian-eka/mist#m_vel_density> , <http://dmtry3.github.io/zynthian-eka/mist#m_vel_pitch> , <http://dmtry3.github.io/zynthian-eka/mist#m_vel_pan> , <http://dmtry3.github.io/zynthian-eka/mist#m_vel_level> , <http://dmtry3.github.io/zynthian-eka/mist#m_vel_cutoff> , <http://dmtry3.github.io/zynthian-eka/mist#m_key_position> , <http://dmtry3.github.io/zynthian-eka/mist#m_key_scan> , <http://dmtry3.github.io/zynthian-eka/mist#m_key_spray> , <http://dmtry3.github.io/zynthian-eka/mist#m_key_size> , <http://dmtry3.github.io/zynthian-eka/mist#m_key_density> , <http://dmtry3.github.io/zynthian-eka/mist#m_key_pitch> , <http://dmtry3.github.io/zynthian-eka/mist#m_key_pan> , <http://dmtry3.github.io/zynthian-eka/mist#m_key_level> , <http://dmtry3.github.io/zynthian-eka/mist#m_key_cutoff> , <http://dmtry3.github.io/zynthian-eka/mist#m_wheel_position> , <http://dmtry3.github.io/zynthian-eka/mist#m_wheel_scan> , <http://dmtry3.github.io/zynthian-eka/mist#m_wheel_spray> , <http://dmtry3.github.io/zynthian-eka/mist#m_wheel_size> , <http://dmtry3.github.io/zynthian-eka/mist#m_wheel_density> , <http://dmtry3.github.io/zynthian-eka/mist#m_wheel_pitch> , <http://dmtry3.github.io/zynthian-eka/mist#m_wheel_pan> , <http://dmtry3.github.io/zynthian-eka/mist#m_wheel_level> , <http://dmtry3.github.io/zynthian-eka/mist#m_wheel_cutoff> , <http://dmtry3.github.io/zynthian-eka/mist#m_rnd_position> , <http://dmtry3.github.io/zynthian-eka/mist#m_rnd_scan> , <http://dmtry3.github.io/zynthian-eka/mist#m_rnd_spray> , <http://dmtry3.github.io/zynthian-eka/mist#m_rnd_size> , <http://dmtry3.github.io/zynthian-eka/mist#m_rnd_density> , <http://dmtry3.github.io/zynthian-eka/mist#m_rnd_pitch> , <http://dmtry3.github.io/zynthian-eka/mist#m_rnd_pan> , <http://dmtry3.github.io/zynthian-eka/mist#m_rnd_level> , <http://dmtry3.github.io/zynthian-eka/mist#m_rnd_cutoff> , <http://dmtry3.github.io/zynthian-eka/mist#x_lfo1_lfo1_rate> , <http://dmtry3.github.io/zynthian-eka/mist#x_lfo1_lfo2_rate> , <http://dmtry3.github.io/zynthian-eka/mist#x_lfo1_lfo1_amt> , <http://dmtry3.github.io/zynthian-eka/mist#x_lfo1_lfo2_amt> , <http://dmtry3.github.io/zynthian-eka/mist#x_lfo1_env1_time> , <http://dmtry3.github.io/zynthian-eka/mist#x_lfo1_env2_time> , <http://dmtry3.github.io/zynthian-eka/mist#x_lfo2_lfo1_rate> , <http://dmtry3.github.io/zynthian-eka/mist#x_lfo2_lfo2_rate> , <http://dmtry3.github.io/zynthian-eka/mist#x_lfo2_lfo1_amt> , <http://dmtry3.github.io/zynthian-eka/mist#x_lfo2_lfo2_amt> , <http://dmtry3.github.io/zynthian-eka/mist#x_lfo2_env1_time> , <http://dmtry3.github.io/zynthian-eka/mist#x_lfo2_env2_time> , <http://dmtry3.github.io/zynthian-eka/mist#x_env1_lfo1_rate> , <http://dmtry3.github.io/zynthian-eka/mist#x_env1_lfo2_rate> , <http://dmtry3.github.io/zynthian-eka/mist#x_env1_lfo1_amt> , <http://dmtry3.github.io/zynthian-eka/mist#x_env1_lfo2_amt> , <http://dmtry3.github.io/zynthian-eka/mist#x_env1_env1_time> , <http://dmtry3.github.io/zynthian-eka/mist#x_env1_env2_time> , <http://dmtry3.github.io/zynthian-eka/mist#x_env2_lfo1_rate> , <http://dmtry3.github.io/zynthian-eka/mist#x_env2_lfo2_rate> , <http://dmtry3.github.io/zynthian-eka/mist#x_env2_lfo1_amt> , <http://dmtry3.github.io/zynthian-eka/mist#x_env2_lfo2_amt> , <http://dmtry3.github.io/zynthian-eka/mist#x_env2_env1_time> , <http://dmtry3.github.io/zynthian-eka/mist#x_env2_env2_time> , <http://dmtry3.github.io/zynthian-eka/mist#x_vel_lfo1_rate> , <http://dmtry3.github.io/zynthian-eka/mist#x_vel_lfo2_rate> , <http://dmtry3.github.io/zynthian-eka/mist#x_vel_lfo1_amt> , <http://dmtry3.github.io/zynthian-eka/mist#x_vel_lfo2_amt> , <http://dmtry3.github.io/zynthian-eka/mist#x_vel_env1_time> , <http://dmtry3.github.io/zynthian-eka/mist#x_vel_env2_time> , <http://dmtry3.github.io/zynthian-eka/mist#x_key_lfo1_rate> , <http://dmtry3.github.io/zynthian-eka/mist#x_key_lfo2_rate> , <http://dmtry3.github.io/zynthian-eka/mist#x_key_lfo1_amt> , <http://dmtry3.github.io/zynthian-eka/mist#x_key_lfo2_amt> , <http://dmtry3.github.io/zynthian-eka/mist#x_key_env1_time> , <http://dmtry3.github.io/zynthian-eka/mist#x_key_env2_time> , <http://dmtry3.github.io/zynthian-eka/mist#x_wheel_lfo1_rate> , <http://dmtry3.github.io/zynthian-eka/mist#x_wheel_lfo2_rate> , <http://dmtry3.github.io/zynthian-eka/mist#x_wheel_lfo1_amt> , <http://dmtry3.github.io/zynthian-eka/mist#x_wheel_lfo2_amt> , <http://dmtry3.github.io/zynthian-eka/mist#x_wheel_env1_time> , <http://dmtry3.github.io/zynthian-eka/mist#x_wheel_env2_time> , <http://dmtry3.github.io/zynthian-eka/mist#x_rnd_lfo1_rate> , <http://dmtry3.github.io/zynthian-eka/mist#x_rnd_lfo2_rate> , <http://dmtry3.github.io/zynthian-eka/mist#x_rnd_lfo1_amt> , <http://dmtry3.github.io/zynthian-eka/mist#x_rnd_lfo2_amt> , <http://dmtry3.github.io/zynthian-eka/mist#x_rnd_env1_time> , <http://dmtry3.github.io/zynthian-eka/mist#x_rnd_env2_time> ;
+        <http://dmtry3.github.io/zynthian-eka/mist#lfo1_shape> , <http://dmtry3.github.io/zynthian-eka/mist#lfo2_shape> , <http://dmtry3.github.io/zynthian-eka/mist#lfo1_sync> , <http://dmtry3.github.io/zynthian-eka/mist#lfo2_sync> , <http://dmtry3.github.io/zynthian-eka/mist#env1_shape> , <http://dmtry3.github.io/zynthian-eka/mist#env2_shape> , <http://dmtry3.github.io/zynthian-eka/mist#mod_depth> , <http://dmtry3.github.io/zynthian-eka/mist#glide> , <http://dmtry3.github.io/zynthian-eka/mist#bend_range> , <http://dmtry3.github.io/zynthian-eka/mist#root> , <http://dmtry3.github.io/zynthian-eka/mist#tune> , <http://dmtry3.github.io/zynthian-eka/mist#gain> , <http://dmtry3.github.io/zynthian-eka/mist#mark_start> , <http://dmtry3.github.io/zynthian-eka/mist#mark_end> , <http://dmtry3.github.io/zynthian-eka/mist#lfo1_uni> , <http://dmtry3.github.io/zynthian-eka/mist#lfo2_uni> , <http://dmtry3.github.io/zynthian-eka/mist#filter_mix> , <http://dmtry3.github.io/zynthian-eka/mist#vowel_lows> , <http://dmtry3.github.io/zynthian-eka/mist#vowel_highs> , <http://dmtry3.github.io/zynthian-eka/mist#filter_slope> , <http://dmtry3.github.io/zynthian-eka/mist#m_lfo1_position> , <http://dmtry3.github.io/zynthian-eka/mist#m_lfo1_scan> , <http://dmtry3.github.io/zynthian-eka/mist#m_lfo1_spray> , <http://dmtry3.github.io/zynthian-eka/mist#m_lfo1_size> , <http://dmtry3.github.io/zynthian-eka/mist#m_lfo1_density> , <http://dmtry3.github.io/zynthian-eka/mist#m_lfo1_pitch> , <http://dmtry3.github.io/zynthian-eka/mist#m_lfo1_pan> , <http://dmtry3.github.io/zynthian-eka/mist#m_lfo1_level> , <http://dmtry3.github.io/zynthian-eka/mist#m_lfo1_cutoff> , <http://dmtry3.github.io/zynthian-eka/mist#m_lfo2_position> , <http://dmtry3.github.io/zynthian-eka/mist#m_lfo2_scan> , <http://dmtry3.github.io/zynthian-eka/mist#m_lfo2_spray> , <http://dmtry3.github.io/zynthian-eka/mist#m_lfo2_size> , <http://dmtry3.github.io/zynthian-eka/mist#m_lfo2_density> , <http://dmtry3.github.io/zynthian-eka/mist#m_lfo2_pitch> , <http://dmtry3.github.io/zynthian-eka/mist#m_lfo2_pan> , <http://dmtry3.github.io/zynthian-eka/mist#m_lfo2_level> , <http://dmtry3.github.io/zynthian-eka/mist#m_lfo2_cutoff> , <http://dmtry3.github.io/zynthian-eka/mist#m_env1_position> , <http://dmtry3.github.io/zynthian-eka/mist#m_env1_scan> , <http://dmtry3.github.io/zynthian-eka/mist#m_env1_spray> , <http://dmtry3.github.io/zynthian-eka/mist#m_env1_size> , <http://dmtry3.github.io/zynthian-eka/mist#m_env1_density> , <http://dmtry3.github.io/zynthian-eka/mist#m_env1_pitch> , <http://dmtry3.github.io/zynthian-eka/mist#m_env1_pan> , <http://dmtry3.github.io/zynthian-eka/mist#m_env1_level> , <http://dmtry3.github.io/zynthian-eka/mist#m_env1_cutoff> , <http://dmtry3.github.io/zynthian-eka/mist#m_env2_position> , <http://dmtry3.github.io/zynthian-eka/mist#m_env2_scan> , <http://dmtry3.github.io/zynthian-eka/mist#m_env2_spray> , <http://dmtry3.github.io/zynthian-eka/mist#m_env2_size> , <http://dmtry3.github.io/zynthian-eka/mist#m_env2_density> , <http://dmtry3.github.io/zynthian-eka/mist#m_env2_pitch> , <http://dmtry3.github.io/zynthian-eka/mist#m_env2_pan> , <http://dmtry3.github.io/zynthian-eka/mist#m_env2_level> , <http://dmtry3.github.io/zynthian-eka/mist#m_env2_cutoff> , <http://dmtry3.github.io/zynthian-eka/mist#m_vel_position> , <http://dmtry3.github.io/zynthian-eka/mist#m_vel_scan> , <http://dmtry3.github.io/zynthian-eka/mist#m_vel_spray> , <http://dmtry3.github.io/zynthian-eka/mist#m_vel_size> , <http://dmtry3.github.io/zynthian-eka/mist#m_vel_density> , <http://dmtry3.github.io/zynthian-eka/mist#m_vel_pitch> , <http://dmtry3.github.io/zynthian-eka/mist#m_vel_pan> , <http://dmtry3.github.io/zynthian-eka/mist#m_vel_level> , <http://dmtry3.github.io/zynthian-eka/mist#m_vel_cutoff> , <http://dmtry3.github.io/zynthian-eka/mist#m_key_position> , <http://dmtry3.github.io/zynthian-eka/mist#m_key_scan> , <http://dmtry3.github.io/zynthian-eka/mist#m_key_spray> , <http://dmtry3.github.io/zynthian-eka/mist#m_key_size> , <http://dmtry3.github.io/zynthian-eka/mist#m_key_density> , <http://dmtry3.github.io/zynthian-eka/mist#m_key_pitch> , <http://dmtry3.github.io/zynthian-eka/mist#m_key_pan> , <http://dmtry3.github.io/zynthian-eka/mist#m_key_level> , <http://dmtry3.github.io/zynthian-eka/mist#m_key_cutoff> , <http://dmtry3.github.io/zynthian-eka/mist#m_wheel_position> , <http://dmtry3.github.io/zynthian-eka/mist#m_wheel_scan> , <http://dmtry3.github.io/zynthian-eka/mist#m_wheel_spray> , <http://dmtry3.github.io/zynthian-eka/mist#m_wheel_size> , <http://dmtry3.github.io/zynthian-eka/mist#m_wheel_density> , <http://dmtry3.github.io/zynthian-eka/mist#m_wheel_pitch> , <http://dmtry3.github.io/zynthian-eka/mist#m_wheel_pan> , <http://dmtry3.github.io/zynthian-eka/mist#m_wheel_level> , <http://dmtry3.github.io/zynthian-eka/mist#m_wheel_cutoff> , <http://dmtry3.github.io/zynthian-eka/mist#m_rnd_position> , <http://dmtry3.github.io/zynthian-eka/mist#m_rnd_scan> , <http://dmtry3.github.io/zynthian-eka/mist#m_rnd_spray> , <http://dmtry3.github.io/zynthian-eka/mist#m_rnd_size> , <http://dmtry3.github.io/zynthian-eka/mist#m_rnd_density> , <http://dmtry3.github.io/zynthian-eka/mist#m_rnd_pitch> , <http://dmtry3.github.io/zynthian-eka/mist#m_rnd_pan> , <http://dmtry3.github.io/zynthian-eka/mist#m_rnd_level> , <http://dmtry3.github.io/zynthian-eka/mist#m_rnd_cutoff> , <http://dmtry3.github.io/zynthian-eka/mist#x_lfo1_lfo1_rate> , <http://dmtry3.github.io/zynthian-eka/mist#x_lfo1_lfo2_rate> , <http://dmtry3.github.io/zynthian-eka/mist#x_lfo1_lfo1_amt> , <http://dmtry3.github.io/zynthian-eka/mist#x_lfo1_lfo2_amt> , <http://dmtry3.github.io/zynthian-eka/mist#x_lfo1_env1_time> , <http://dmtry3.github.io/zynthian-eka/mist#x_lfo1_env2_time> , <http://dmtry3.github.io/zynthian-eka/mist#x_lfo2_lfo1_rate> , <http://dmtry3.github.io/zynthian-eka/mist#x_lfo2_lfo2_rate> , <http://dmtry3.github.io/zynthian-eka/mist#x_lfo2_lfo1_amt> , <http://dmtry3.github.io/zynthian-eka/mist#x_lfo2_lfo2_amt> , <http://dmtry3.github.io/zynthian-eka/mist#x_lfo2_env1_time> , <http://dmtry3.github.io/zynthian-eka/mist#x_lfo2_env2_time> , <http://dmtry3.github.io/zynthian-eka/mist#x_env1_lfo1_rate> , <http://dmtry3.github.io/zynthian-eka/mist#x_env1_lfo2_rate> , <http://dmtry3.github.io/zynthian-eka/mist#x_env1_lfo1_amt> , <http://dmtry3.github.io/zynthian-eka/mist#x_env1_lfo2_amt> , <http://dmtry3.github.io/zynthian-eka/mist#x_env1_env1_time> , <http://dmtry3.github.io/zynthian-eka/mist#x_env1_env2_time> , <http://dmtry3.github.io/zynthian-eka/mist#x_env2_lfo1_rate> , <http://dmtry3.github.io/zynthian-eka/mist#x_env2_lfo2_rate> , <http://dmtry3.github.io/zynthian-eka/mist#x_env2_lfo1_amt> , <http://dmtry3.github.io/zynthian-eka/mist#x_env2_lfo2_amt> , <http://dmtry3.github.io/zynthian-eka/mist#x_env2_env1_time> , <http://dmtry3.github.io/zynthian-eka/mist#x_env2_env2_time> , <http://dmtry3.github.io/zynthian-eka/mist#x_vel_lfo1_rate> , <http://dmtry3.github.io/zynthian-eka/mist#x_vel_lfo2_rate> , <http://dmtry3.github.io/zynthian-eka/mist#x_vel_lfo1_amt> , <http://dmtry3.github.io/zynthian-eka/mist#x_vel_lfo2_amt> , <http://dmtry3.github.io/zynthian-eka/mist#x_vel_env1_time> , <http://dmtry3.github.io/zynthian-eka/mist#x_vel_env2_time> , <http://dmtry3.github.io/zynthian-eka/mist#x_key_lfo1_rate> , <http://dmtry3.github.io/zynthian-eka/mist#x_key_lfo2_rate> , <http://dmtry3.github.io/zynthian-eka/mist#x_key_lfo1_amt> , <http://dmtry3.github.io/zynthian-eka/mist#x_key_lfo2_amt> , <http://dmtry3.github.io/zynthian-eka/mist#x_key_env1_time> , <http://dmtry3.github.io/zynthian-eka/mist#x_key_env2_time> , <http://dmtry3.github.io/zynthian-eka/mist#x_wheel_lfo1_rate> , <http://dmtry3.github.io/zynthian-eka/mist#x_wheel_lfo2_rate> , <http://dmtry3.github.io/zynthian-eka/mist#x_wheel_lfo1_amt> , <http://dmtry3.github.io/zynthian-eka/mist#x_wheel_lfo2_amt> , <http://dmtry3.github.io/zynthian-eka/mist#x_wheel_env1_time> , <http://dmtry3.github.io/zynthian-eka/mist#x_wheel_env2_time> , <http://dmtry3.github.io/zynthian-eka/mist#x_rnd_lfo1_rate> , <http://dmtry3.github.io/zynthian-eka/mist#x_rnd_lfo2_rate> , <http://dmtry3.github.io/zynthian-eka/mist#x_rnd_lfo1_amt> , <http://dmtry3.github.io/zynthian-eka/mist#x_rnd_lfo2_amt> , <http://dmtry3.github.io/zynthian-eka/mist#x_rnd_env1_time> , <http://dmtry3.github.io/zynthian-eka/mist#x_rnd_env2_time> , <http://dmtry3.github.io/zynthian-eka/mist#wave_page> ;
     # Control input ports MUST be indices 0..N-1 (before atom and audio ports): Zynthian numbers LV2 parameters
     # from len(control ports)+1 and would overwrite a control port with a higher index.
     # Outputs for the widget: playhead and grain1..16 = read positions, 0..1 of the sample, -1 = none;
@@ -1666,4 +1672,169 @@
         a lv2:OutputPort , lv2:ControlPort ;
         lv2:index 58 ; lv2:symbol "filter_fc" ; lv2:name "Voice filter Hz" ;
         lv2:default -1 ; lv2:minimum -1 ; lv2:maximum 24000 ;
+    ] , [
+        a lv2:OutputPort , lv2:ControlPort ;
+        lv2:portProperty lv2:connectionOptional ;
+        lv2:index 59 ; lv2:symbol "wave_a" ; lv2:name "Waveform start token" ;
+        lv2:default 0 ; lv2:minimum -1 ; lv2:maximum 16777215 ;
+    ] , [
+        a lv2:OutputPort , lv2:ControlPort ;
+        lv2:portProperty lv2:connectionOptional ;
+        lv2:index 60 ; lv2:symbol "wave_scale" ; lv2:name "Waveform scale" ;
+        lv2:default 1 ; lv2:minimum 1 ; lv2:maximum 1000000000.0 ;
+    ] , [
+        a lv2:OutputPort , lv2:ControlPort ;
+        lv2:portProperty lv2:connectionOptional ;
+        lv2:index 61 ; lv2:symbol "wave1" ; lv2:name "Waveform column 1" ;
+        lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    ] , [
+        a lv2:OutputPort , lv2:ControlPort ;
+        lv2:portProperty lv2:connectionOptional ;
+        lv2:index 62 ; lv2:symbol "wave2" ; lv2:name "Waveform column 2" ;
+        lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    ] , [
+        a lv2:OutputPort , lv2:ControlPort ;
+        lv2:portProperty lv2:connectionOptional ;
+        lv2:index 63 ; lv2:symbol "wave3" ; lv2:name "Waveform column 3" ;
+        lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    ] , [
+        a lv2:OutputPort , lv2:ControlPort ;
+        lv2:portProperty lv2:connectionOptional ;
+        lv2:index 64 ; lv2:symbol "wave4" ; lv2:name "Waveform column 4" ;
+        lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    ] , [
+        a lv2:OutputPort , lv2:ControlPort ;
+        lv2:portProperty lv2:connectionOptional ;
+        lv2:index 65 ; lv2:symbol "wave5" ; lv2:name "Waveform column 5" ;
+        lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    ] , [
+        a lv2:OutputPort , lv2:ControlPort ;
+        lv2:portProperty lv2:connectionOptional ;
+        lv2:index 66 ; lv2:symbol "wave6" ; lv2:name "Waveform column 6" ;
+        lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    ] , [
+        a lv2:OutputPort , lv2:ControlPort ;
+        lv2:portProperty lv2:connectionOptional ;
+        lv2:index 67 ; lv2:symbol "wave7" ; lv2:name "Waveform column 7" ;
+        lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    ] , [
+        a lv2:OutputPort , lv2:ControlPort ;
+        lv2:portProperty lv2:connectionOptional ;
+        lv2:index 68 ; lv2:symbol "wave8" ; lv2:name "Waveform column 8" ;
+        lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    ] , [
+        a lv2:OutputPort , lv2:ControlPort ;
+        lv2:portProperty lv2:connectionOptional ;
+        lv2:index 69 ; lv2:symbol "wave9" ; lv2:name "Waveform column 9" ;
+        lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    ] , [
+        a lv2:OutputPort , lv2:ControlPort ;
+        lv2:portProperty lv2:connectionOptional ;
+        lv2:index 70 ; lv2:symbol "wave10" ; lv2:name "Waveform column 10" ;
+        lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    ] , [
+        a lv2:OutputPort , lv2:ControlPort ;
+        lv2:portProperty lv2:connectionOptional ;
+        lv2:index 71 ; lv2:symbol "wave11" ; lv2:name "Waveform column 11" ;
+        lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    ] , [
+        a lv2:OutputPort , lv2:ControlPort ;
+        lv2:portProperty lv2:connectionOptional ;
+        lv2:index 72 ; lv2:symbol "wave12" ; lv2:name "Waveform column 12" ;
+        lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    ] , [
+        a lv2:OutputPort , lv2:ControlPort ;
+        lv2:portProperty lv2:connectionOptional ;
+        lv2:index 73 ; lv2:symbol "wave13" ; lv2:name "Waveform column 13" ;
+        lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    ] , [
+        a lv2:OutputPort , lv2:ControlPort ;
+        lv2:portProperty lv2:connectionOptional ;
+        lv2:index 74 ; lv2:symbol "wave14" ; lv2:name "Waveform column 14" ;
+        lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    ] , [
+        a lv2:OutputPort , lv2:ControlPort ;
+        lv2:portProperty lv2:connectionOptional ;
+        lv2:index 75 ; lv2:symbol "wave15" ; lv2:name "Waveform column 15" ;
+        lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    ] , [
+        a lv2:OutputPort , lv2:ControlPort ;
+        lv2:portProperty lv2:connectionOptional ;
+        lv2:index 76 ; lv2:symbol "wave16" ; lv2:name "Waveform column 16" ;
+        lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    ] , [
+        a lv2:OutputPort , lv2:ControlPort ;
+        lv2:portProperty lv2:connectionOptional ;
+        lv2:index 77 ; lv2:symbol "wave17" ; lv2:name "Waveform column 17" ;
+        lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    ] , [
+        a lv2:OutputPort , lv2:ControlPort ;
+        lv2:portProperty lv2:connectionOptional ;
+        lv2:index 78 ; lv2:symbol "wave18" ; lv2:name "Waveform column 18" ;
+        lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    ] , [
+        a lv2:OutputPort , lv2:ControlPort ;
+        lv2:portProperty lv2:connectionOptional ;
+        lv2:index 79 ; lv2:symbol "wave19" ; lv2:name "Waveform column 19" ;
+        lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    ] , [
+        a lv2:OutputPort , lv2:ControlPort ;
+        lv2:portProperty lv2:connectionOptional ;
+        lv2:index 80 ; lv2:symbol "wave20" ; lv2:name "Waveform column 20" ;
+        lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    ] , [
+        a lv2:OutputPort , lv2:ControlPort ;
+        lv2:portProperty lv2:connectionOptional ;
+        lv2:index 81 ; lv2:symbol "wave21" ; lv2:name "Waveform column 21" ;
+        lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    ] , [
+        a lv2:OutputPort , lv2:ControlPort ;
+        lv2:portProperty lv2:connectionOptional ;
+        lv2:index 82 ; lv2:symbol "wave22" ; lv2:name "Waveform column 22" ;
+        lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    ] , [
+        a lv2:OutputPort , lv2:ControlPort ;
+        lv2:portProperty lv2:connectionOptional ;
+        lv2:index 83 ; lv2:symbol "wave23" ; lv2:name "Waveform column 23" ;
+        lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    ] , [
+        a lv2:OutputPort , lv2:ControlPort ;
+        lv2:portProperty lv2:connectionOptional ;
+        lv2:index 84 ; lv2:symbol "wave24" ; lv2:name "Waveform column 24" ;
+        lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    ] , [
+        a lv2:OutputPort , lv2:ControlPort ;
+        lv2:portProperty lv2:connectionOptional ;
+        lv2:index 85 ; lv2:symbol "wave25" ; lv2:name "Waveform column 25" ;
+        lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    ] , [
+        a lv2:OutputPort , lv2:ControlPort ;
+        lv2:portProperty lv2:connectionOptional ;
+        lv2:index 86 ; lv2:symbol "wave26" ; lv2:name "Waveform column 26" ;
+        lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    ] , [
+        a lv2:OutputPort , lv2:ControlPort ;
+        lv2:portProperty lv2:connectionOptional ;
+        lv2:index 87 ; lv2:symbol "wave27" ; lv2:name "Waveform column 27" ;
+        lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    ] , [
+        a lv2:OutputPort , lv2:ControlPort ;
+        lv2:portProperty lv2:connectionOptional ;
+        lv2:index 88 ; lv2:symbol "wave28" ; lv2:name "Waveform column 28" ;
+        lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    ] , [
+        a lv2:OutputPort , lv2:ControlPort ;
+        lv2:portProperty lv2:connectionOptional ;
+        lv2:index 89 ; lv2:symbol "wave29" ; lv2:name "Waveform column 29" ;
+        lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    ] , [
+        a lv2:OutputPort , lv2:ControlPort ;
+        lv2:portProperty lv2:connectionOptional ;
+        lv2:index 90 ; lv2:symbol "wave30" ; lv2:name "Waveform column 30" ;
+        lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    ] , [
+        a lv2:OutputPort , lv2:ControlPort ;
+        lv2:portProperty lv2:connectionOptional ;
+        lv2:index 91 ; lv2:symbol "wave_b" ; lv2:name "Waveform end token" ;
+        lv2:default 0 ; lv2:minimum -1 ; lv2:maximum 16777215 ;
     ] .

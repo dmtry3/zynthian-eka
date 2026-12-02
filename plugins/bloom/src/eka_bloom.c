@@ -3,9 +3,7 @@
  * Transport stopped: silent once the transport has run since loading; before that, ticks come from an
  * internal clock at the host tempo (arpeggiate without the sequencer).
  * Every transport start plays the pattern from step 1 at the bar it starts in (origin), see start_here().
- * zynseq (Zynthian vangelis) stops / restarts scenes while JACK keeps rolling: the widget writes zynseq's
- * beat to shared memory (UiIn), see zynseq_sync().
- * The widget's note roll reads the played notes from shared memory /dev/shm/eka_bloom_<pid>, see Viz. */
+ * The note roll uses bounded LV2 output pages; no UI is needed for transport or MIDI. */
 #include <lv2/core/lv2.h>
 #include <lv2/atom/atom.h>
 #include <lv2/atom/forge.h>
@@ -15,15 +13,13 @@
 #include <lv2/state/state.h>
 #include <lv2/time/time.h>
 #include <lv2/urid/urid.h>
-#include <fcntl.h>
 #include <math.h>
 #include <stdint.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/mman.h>
 #include <time.h>
-#include <unistd.h>
 #include "arp_core.h"
 
 #define ARP_URI "http://dmtry3.github.io/zynthian-eka/bloom"
@@ -44,7 +40,8 @@ enum { P_RATE = 0, P_GATE, P_ORDER, P_OCTAVES, P_LATCH,
        P_FX, P_DENSITY, P_DYNAMICS,                       /* Play: effect held on the touch screen, XY pad */
        P_DEGREE,                                          /* Scale: the arpeggio moves N scale notes up */
        P_END, P_MIDI_IN = P_END, P_MIDI_OUT, P_STEP_COUNT,     /* step_count: output, for the widget */
-       P_DEV0 };   /* dev1..dev16 outputs: drift of each step for the widget, see pack_dev() */
+       P_DEV0, P_ROLL_A = P_DEV0 + ARP_MAX_STEPS, P_ROLL_CLOCK, P_ROLL_HEAD, P_ROLL_META,
+       P_ROLL_HELD0, P_ROLL_NOTE0 = P_ROLL_HELD0 + 10, P_ROLL_B = P_ROLL_NOTE0 + 32 };   /* dev1..dev16 outputs: drift of each step for the widget, see pack_dev() */
 
 /* Pattern step values are LV2 parameters (patch:Set on midi_in), not ports: Zynthian's jalv does not
  * register notOnGUI ports, but it does register parameters. Order of fields per step: */
@@ -55,24 +52,18 @@ static const int field_defaults[N_FIELDS] = { 100, 0, 100, ARP_GATE_GLOBAL, 1 };
 
 typedef struct { LV2_Atom_Event ev; uint8_t msg[3]; } MidiOut;
 
-/* Shared memory for the widget's note roll (written only in run(), plain memory writes).
- * seq is odd while run() writes; the widget copies the block and retries if seq changed. */
-#define VIZ_MAGIC 0x4D4F4C42u   /* "BLOM" */
-#define VIZ_NOTES 512           /* ring of the last played notes (4 bars of 1/32 with 4 hits each) */
-typedef struct { double on, off; uint8_t note, vel, ch, pad[5]; } VizNote;   /* off < 0: still sounding */
-/* written by the widget: zynseq beat, -1 unknown, 0 / -2 alternating = zynseq stopped, 1..16 = beat */
-typedef struct { uint32_t magic, seq; int32_t zbeat; uint32_t pad[5]; } UiIn;
-#define UIIN_MAGIC 0x55494E31u
+/* Private instance-local note history. The UI requests a frozen backfill and
+ * alternates it with live tail pages; output controls remain bounded at 64. */
+#define VIZ_NOTES 512
+#define ROLL_NOTES 16
+typedef struct { double on, off; uint8_t note, vel, ch; } VizNote;
 typedef struct {
-  uint32_t magic, seq, head, bpb, nheld, rolling;   /* head: notes written so far (ring index head % VIZ_NOTES) */
-  double clk;                                        /* current position in ticks */
-  uint8_t held[ARP_MAX_NOTES];                       /* keys being arpeggiated */
+  uint32_t head, bpb, nheld, rolling;
+  double clk;
+  uint8_t held[ARP_MAX_NOTES];
   VizNote ring[VIZ_NOTES];
-  UiIn ui;                                           /* the widget writes here (after the ring) */
+  uint64_t open_note[16][128];
 } Viz;
-#define ZS_STOP_FRESH 1.5   /* s: "zynseq stopped" counts only while the widget keeps alternating 0 / -2 */
-#define ZS_START_GRACE 1.0  /* s: after a JACK start, wait for the widget to see zynseq playing */
-#define ZB_UNSET (-1000)
 
 typedef struct {
   const LV2_Atom_Sequence* in;
@@ -95,13 +86,17 @@ typedef struct {
   int bpb, rolling;
   int ran;               /* the transport has rolled since loading: stopped = silent */
   double origin;         /* song tick of the bar where the transport last started: the core counts from it */
-  uint64_t samples;
-  int zb_prev, zs_stopped, zb_miss_n, zb_miss_cnt;
-  uint64_t zs_stop_at, zs_grace_until;
+  int latch_input, latch_stopped;
+  unsigned roll_epoch, roll_seq;
+  int roll_cursor, snapshot_valid;
+  uint32_t snapshot_head;
+  VizNote snapshot[VIZ_NOTES];
+  float* roll_out[47];
+  LV2_URID p_roll_cursor;
   int reset_prev;        /* last value of the reset port, -1 before the first run */
   ArpCore core;
   Viz* viz;
-  char viz_path[64];
+
 } Arp;
 
 static double tps(const Arp* A) { return A->bpm * ARP_PPQN / (60.0 * A->sr); }
@@ -125,12 +120,16 @@ static void viz_note(Arp* A, double tick, uint8_t st, uint8_t d1, uint8_t d2) {
   if (type == 0x90 && d2 > 0) {
     VizNote* e = &v->ring[v->head % VIZ_NOTES];
     e->on = tick; e->off = -1.0; e->note = d1; e->vel = d2; e->ch = ch;
+    v->open_note[ch][d1 & 127] = (uint64_t)v->head + 1;
     v->head++;
     return;
   }
-  for (uint32_t k = 1; k <= 16 && k <= v->head; k++) {
-    VizNote* e = &v->ring[(v->head - k) % VIZ_NOTES];
-    if (e->off < 0 && e->note == d1 && e->ch == ch) { e->off = tick; return; }
+  const uint64_t open = v->open_note[ch][d1 & 127];
+  if (open) {
+    const uint32_t id = (uint32_t)(open - 1);
+    const uint32_t age = v->head - id;
+    if (age && age <= VIZ_NOTES) v->ring[id % VIZ_NOTES].off = tick;
+    v->open_note[ch][d1 & 127] = 0;
   }
 }
 
@@ -143,10 +142,11 @@ static void core_emit(void* user, double tick, uint8_t st, uint8_t d1, uint8_t d
   emit(A, f, st, d1, d2);
 }
 
-static int paused(const Arp* A) { return A->zs_stopped || (A->ran && !A->rolling); }
+static int paused(const Arp* A) { return A->ran && !A->rolling; }
 
 static void advance_to(Arp* A, uint32_t target) {
   if (target <= A->cur_frame) return;
+  if (paused(A)) { A->cur_frame = target; return; }
   double end = A->clk + (double)(target - A->cur_frame) * tps(A);
   if (!paused(A)) arp_process(&A->core, A->clk - A->origin, end - A->origin, core_emit, A);
   A->clk = end;
@@ -164,7 +164,14 @@ static double numv(const Arp* A, const LV2_Atom* a, double def) {
 
 static void go_silent(Arp* A) { arp_silence(&A->core, A->clk - A->origin, core_emit, A); }
 /* the timeline of the notes changed (start, jump, beat fix): the widget's roll starts empty */
-static void viz_forget(Arp* A) { if (A->viz) A->viz->head = 0; }
+static void roll_new_epoch(Arp* A) {
+  A->roll_epoch = A->roll_epoch % 15u + 1u;
+  A->snapshot_valid = 0;
+}
+static void viz_forget(Arp* A) {
+  if (A->viz) { A->viz->head = 0; memset(A->viz->open_note, 0, sizeof A->viz->open_note); }
+  roll_new_epoch(A);
+}
 
 /* the transport (re)starts: the pattern plays from step 1 at the start of this bar */
 static void start_here(Arp* A) {
@@ -184,13 +191,15 @@ static void handle_pos(Arp* A, const LV2_Atom_Object* obj) {
   const int was_rolling = A->rolling;
   if (speed) A->rolling = numv(A, speed, 0) != 0;
   arp_set_sync(&A->core, A->rolling);
-  if (was_rolling && !A->rolling) { go_silent(A); return; }       /* stop: silent until the next start */
+  if (was_rolling && !A->rolling) {
+    go_silent(A);
+    arp_set_latch(&A->core, 0);
+    A->latch_stopped = 1;
+    roll_new_epoch(A);
+    return;
+  }       /* stop: silent until the next start */
   if (!A->rolling) return;                                         /* stopped: position frozen */
   const int start = !was_rolling;
-  if (start) {
-    A->zs_stopped = 0;
-    A->zs_grace_until = A->samples + (uint64_t)(ZS_START_GRACE * A->sr);
-  }
   if (bar && bb) {
     double ht = (numv(A, bar, 0) * A->bpb + numv(A, bb, 0)) * ARP_PPQN;
     const int jump = fabs(ht - A->clk) > JUMP_TICKS;
@@ -199,48 +208,6 @@ static void handle_pos(Arp* A, const LV2_Atom_Object* obj) {
     A->clk = ht;
   }
   if (start) start_here(A);
-}
-
-/* ---------- zynseq (see UiIn) ---------- */
-static int zbeat_of(const Arp* A) { return (A->viz && A->viz->ui.magic == UIIN_MAGIC) ? A->viz->ui.zbeat : -1; }
-
-static void zynseq_sync(Arp* A) {
-  const int zb = zbeat_of(A);
-  const int prev = A->zb_prev, changed = (zb != prev);
-  A->zb_prev = zb;
-  const int stop_val = (zb == 0 || zb == -2);
-  if (changed && prev != ZB_UNSET && stop_val) A->zs_stop_at = A->samples ? A->samples : 1;
-  const int fresh = stop_val && A->zs_stop_at &&
-                    A->samples - A->zs_stop_at < (uint64_t)(ZS_STOP_FRESH * A->sr);
-  const double bt = (double)A->bpb * ARP_PPQN;
-  if (A->zs_stopped) {
-    if (changed && zb >= 1 && zb <= A->bpb && A->rolling) {      /* zynseq restarted without a JACK start */
-      A->zs_stopped = 0;
-      A->clk = floor(A->clk / bt) * bt + (zb - 1) * ARP_PPQN;
-      A->zb_miss_cnt = 0;
-      start_here(A);
-    } else if (!fresh || !A->rolling) {
-      A->zs_stopped = 0;                                          /* no news from the widget: JACK decides */
-    }
-    return;
-  }
-  if (fresh && A->rolling && A->samples >= A->zs_grace_until) {  /* zynseq stopped, JACK still rolling */
-    go_silent(A);
-    A->zs_stopped = 1;
-    return;
-  }
-  if (!changed || prev == ZB_UNSET || zb < 1 || zb > A->bpb || !A->rolling) return;
-  double d = (zb - 1) - fmod(fmod(A->clk, bt) + bt, bt) / ARP_PPQN;   /* beats behind zynseq */
-  d -= A->bpb * floor(d / A->bpb + 0.5);
-  const int nb = (int)lround(d);
-  if (nb == 0 || fabs(d - nb) > 0.45) { A->zb_miss_cnt = 0; return; }
-  if (nb == A->zb_miss_n) A->zb_miss_cnt++;
-  else { A->zb_miss_n = nb; A->zb_miss_cnt = 1; }
-  if (A->zb_miss_cnt < 2) return;                                 /* same offset on two beats in a row */
-  A->zb_miss_cnt = 0;
-  go_silent(A);
-  A->clk += nb * ARP_PPQN;
-  viz_forget(A);
 }
 
 static void apply_step(Arp* A, int i) {
@@ -254,6 +221,16 @@ static void handle_patch_set(Arp* A, const LV2_Atom_Object* obj) {
   lv2_atom_object_get(obj, A->patch_property, &prop, A->patch_value, &val, 0);
   if (!prop || prop->type != A->map_urid_type || !val) return;
   const LV2_URID key = ((const LV2_Atom_URID*)prop)->body;
+  if (key == A->p_roll_cursor) {
+    const double value = numv(A, val, -1);
+    A->roll_cursor = !isfinite(value) ? -1 : value < -2 ? -2 : value > 65535 ? 65535 : (int)lrint(value);
+    if (A->roll_cursor == -2 && A->viz) {
+      memcpy(A->snapshot, A->viz->ring, sizeof A->snapshot);
+      A->snapshot_head = A->viz->head;
+      A->snapshot_valid = 1;
+    }
+    return;
+  }
   for (int i = 0; i < ARP_MAX_STEPS; i++)
     for (int f = 0; f < N_FIELDS; f++)
       if (A->param[i][f] == key) {
@@ -323,23 +300,21 @@ static LV2_Handle instantiate(const LV2_Descriptor* d, double rate, const char* 
   arp_reset_mutation(&A->core);   /* a different loop after every start */
   A->reset_prev = -1;
   A->report_next = -1;
-  A->zb_prev = ZB_UNSET;
+  A->latch_input = -1;
+  A->roll_cursor = -1;
+  A->roll_epoch = 1;
+  A->p_roll_cursor = m->map(m->handle, ARP_URI "#roll_cursor");
   lv2_atom_forge_init(&A->forge, m);
-  /* shared memory for the widget (one jalv process per plugin in Zynthian: the pid names it) */
-  snprintf(A->viz_path, sizeof A->viz_path, "/dev/shm/eka_bloom_%d", (int)getpid());
-  int fd = open(A->viz_path, O_RDWR | O_CREAT | O_TRUNC, 0644);
-  if (fd >= 0) {
-    if (ftruncate(fd, (off_t)sizeof(Viz)) == 0) {
-      void* mp = mmap(NULL, sizeof(Viz), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-      if (mp != MAP_FAILED) {
-        A->viz = (Viz*)mp;
-        memset(A->viz, 0, sizeof(Viz));
-        A->viz->bpb = 4;
-        A->viz->magic = VIZ_MAGIC;
-      }
-    }
-    close(fd);
-  }
+  A->viz = (Viz*)calloc(1, sizeof(Viz));
+  if (!A->viz) { free(A); return NULL; }
+  /* Fault in private history and snapshot pages before entering the audio callback. */
+  volatile unsigned char* pages = (volatile unsigned char*)A->viz;
+  for (size_t i = 0; i < sizeof(Viz); i += 1024) pages[i] = 0;
+  pages[sizeof(Viz) - 1] = 0;
+  pages = (volatile unsigned char*)A->snapshot;
+  for (size_t i = 0; i < sizeof A->snapshot; i += 1024) pages[i] = 0;
+  pages[sizeof A->snapshot - 1] = 0;
+  A->viz->bpb = 4;
   return A;
 }
 
@@ -350,6 +325,7 @@ static void connect_port(LV2_Handle h, uint32_t port, void* data) {
   else if (port < P_END) A->ctl[port - P_RATE] = (const float*)data;
   else if (port == P_STEP_COUNT) A->step_count_out = (float*)data;
   else if (port >= P_DEV0 && port < P_DEV0 + ARP_MAX_STEPS) A->dev_out[port - P_DEV0] = (float*)data;
+  else if (port >= P_ROLL_A && port <= P_ROLL_B) A->roll_out[port - P_ROLL_A] = (float*)data;
 }
 
 static int ctl_int(const Arp* A, int port, int def) {
@@ -386,17 +362,69 @@ static float pack_dev(const int8_t* d) {
                  49 * (d[ARP_LANE_VEL] + ARP_MUT_MAX) + 343 * (d[ARP_LANE_GATE] + ARP_MUT_MAX_GATE));
 }
 
+static void publish_roll(Arp* A) {
+  const Viz* v = A->viz;
+  const unsigned mode = A->roll_cursor == -1 ? 0u : A->roll_cursor == -2 ? 2u : 1u;
+  if (mode && !A->snapshot_valid) {
+    memcpy(A->snapshot, v->ring, sizeof A->snapshot);
+    A->snapshot_head = v->head; A->snapshot_valid = 1;
+  }
+  const uint32_t head = mode ? A->snapshot_head : v->head;
+  const uint32_t available = head < VIZ_NOTES ? head : VIZ_NOTES;
+  uint32_t lag = mode == 2 ? available : mode == 0 ? (head < ROLL_NOTES ? head : ROLL_NOTES)
+                     : (head - (unsigned)A->roll_cursor) & 65535u;
+  if (lag > available) lag = available;
+  const uint32_t first = head - lag;
+  const unsigned count = lag < ROLL_NOTES ? lag : ROLL_NOTES;
+  float values[47] = { 0 };
+  const unsigned token = ((++A->roll_seq & 255u) << 16) | (first & 65535u);
+  values[0] = values[46] = (float)token;
+  const double window = (double)A->bpb * 4 * ARP_PPQN;
+  const double wrap = window * 64;
+  values[1] = (float)fmod(fmod(v->clk, wrap) + wrap, wrap);
+  values[2] = (float)((head & 65535u) | (mode << 16) | (A->roll_epoch << 18)
+                      | ((unsigned)A->latch_stopped << 22) | ((unsigned)A->core.latch << 23));
+  const unsigned nh = v->nheld > 32 ? 32 : v->nheld;
+  values[3] = (float)((A->bpb - 1) | (nh << 4)
+                    | (nh > 30 ? (unsigned)v->held[30] << 10 : 0)
+                    | (nh > 31 ? (unsigned)v->held[31] << 17 : 0));
+  for (unsigned i = 0; i < 10; i++) {
+    unsigned packed = 0;
+    for (unsigned j = 0; j < 3; j++) if (i * 3 + j < nh) packed |= (unsigned)v->held[i * 3 + j] << (j * 7);
+    values[4 + i] = (float)packed;
+  }
+  for (unsigned i = 0; i < count; i++) {
+    const uint32_t id = first + i;
+    const uint32_t age = v->head - id;
+    const VizNote* note = mode ? &A->snapshot[id % VIZ_NOTES] : &v->ring[id % VIZ_NOTES];
+    if (mode && age && age <= VIZ_NOTES) note = &v->ring[id % VIZ_NOTES];
+    const double on = fmax(v->clk - window, fmin(v->clk, note->on));
+    values[14 + i * 2] = (float)((on - v->clk) / window);
+    const unsigned duration = note->off < 0 ? 1023u
+      : (unsigned)lrint(fmax(0, fmin(1, (note->off - on) / window)) * 1022);
+    values[15 + i * 2] = (float)(note->note | ((unsigned)note->vel << 7) | (duration << 14));
+  }
+  if (A->roll_out[0]) *A->roll_out[0] = -1;
+  if (A->roll_out[46]) *A->roll_out[46] = -1;
+  atomic_thread_fence(memory_order_release);
+  for (unsigned i = 1; i < 46; i++) if (A->roll_out[i]) *A->roll_out[i] = values[i];
+  atomic_thread_fence(memory_order_release);
+  if (A->roll_out[0]) *A->roll_out[0] = values[0];
+  if (A->roll_out[46]) *A->roll_out[46] = values[46];
+}
+
 static void run(LV2_Handle h, uint32_t n) {
   Arp* A = (Arp*)h;
   A->out_cap = A->out->atom.size;
   lv2_atom_sequence_clear(A->out);
   A->out->atom.type = A->in->atom.type;
   A->nframes = n; A->cur_frame = 0;
-  uint32_t vseq = 0;
-  if (A->viz) { vseq = A->viz->seq; __atomic_store_n(&A->viz->seq, vseq + 1, __ATOMIC_RELEASE); }
   arp_set_params(&A->core, ctl_int(A, P_RATE, ARP_RATE_16), ctl_int(A, P_GATE, 50),
                  ctl_int(A, P_ORDER, ARP_UP), ctl_int(A, P_OCTAVES, 1));
-  arp_set_latch(&A->core, ctl_int(A, P_LATCH, 0) != 0);
+  const int latch = ctl_int(A, P_LATCH, 0) != 0;
+  if (latch != A->latch_input) A->latch_stopped = 0;
+  A->latch_input = latch;
+  arp_set_latch(&A->core, latch && !A->latch_stopped);
   for (int r = 0; r < ARP_NLANES; r++) arp_set_lane_length(&A->core, r, ctl_int(A, P_LEN0 + r, ARP_MAX_STEPS));
   arp_set_lane_length(&A->core, ARP_LANE_RATCH, ctl_int(A, P_LEN_RATCH, ARP_MAX_STEPS));
   arp_set_ratch_every(&A->core, ctl_int(A, P_RATCH_EVERY, 1));
@@ -410,7 +438,6 @@ static void run(LV2_Handle h, uint32_t n) {
   arp_set_passing(&A->core, ctl_int(A, P_PASSING, 0), ctl_int(A, P_PASS_STYLE, ARP_PASS_NEIGHBOR));
   arp_set_groove(&A->core, ctl_int(A, P_SWING, 50), ctl_int(A, P_FEEL, ARP_FEEL_PAIRS),
                  ctl_int(A, P_DRUNK, 0), ctl_int(A, P_ACCENT, 0));
-  zynseq_sync(A);
   const int rs = ctl_int(A, P_RESET, 0) != 0;
   if (A->reset_prev >= 0 && rs != A->reset_prev) arp_reset_mutation(&A->core);
   A->reset_prev = rs;
@@ -429,7 +456,6 @@ static void run(LV2_Handle h, uint32_t n) {
     }
   }
   advance_to(A, n);
-  A->samples += n;
   report_params(A, n);
   if (A->step_count_out) *A->step_count_out = (float)(A->core.step_count & 0xFFFFFFu);
   for (int i = 0; i < ARP_MAX_STEPS; i++)
@@ -439,13 +465,13 @@ static void run(LV2_Handle h, uint32_t n) {
     v->clk = A->clk - A->origin; v->bpb = (uint32_t)A->bpb; v->rolling = (uint32_t)(A->rolling && !paused(A));
     v->nheld = (uint32_t)A->core.nheld;
     for (int i = 0; i < A->core.nheld; i++) v->held[i] = A->core.held[i].note;
-    __atomic_store_n(&v->seq, vseq + 2, __ATOMIC_RELEASE);
   }
+  publish_roll(A);
 }
 
 static void cleanup(LV2_Handle h) {
   Arp* A = (Arp*)h;
-  if (A->viz) { munmap(A->viz, sizeof(Viz)); unlink(A->viz_path); }
+  free(A->viz);
   free(h);
 }
 /* LV2 State: the pattern steps (LV2 parameters) go into presets; control ports are saved by the host. */

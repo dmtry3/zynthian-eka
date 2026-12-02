@@ -1,7 +1,7 @@
-# Eka Bloom widget rendering contract
+# Eka Bloom widget and transport contract
 
-This step changes rendering and touch/resource cleanup. Preserve LV2 URI, symbols,
-ports, DSP, presets, note history and existing transport behavior.
+Preserve the LV2 URI, existing symbols/ports, arpeggiator parameters, presets and
+note history. Transport behavior follows the explicit decision below.
 
 - The host drives drawing and monitor refreshes. Retain all four views' Canvas items
   until size/view changes. Hide unused topology variants and keep caches bounded.
@@ -10,16 +10,52 @@ ports, DSP, presets, note history and existing transport behavior.
   history/window, Scale keyboard/degrees, Latch, performance pads and XY.
 - Release owned pads/XY on hide/unmap/processor change/destroy. Preserve external
   changes to FX/Density/Dynamics. Ignore hidden touch callbacks.
-- Close old memory mappings when changing processor or destroying the widget;
-  cancel the transport timer on destroy and reject late timer callbacks.
+- Clear cached monitor/history data when changing processor. The widget owns no
+  memory mappings or transport timers.
 
-Remaining conformance work: the existing `/dev/shm` note ring and UI-to-plugin zynseq
-beat feedback remain. The 33 ms transport timer deliberately continues while hidden:
-removing it would change stopping/restarting scenes while JACK stays rolling and
-Latch cleanup. This is separate from drawing and still violates strict widget-only
-LV2 monitor/control data flow and no-own-polling rules. A follow-up must agree on an
-LV2 transport/history protocol and ensure musical behavior is independent of the UI.
+## UI-independent transport and LV2 history
 
-Validation: `python3 tools/check-bloom-widget.py`, also run by `make test` and CI on
-ARM64/x86_64. Uses an in-memory copy of the real Viz format, with no `/dev/shm` files;
-covers four views/sizes, gestures, idle/moving data, ownership and transport cleanup.
+User decision: Bloom follows the common JACK/LV2 transport. Stopping only sequencer
+scenes while JACK remains rolling keeps Bloom playing. Remove all `/dev/shm` files,
+UI beat feedback, libseq access and background timers.
+
+- Before the first transport start, retain free-running arpeggiation. Actual
+  `time:Position` stop releases notes, freezes the roll clock and disables Latch in
+  the DSP. Restart begins at step one. Held physical keys remain available.
+- Latch input ports are never written by the DSP. A stop override lasts until the
+  input changes; output metadata lets the visible widget align the Latch controller
+  once per stop, without a delayed reply undoing the next user gesture. After show
+  or processor changes, wait for a fresh publication before aligning the control.
+- Keep a private 512-note ring and frozen backfill per instance. Matching note-offs
+  use a private channel/note index, including notes older than 16 newer entries.
+  Prefault storage in instantiate. No allocation, I/O, locks or logging in `run`.
+- Append optional outputs 49..95 (47 fields); total output controls: 64. Existing
+  indices/symbols and musical State stay unchanged. `#roll_cursor` is a hidden,
+  transient patch parameter: -2 captures history, -1 follows the latest 16 notes,
+  0..65535 requests a frozen page by note ID; it is excluded from plugin State.
+- `roll_a/b` bracket the page with a publication sequence (8 bits) and first note ID
+  (16 bits). `roll_head` packs source head (16), mode (2), timeline epoch (4), stop
+  override and actual Latch flags. `roll_clock` wraps at 64 four-bar windows.
+- `roll_meta` packs meter (4), held count (6) and final two held keys (14).
+  `roll_held1..10` each pack three 7-bit notes: all 32 held keys survive transfer.
+  `roll_on1..16` encode starts relative to the current four-bar window; paired
+  `roll_note1..16` pack note (7), velocity (7), duration (10; 1023 means open).
+  Closed-note duration quantization stays under one pixel in an 800px four-bar view.
+- The widget copies/validates guarded monitor replies and alternates live tail
+  pages with frozen backfill, retaining at most 512 notes. It retries only on host
+  ticks, resets on show/timeline/meter changes and unwraps the rolling clock.
+  Unchanged packets skip history decoding; Steps/Play ignore roll-clock traffic.
+  Scale reads current held/sounding notes from live metadata without backfilling.
+  Initial backfill takes about two seconds. At high densities the newest live
+  page stays visible while older notes arrive; MIDI generation is unaffected.
+
+Validation: `tools/check-bloom-widget.py` exercises views, gestures, guarded replies,
+full history/held-key decoding and absence of timers/private I/O. Native
+`tools/check-bloom-transport.py` checks JACK/free transport, Latch without UI,
+per-instance history, 512-entry snapshots, ID wrap and RT heap=0, then drives the
+real C publisher into the Python widget over test-only pipes using jalv
+`%f` formatting, including 16-beat meters and clock wrapping. `make test` and
+ARM64/x86_64 CI run it; `SAN=1` enables ASan/UBSan.
+
+Publication marks both guard ports busy (-1) before changing payload, uses release
+fences on ARM and commits matching tokens afterward. Widgets reject busy tokens.

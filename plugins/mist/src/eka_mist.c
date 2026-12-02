@@ -40,7 +40,8 @@ enum { P_POSITION = 0, P_SCAN, P_SPRAY, P_WINDOW,      /* page Position */
        P_DETECTED = P_NOTE0 + GC_VOICES,              /* detected pitch of the sample (MIDI), -1 = none */
        P_PEAK,                                        /* peak of the sample in dBFS (-100 = none or silent) */
        P_LAST_PITCH,                                  /* MIDI pitch of the newest grain, -1 = none */
-       P_FILTER_FC };                                 /* live voice filter cutoff Hz, -1 = bypassed/idle */
+       P_FILTER_FC, P_WAVE_A, P_WAVE_SCALE, P_WAVE0,
+       P_WAVE_B = P_WAVE0 + GS_WAVE_PAGE };                                 /* live voice filter cutoff Hz, -1 = bypassed/idle */
 #define N_GRAIN_PORTS 16
 #define N_RETIRED 8
 
@@ -99,6 +100,12 @@ typedef struct {
   float* peak_out;
   float* last_pitch_out;
   float* filter_fc_out;
+  float* wave_a;
+  float* wave_scale;
+  float* wave_out[GS_WAVE_PAGE];
+  float* wave_b;
+  unsigned wave_gen, wave_page;
+  LV2_URID p_wave_page;
 
   LV2_URID_Map* map;
   LV2_Worker_Schedule* sched;
@@ -132,6 +139,7 @@ typedef struct {
 
 /* The engine plays the current sample (audio thread, or restore() which is not concurrent with run()). */
 static uint32_t use_sample(Sampler* S) {
+  S->wave_gen = S->wave_gen % 262143u + 1u;
   const GsSample* s = S->sample;
   if (!s) return gc_set_source(&S->core, NULL);
   GcSource src;
@@ -209,6 +217,7 @@ static LV2_Handle instantiate(const LV2_Descriptor* d, double rate, const char* 
   S->patch_property = m->map(m->handle, LV2_PATCH__property);
   S->patch_value    = m->map(m->handle, LV2_PATCH__value);
   S->p_sample       = m->map(m->handle, GS_URI "#sample");
+  S->p_wave_page    = m->map(m->handle, GS_URI "#wave_page");
   for (int i = 0; i < N_IPARAMS; i++) {
     char uri[96];
     if (i < N_FIXED) snprintf(uri, sizeof uri, GS_URI "#%s", ip_names[i]);
@@ -251,6 +260,10 @@ static void connect_port(LV2_Handle h, uint32_t port, void* data) {
   else if (port == P_PEAK) S->peak_out = (float*)data;
   else if (port == P_LAST_PITCH) S->last_pitch_out = (float*)data;
   else if (port == P_FILTER_FC) S->filter_fc_out = (float*)data;
+  else if (port == P_WAVE_A) S->wave_a = (float*)data;
+  else if (port == P_WAVE_SCALE) S->wave_scale = (float*)data;
+  else if (port >= P_WAVE0 && port < P_WAVE0 + GS_WAVE_PAGE) S->wave_out[port - P_WAVE0] = (float*)data;
+  else if (port == P_WAVE_B) S->wave_b = (float*)data;
 }
 
 static void activate(LV2_Handle h) { (void)h; }
@@ -365,6 +378,11 @@ static void handle_patch_set(Sampler* S, const LV2_Atom_Object* obj) {
   lv2_atom_object_get(obj, S->patch_property, &prop, S->patch_value, &val, 0);
   if (!prop || prop->type != S->atom_URID || !val) return;
   const LV2_URID key = ((const LV2_Atom_URID*)prop)->body;
+  if (key == S->p_wave_page) {
+    const int page = atom_int(S, val, 0);
+    S->wave_page = (unsigned)(page < 0 ? 0 : page >= GS_WAVE_PAGES ? GS_WAVE_PAGES - 1 : page);
+    return;
+  }
   for (int i = 0; i < N_IPARAMS; i++)
     if (key == S->ip_urid[i]) { S->ip[i] = atom_int(S, val, S->ip[i]); apply_iparam(S, i); return; }
   if (key != S->p_sample) return;
@@ -566,6 +584,20 @@ static void run(LV2_Handle h, uint32_t n) {
   if (S->seconds_out) *S->seconds_out = S->sample ? (float)(S->sample->frames[0] / S->sample->rate) : 0.0f;
   if (S->nretired) free_retired(S);
   write_monitors(S);
+  /* Bounded, allocation-free publication. The requested page remains fixed until
+   * acknowledged by the widget. Tokens bracket an asynchronous jalv monitor reply. */
+  const float token = (float)((S->wave_gen << 6) | S->wave_page);
+  if (S->wave_a) *S->wave_a = -1;
+  if (S->wave_b) *S->wave_b = -1;
+  atomic_thread_fence(memory_order_release);
+  if (S->wave_scale) *S->wave_scale = S->sample ? S->sample->wave_scale : 1;
+  for (unsigned i = 0; i < GS_WAVE_PAGE; i++) {
+    const unsigned bin = S->wave_page * GS_WAVE_PAGE + i;
+    if (S->wave_out[i]) *S->wave_out[i] = S->sample && bin < GS_WAVE_BINS ? S->sample->wave[bin] : 0;
+  }
+  atomic_thread_fence(memory_order_release);
+  if (S->wave_a) *S->wave_a = token;
+  if (S->wave_b) *S->wave_b = token;
 }
 
 static void cleanup(LV2_Handle h) {

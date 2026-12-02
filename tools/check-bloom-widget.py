@@ -142,10 +142,10 @@ zyngui = types.ModuleType("zyngui")
 zyngui.zynthian_gui_config, zyngui.zynthian_widget_base = cfg, base
 sys.modules.update({"zyngui": zyngui, "zyngui.zynthian_gui_config": cfg, "zyngui.zynthian_widget_base": base})
 
-import struct
-class Mapping(bytearray):
-    def close(self): self.closed=True
 class Ctrl:
+    def send_value(self, send=True):
+        if send: self.writes += 1
+
     def __init__(self, sym, value, lo, hi, ticks=None):
         self.symbol, self.value, self.lo, self.hi, self.ticks = sym, value, lo, hi, ticks
         self.writes = 0
@@ -159,70 +159,52 @@ class Ctrl:
 
 
 class FakeViz:
-    """Shared memory as the plugin writes it (see Viz in eka_bloom.c), with a toy arpeggio."""
-    HDR = struct.Struct("<6Id32s")
-    NOTE = struct.Struct("<ddBBB5x")
-
     def __init__(self):
-        self.pid = 900000 + os.getpid() % 90000
-        self.path = "fake-viz"
-        self.clk, self.held, self.notes, self.seq = 0.0, [], [], 0
-        self.rolling = 1
-        self.write()
+        self.clk=0.0;self.held=[];self.notes=[];self.epoch=1
+    def write(self): pass
 
-    def write(self, magic=0x4D4F4C42):
-        buf = bytearray(self.HDR.size + 512 * self.NOTE.size)
-        head = len(self.notes)
-        self.HDR.pack_into(buf, 0, magic, self.seq, head, 4, len(self.held), self.rolling, self.clk,
-                           bytes(self.held + [0] * (32 - len(self.held))))
-        for i, (on, off, note, vel) in enumerate(self.notes[-512:]):
-            k = (head - min(head, 512) + i) % 512
-            self.NOTE.pack_into(buf, self.HDR.size + k * self.NOTE.size, on, off, note, vel, 0)
-        self.data = Mapping(buf)
-
-    def play_to(self, clk, chord=(60, 64, 67), step=240, ratch=None):
-        """Up arpeggio (gate 50 %) up to clk; ratch: {step number: hits}."""
-        self.held = list(chord)
-        t = 0.0 if not self.notes else self.notes[-1][0]
-        k = int(round(t / step)) + (1 if self.notes else 0)
-        while k * step <= clk:
-            hits = (ratch or {}).get(k % 16, 1)
-            for j in range(hits):
-                on = k * step + j * step / hits
-                if on > clk:
-                    break
-                off = on + step / hits / 2
-                self.notes.append((on, off if off <= clk else -1.0, chord[k % len(chord)], 100))
-            k += 1
-        self.clk = clk
-        self.write()
-
-    def remove(self):
-        try:
-            os.unlink(self.path)
-        except OSError:
-            pass
-
-
-class Proc:
-    def __init__(self, pid):
-        self.pid = pid
-
-
+ROLL_KEYS=["roll_a","roll_clock","roll_head","roll_meta"]+["roll_held%d" %(i+1) for i in range(10)]
+for i in range(16): ROLL_KEYS += ["roll_on%d" %(i+1),"roll_note%d" %(i+1)]
+ROLL_KEYS += ["roll_b"]
 class Engine:
     def __init__(self):
-        self.viz = FakeViz()
-        self.proc = Proc(self.viz.pid)
-        self.step_count = 7
-        self.dev = {}             # step -> (prob, shift, vel, gate) drift in notches
-
+        self.viz=FakeViz();self.step_count=7;self.dev={}
+        self.snapshot=[];self.snapshot_serial=None;self.serial=0
+        self.controllers={};self.latch_stopped=False;self.latch_input=0
     def get_monitors_dict(self):
-        m = {"step_count": self.step_count}
-        for i in range(1, 17):
-            p, s, v, g = self.dev.get(i, (0, 0, 0, 0))
-            m["dev%d" % i] = float((p + 3) + 7 * (s + 3) + 49 * (v + 3) + 343 * (g + 4))   # as pack_dev()
+        v=self.viz
+        control=self.controllers.get("roll_cursor")
+        cursor=int(control.value) if control else -1
+        serial=control.writes if control else 0
+        latch=int(self.controllers["latch"].value) if self.controllers else 0
+        if latch!=self.latch_input:self.latch_stopped=False
+        self.latch_input=latch
+        if cursor==-2 and serial!=self.snapshot_serial:
+            self.snapshot=list(v.notes);self.snapshot_serial=serial
+        mode=2 if cursor==-2 else 0 if cursor==-1 else 1
+        source=self.snapshot if mode else v.notes
+        head=len(source)
+        first=max(0,head-16) if mode==0 else max(0,head-512) if mode==2 else min(head,max(head-512,cursor))
+        count=min(16,head-first)
+        self.serial+=1
+        token=((self.serial&255)<<16)|(first&65535)
+        held=v.held[:32];nh=len(held)
+        meta=3|(nh<<4)|((held[30] if nh>30 else 0)<<10)|((held[31] if nh>31 else 0)<<17)
+        word=(head&65535)|(mode<<16)|(v.epoch<<18)|(int(self.latch_stopped)<<22)|(int(latch and not self.latch_stopped)<<23)
+        data=[0.0]*47;data[0]=data[46]=float(token)
+        data[1]=v.clk%(15360*64);data[2]=float(word);data[3]=float(meta)
+        for i in range(10):data[4+i]=float(sum(held[i*3+j]<<(j*7) for j in range(3) if i*3+j<nh))
+        for i in range(count):
+            index=first+i
+            on,off,note,vel=(v.notes[index] if index<len(v.notes) else source[index])
+            on=max(v.clk-15360,min(v.clk,on));duration=1023 if off<0 else round(max(0,min(1,(off-on)/15360))*1022)
+            data[14+i*2]=(on-v.clk)/15360
+            data[15+i*2]=float(note|(vel<<7)|(duration<<14))
+        m=dict(zip(ROLL_KEYS,data));m["step_count"]=self.step_count
+        for i in range(1,17):
+            pr,sh,vel,gate=self.dev.get(i,(0,0,0,0))
+            m["dev%d"%i]=float((pr+3)+7*(sh+3)+49*(vel+3)+343*(gate+4))
         return m
-
 
 class Processor:
     def __init__(self):
@@ -248,6 +230,9 @@ class Processor:
             self.controllers_dict["vel%d" % i] = Ctrl("vel%d" % i, 100, 0, 200)
             self.controllers_dict["gate%d" % i] = Ctrl("gate%d" % i, 0, 0, 101, gate_ticks)
             self.controllers_dict["ratch%d" % i] = Ctrl("ratch%d" % i, 1, 1, 4)
+
+        self.controllers_dict["roll_cursor"]=Ctrl("roll_cursor",-1,-2,65535)
+        self.engine.controllers=self.controllers_dict
 
     def v(self, sym):
         return self.controllers_dict[sym].value
@@ -294,11 +279,9 @@ def tap(box):
     return event
 
 viz=proc.engine.viz
-w._open_mm=lambda: True
 
 def tick():
     clock[0]+=.032
-    w.mm=viz.data
     w.update()
 def open_view(view):
     control.screen_info=None;w.last_group=None;w.view=view;tick()
@@ -306,7 +289,7 @@ for width,height in ((800,480),(560,380),(480,240),(800,300)):
  w.width,w.height=width,height
  for view in ("steps","roll","play","scale"):
     open_view(view)
-    tick()
+    for _ in range(70):tick()
     canvas.calls.clear();polls=w.ipc_polls
     for _ in range(10):tick()
     check(not canvas.calls,"Bloom static %s at %dx%d sends no Tk calls: %s" %(view,width,height,canvas.calls[:5]))
@@ -315,12 +298,35 @@ for width,height in ((800,480),(560,380),(480,240),(800,300)):
         canvas.calls.clear()
         for i in range(12):
             proc.engine.step_count=i+1
-            viz.clk=i*240
+            viz.clk=4000+i*240
             viz.held=[60,64,67]
-            viz.notes=[(0,120,60,100),(240,-1,64,100)] if i%2 else []
+            viz.notes=[(k*240,k*240+120,60+k%4,100) for k in range(16)]
             viz.write();tick()
         if repeat:check("create" not in canvas.calls and "delete" not in canvas.calls,
             "Bloom moving %s view retains canvas items" % view)
+# Clock/history traffic must not rebuild unrelated views.
+for view in ("steps","play","scale"):
+    open_view(view)
+    for _ in range(70):tick()
+    renders=[0]
+    begin=w._begin_layer
+    def counted_begin(tag):
+        renders[0]+=1
+        begin(tag)
+    w._begin_layer=counted_begin
+    for _ in range(10):
+        viz.clk+=20
+        tick()
+    w._begin_layer=begin
+    check(renders[0]==0,"Bloom ignores unrelated roll-clock updates in %s" % view)
+open_view("scale")
+ctl["key"].value=12;ctl["scale"].value=1
+viz.held=[48,60,67]
+viz.notes=[(0,-1,73,100)];viz.clk=1000
+for _ in range(3):tick()
+check(w._scale_data==([48,60,67],1),"Bloom Scale follows held keys and live sounding pitch")
+check(ctl["roll_cursor"].value==-1,"Bloom Scale uses the live tail without history backfill")
+
 # Step painting, polyrhythm and all lane variants.
 w.width,w.height=800,300
 open_view("steps")
@@ -358,25 +364,105 @@ w._on_motion(types.SimpleNamespace(x=xy[2]-2,y=xy[1]+2))
 ctl["density"].value=17
 w.hide()
 check(ctl["density"].value==17 and ctl["dynamics"].value==50,"Bloom preserves externally changed XY axis")
-# Retain the existing zynseq transport heartbeat while hidden until its LV2 migration.
-w.hide();viz.rolling=0;viz.write();w.mm=viz.data
-w._was_rolling=True;ctl["latch"].value=1
-callback=w.jobs.pop(w.zs_job)
-callback()
-check(ctl["latch"].value==0 and w.zs_job in w.jobs,"Bloom hidden transport still clears Latch and reschedules")
-w.show()
-w.view="play"
+# No timer or mapping exists; actual transport/Latch comes from output monitors.
+w.show();tick()
+ctl["latch"].value=1
 tick()
-pads,xy=w._play_geo()
-w._on_press(center(pads[0]))
-old_mapping=w.mm
+proc.engine.latch_stopped=True
+viz.epoch=viz.epoch%15+1
+tick()
+check(ctl["latch"].value==0,"Bloom reflects DSP Latch release on a host tick")
+ctl["latch"].value=1
+# The old stop packet can remain in the asynchronous dictionary for one tick.
+w.refresh_gui()
+check(ctl["latch"].value==1,"Bloom stale stop packet cannot undo a new Latch gesture")
+check(not w.jobs,"Bloom creates no background timer")
+w._on_press(center(w._play_geo()[0][0]))
 w.set_processor(None)
-check(ctl["fx"].value==0 and w.mm is None and old_mapping.closed,"Bloom processor switch releases pad and closes old mapping")
+check(ctl["fx"].value==0,"Bloom processor switch releases pad")
 w.set_processor(proc)
 w.destroy()
-check(not w.jobs and w.mm is None and w.mmw is None,"Bloom destroy cancels timer and closes mappings")
-w._zs_tick()
-check(not w.jobs,"Bloom late transport callback cannot restart timer")
+check(not w.jobs and not w.shown,"Bloom destroy leaves no callbacks")
+
+# Complete 512-note backfill, 32 held keys, torn replies and generation changes.
+w=W.zynthian_widget_eka_bloom(control)
+w.set_processor(proc)
+w.view="roll"
+viz.clk=7000;viz.held=list(range(32));viz.notes=[(i*10,i*10+5,40+i%32,100) for i in range(600)]
+for _ in range(75):tick()
+check(w._roll_data is not None and len(w._roll_data[3])==512,"Bloom backfills all 512 history entries")
+check(w._roll_data[2]==list(range(32)),"Bloom retains all 32 held notes")
+check(not w.jobs,"Bloom backfill runs only on host refreshes")
+last=w._roll_data
+bad=proc.engine.get_monitors_dict();bad["roll_b"]+=1
+w.monitors=bad
+check(w._read_viz()==last,"Bloom keeps last complete frame on a torn reply")
+w.monitors.update(roll_a=-1.0,roll_b=-1.0)
+check(w._read_viz()==last,"Bloom rejects busy publication guards")
+viz.epoch=viz.epoch%15+1;viz.notes=[(0,100,72,80)];viz.clk=500
+for _ in range(5):tick()
+check(len(w._roll_data[3])==1 and w._roll_data[3][0][2]==72,"Bloom timeline reset discards old history")
+import ast
+tree=ast.parse(open(os.path.join(ROOT,"ui/zynthian_widget_eka_bloom.py")).read())
+check(not any(isinstance(n,ast.Import) and any(x.name in ("mmap","ctypes","glob") for x in n.names) for n in ast.walk(tree)),
+      "Bloom widget has no private transport imports")
+check(not any(isinstance(n,ast.Call) and isinstance(n.func,ast.Attribute) and n.func.attr=="after" for n in ast.walk(tree)),
+      "Bloom widget has no own polling loop")
+
+# A cached stop reply received while hidden must not cancel a later MIDI edit.
+p2=Processor();c2=Control(None);c2.add_pages(p2)
+w2=W.zynthian_widget_eka_bloom(c2);w2.set_processor(p2)
+w2.update();w2.update()
+p2.controllers_dict["latch"].value=1
+p2.engine.get_monitors_dict()
+p2.engine.latch_stopped=True;p2.engine.viz.epoch=2
+w2.monitors=p2.engine.get_monitors_dict()
+w2.hide()
+p2.controllers_dict["latch"].value=0;p2.engine.get_monitors_dict()
+p2.controllers_dict["latch"].value=1;p2.engine.get_monitors_dict()
+w2.show();w2.refresh_gui()
+check(p2.controllers_dict["latch"].value==1,"Bloom ignores a cached stop reply on show")
+w2.update()
+check(p2.controllers_dict["latch"].value==1,"Bloom fresh transport state preserves hidden MIDI Latch edit")
+w2.set_processor(proc)
+check(w2.monitors is None,"Bloom processor switch discards the previous monitor dictionary")
+w2.destroy()
+
+# Optional real C publisher -> real widget decoder integration (the launcher builds it).
+if os.environ.get("EKA_BLOOM_NATIVE_SERVER"):
+    import subprocess
+    server=subprocess.Popen([os.environ["EKA_BLOOM_NATIVE_SERVER"],"--serve"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
+    def command(text):
+        server.stdin.write(text+"\n");server.stdin.flush()
+        return server.stdout.readline().strip()
+    def native_reply():
+        values=list(map(float,command(str(int(ctl["roll_cursor"].value))).split()))
+        check(len(values)==47,"native Bloom publishes exactly 47 fields")
+        return dict(zip(ROLL_KEYS,values))
+    try:
+        proc.engine.get_monitors_dict=native_reply
+        w=W.zynthian_widget_eka_bloom(control);w.set_processor(proc);w.view="roll"
+        for _ in range(75):tick()
+        check(w._roll_data[2]==list(range(32)) and len(w._roll_data[3])==512,"native C snapshot decodes all held/history data")
+        notes=w._roll_data[3]
+        check(all(abs(note[0]-(88+i)*10)<.01 and note[2]==40+(88+i)%32 for i,note in enumerate(notes)),
+              "native C timestamps/pitches survive paging exactly")
+        command("wrap0");tick();before=w._roll_data[0]
+        command("wrap1");tick()
+        check(abs(w._roll_data[0]-before-25)<.01,"native clock wrapping stays continuous")
+        command("reset")
+        for _ in range(5):tick()
+        check(len(w._roll_data[3])==8,"native restart clears old history")
+        command("meter16")
+        for _ in range(5):tick()
+        check(w._roll_data[1]==16 and all(abs(n[0]-i*10)<.05 for i,n in enumerate(w._roll_data[3])),
+              "native jalv-format floats preserve note starts in 16-beat meter")
+        command("empty")
+        for _ in range(5):tick()
+        check(w._roll_data[2]==[] and w._roll_data[3]==[],"native empty history creates no phantom notes")
+    finally:
+        server.stdin.close();server.wait(timeout=10);server.stdout.close()
+        check(server.returncode==0,"native publisher exits cleanly")
 
 print("%s: bloom widget, %d failed" % ("FAIL" if fails else "OK",fails))
 sys.exit(1 if fails else 0)

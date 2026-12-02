@@ -3,6 +3,9 @@
 #define GS_SAMPLE_H
 #include <stdint.h>
 
+#define GS_WAVE_BINS 1024
+#define GS_WAVE_PAGE 30
+#define GS_WAVE_PAGES ((GS_WAVE_BINS + GS_WAVE_PAGE - 1) / GS_WAVE_PAGE)
 #define GS_PATH_MAX 1024
 #define GS_LEVELS   3       /* level k: the sample at 1/2^k rate, band-limited: grains pitched up read it */
 #define GS_GUARD    4       /* extra frames after each level's end (copies of the start) for interpolation */
@@ -20,6 +23,8 @@ typedef struct {
   float pitch_win[GS_PITCH_WINS]; /* pitch in each window across the file (-1 = none) */
   float pitch_pos[GS_PITCH_WINS]; /* window centre in 0..1 of the file */
   int npitch_wins;
+  float wave[GS_WAVE_BINS]; /* packed signed 12-bit min/max, exact in an LV2 float */
+  float wave_scale;          /* max(1, peak): preserves float-file clipping above 0 dBFS */
   char path[GS_PATH_MAX];
 } GsSample;
 

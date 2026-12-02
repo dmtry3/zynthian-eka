@@ -96,6 +96,8 @@ The presets are generated: edit `scripts/gen_presets.py`, then run it. `scripts/
 The host drives widget updates. Static frames send no Canvas commands; waveform
 items and live markers are retained. Hiding cancels unfinished touches.
 
+The waveform comes from the plugin through LV2; acquisition after loading usually takes about a second.
+
 ## How it works
 
 - `src/grain_core.c`: the engine in plain C without LV2 (tested as a normal program); windows from tables, linear

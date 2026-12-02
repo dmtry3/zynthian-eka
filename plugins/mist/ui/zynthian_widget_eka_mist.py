@@ -3,7 +3,7 @@
 # Eka Mist widget. Tabs (top left): Wave, Grain, Pitch, Filter, Mod.
 # Wave:
 # - The sample path is the "sample" LV2 parameter (atom:Path, notOnGUI): a tap opens Zynthian's file selector.
-# - The waveform is read from the file here, in a background thread, and drawn once into an image:
+# - The worker prepares waveform extrema; host monitor pages deliver them for a cached image:
 #   marks move over a plain image, which is cheap to redraw (a big filled polygon was not, on the Pi).
 # - Zynthian owns monitor polling and refreshes; unchanged items send no Canvas commands.
 # - The plugin's own state comes from its output ports: status (0 empty, 1 loading, 2 loaded, 3 error), seconds.
@@ -37,7 +37,7 @@
 # - At the top right, in a small font: the name of the current knob page (screen_title of Zynthian's control screen).
 import logging
 import os
-import threading
+import math
 import time
 import tkinter
 import tkinter.font
@@ -281,53 +281,6 @@ def filter_resp(f, fc, res, ftype, sr=SR, lows=None, highs=None):
     return lo
 
 
-def read_peaks(path, npeaks=NPEAKS):
-    """(frames, rate, channels, [(min, max)] * n) of a sound file, channels mixed by their extremes."""
-    try:
-        import numpy as np
-        import soundfile
-    except ImportError:
-        return _read_peaks_wave(path, npeaks)
-    with soundfile.SoundFile(path) as f:
-        frames, rate, ch = f.frames, f.samplerate, f.channels
-        if frames <= 0:
-            return frames, rate, ch, []
-        n = min(npeaks, frames)
-        bucket = -(-frames // n)                       # ceil: frames per peak
-        peaks = []
-        # read many buckets at a time, never the whole file at once
-        for block in f.blocks(blocksize=bucket * 256, dtype="float32", always_2d=True):
-            k = len(block) // bucket
-            if k:
-                b = block[:k * bucket].reshape(k, bucket * ch)
-                peaks.extend(zip(b.min(axis=1).tolist(), b.max(axis=1).tolist()))
-            if len(block) % bucket:
-                rest = block[k * bucket:]
-                peaks.append((float(rest.min()), float(rest.max())))
-        return frames, rate, ch, peaks
-
-
-def _read_peaks_wave(path, npeaks):
-    """Fallback without numpy/soundfile (widget preview): 16-bit PCM WAV only."""
-    import array
-    import wave
-    with wave.open(path, "rb") as w:
-        ch, rate, frames, width = w.getnchannels(), w.getframerate(), w.getnframes(), w.getsampwidth()
-        if width != 2:
-            raise ValueError("preview reads 16-bit WAV only")
-        data = array.array("h", w.readframes(frames))
-    if frames <= 0:
-        return frames, rate, ch, []
-    n = min(npeaks, frames)
-    bucket = -(-frames // n)
-    step = bucket * ch
-    peaks = []
-    for i in range(0, len(data), step):
-        s = data[i:i + step]
-        peaks.append((min(s) / 32768.0, max(s) / 32768.0))
-    return frames, rate, ch, peaks
-
-
 class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
 
     def __init__(self, parent):
@@ -340,8 +293,13 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
         self._layer_order = {}
         self.peaks = None            # peaks of the file in peaks_path
         self.peaks_path = None
-        self.loading_path = None     # file read by the thread now
-        self.result = None           # (path, peaks or None, error) handed over by the thread
+        self._wave_gen = None
+        self._wave_path = None
+        self._wave_request = 0
+        self._wave_wait = 0
+        self._wave_parts = {}
+        self._wave_ready = False
+        self._wave_scale = 1.0
         self.wave_size = None        # (width, height, gain) the waveform was drawn for
         self.wave_built = 0.0        # when it was drawn
         self.gain_view = None        # values the gain slider was drawn for
@@ -444,6 +402,13 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
 
     def set_processor(self, processor):
         if self.processor is not processor:
+            self.monitors = None
+            self.peaks = None
+            self.peaks_path = None
+            self.wave_size = None
+            self._wave_gen = None
+            self._wave_ready = False
+            self._wave_parts.clear()
             self.drag = None
             self.last_tap = (None, 0.0)
         super().set_processor(processor)
@@ -725,17 +690,78 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
             logging.warning("Eka Mist widget: can't open file selector => %s", e)
 
     # ---------- waveform reading (background thread) ----------
-    def _start_reading(self, path):
-        self.loading_path = path
-        threading.Thread(target=self._read_thread, args=(path,), daemon=True,
-                         name="eka_mist_peaks").start()
-
-    def _read_thread(self, path):
+    def _request_wave_page(self, page, force=False):
+        self._wave_request = page
+        self._wave_wait = 0
         try:
-            res = (path, read_peaks(path), None)
-        except Exception as e:
-            res = (path, None, str(e))
-        self.result = res                 # picked up by refresh_gui() in the GUI thread
+            controller = self.processor.controllers_dict["wave_page"]
+            if force and controller.value == page:
+                controller.send_value()
+            else:
+                controller.set_value(page)
+        except Exception as error:
+            logging.debug("Eka Mist waveform request: %s", error)
+
+    def _sync_waveform(self, path):
+        monitors = dict(self.monitors or {})  # Copy the asynchronously updated jalv reply before validating guards.
+        if "wave_a" not in monitors:
+            return  # Old engine: no file-reader fallback; reload for waveform monitors.
+        if monitors.get("status", ST_EMPTY) != ST_LOADED:
+            if self.peaks:
+                self.peaks = None
+                self.wave_size = None
+            self._wave_gen = None
+            self._wave_parts.clear()
+            self._wave_ready = False
+            return
+        try:
+            first, last = float(monitors["wave_a"]), float(monitors["wave_b"])
+            if not math.isfinite(first) or first != last or first != int(first) or not 64 <= first < 16777216:
+                return
+            generation, page = int(first) >> 6, int(first) & 63
+            if page >= 35:
+                return
+            scale = float(monitors["wave_scale"])
+            if not math.isfinite(scale) or scale < 1:
+                return
+        except (KeyError, ValueError, TypeError, OverflowError):
+            return
+        if generation != self._wave_gen or path != self._wave_path:
+            self._wave_gen, self._wave_path = generation, path
+            self._wave_parts.clear()
+            self._wave_ready = False
+            self.peaks = None
+            self.wave_size = None
+            self._wave_scale = scale
+            self._request_wave_page(0, force=True)
+        if self._wave_ready or scale != self._wave_scale:
+            return
+        if page != self._wave_request:
+            self._wave_wait += 1
+            if self._wave_wait >= 8:
+                self._request_wave_page(self._wave_request, force=True)
+            return
+        points = []
+        try:
+            for i in range(min(30, NPEAKS - page * 30)):
+                value = float(monitors["wave%d" % (i + 1)])
+                if not math.isfinite(value) or value != int(value) or not 0 <= value < 16777216:
+                    return
+                value = int(value)
+                low, high = value & 4095, value >> 12
+                if low > high or high > 4094:
+                    return
+                points.append(((low - 2047) / 2047 * scale, (high - 2047) / 2047 * scale))
+        except (KeyError, ValueError, TypeError, OverflowError):
+            return
+        self._wave_parts[page] = points
+        if page == 34:
+            self.peaks = [point for part in range(35) for point in self._wave_parts[part]]
+            self.peaks_path = path
+            self.wave_size = None
+            self._wave_ready = True
+        else:
+            self._request_wave_page(page + 1)
 
     # ---------- drawing ----------
     def refresh_gui(self):
@@ -746,23 +772,7 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
         if not self.processor:
             return
         path = self._path()
-        res, self.result = self.result, None
-        if res is not None:
-            rpath, info, err = res
-            self.loading_path = None
-            if err:
-                logging.warning("Eka Mist widget: can't read %s => %s", rpath, err)
-            if rpath == path:
-                self.peaks, self.peaks_path = (info[3] if info else []), rpath
-                self.wave_size = None
-        if path != self.peaks_path:
-            if self.peaks:
-                self.peaks = None
-                self.wave_size = None
-            if path and self.loading_path is None:
-                self._start_reading(path)
-            elif not path:
-                self.peaks_path = ""
+        self._sync_waveform(path)
         self._follow_page()
         self._draw_tabs()
         self._draw_title()

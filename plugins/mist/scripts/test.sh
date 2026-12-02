@@ -31,3 +31,4 @@ mkdir -p "$ROOT/build_test/presets"
     "$ROOT/samples" "$ROOT/build_test/presets"
 
 python3 "$ROOT/../../tools/check-mist-widget.py"
+python3 "$ROOT/../../tools/check-mist-waveform.py"
