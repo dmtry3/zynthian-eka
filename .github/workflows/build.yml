@@ -65,6 +65,8 @@ jobs:
         run: python3 tools/check-press-widget.py
       - name: Check Prism widget response cache and FX returns
         run: python3 tools/check-prism-widget.py
+      - name: Check Grain Flow widget profile and retained markers
+        run: python3 tools/check-grainflow-widget.py
       - uses: actions/upload-artifact@v4
         with:
           name: eka-lv2-${{ matrix.arch }}

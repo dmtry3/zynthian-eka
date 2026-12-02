@@ -24,8 +24,8 @@
 # widget moves the knobs to the values the plugin shows for the selected stream (outputs sel, cur_*). It waits
 # until the plugin's "sel" matches the Stream knob, so it never copies the values of the previous stream.
 #
-# Zynthian calls update() every 32 ms; the monitors and the drawing are refreshed every UPDATE_PERIOD only,
-# and canvas items are moved, not recreated.
+# The host owns monitor/update scheduling. Header, profile and markers reuse canvas items;
+# only host refreshes sample the level profile, at the buffer's column cadence.
 import logging
 import math
 import time
@@ -37,7 +37,6 @@ from zyngui import zynthian_widget_base
 
 MULTI_INSTANCE = True
 
-UPDATE_PERIOD = 0.08            # s
 STREAMS = 3
 POOL = 48                       # GX_POOL in grain_fx.h
 NGRAINS = 16                    # grain output ports
@@ -73,9 +72,12 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
 
     def __init__(self, parent):
         super().__init__(parent)
-        self.next_update = 0.0
+        self._chrome = {}
+        self._coord_cache = {}
+        self._config_cache = {}
+        self._level_view = None
         self.levels = [0.0] * NCOLS     # level profile, oldest first
-        self.last_sample = 0.0          # when the profile last moved
+        self.last_sample = None          # when the profile last moved
         self.drawn = None               # (width, height) the static items were drawn for
         self.cols = []                  # level profile items
         self.grain_items = []
@@ -110,20 +112,48 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
         self.widget_canvas.bind("<B1-Motion>", self._on_motion)
         self.widget_canvas.bind("<ButtonRelease-1>", self._on_release)
 
-    def update(self):
-        """Zynthian calls this every 32 ms: each call also asks jalv for all monitors. Slow it down."""
-        now = time.monotonic()
-        if now < self.next_update:
-            return
-        self.next_update = now + UPDATE_PERIOD
-        super().update()
+    def _coords(self, item, *coords):
+        if self._coord_cache.get(item) != coords:
+            self.widget_canvas.coords(item, *coords)
+            self._coord_cache[item] = coords
+
+    def _configure(self, item, **options):
+        previous = self._config_cache.setdefault(item, {})
+        changed = {key: value for key, value in options.items() if previous.get(key) != value}
+        if changed:
+            self.widget_canvas.itemconfig(item, **changed)
+            previous.update(changed)
+
+    def _item(self, key, kind, *coords, **options):
+        item = self._chrome.get(key)
+        if item is None:
+            item = getattr(self.widget_canvas, "create_" + kind)(*coords, **options)
+            self._chrome[key] = item
+            self._coord_cache[item] = coords
+            self._config_cache[item] = dict(options)
+        else:
+            self._coords(item, *coords)
+            self._configure(item, **options)
+        return item
+
+    def _clear_canvas(self):
+        self.widget_canvas.delete("all")
+        self._chrome.clear()
+        self._coord_cache.clear()
+        self._config_cache.clear()
+        self._level_view = None
+
+    def _forget_mod_markers(self):
+        for item in (*self.lfo_dots, self.env_bar, self.env_meter):
+            self._coord_cache.pop(item, None)
+            self._config_cache.pop(item, None)
 
     def on_size(self, event):
         if not super().on_size(event):
             return
         self.widget_canvas.grid(row=0, column=0, sticky='news')
         self.drawn = None
-        self.refresh_gui()
+        self.refresh_gui(sample_telemetry=False)
 
     # ---------- plugin access ----------
     def _zval(self, sym, default):
@@ -274,28 +304,29 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
         return x1 - (x1 - x0) * min(max(seconds_back / span, 0.0), 1.0)
 
     # ---------- drawing ----------
-    def refresh_gui(self):
+    def refresh_gui(self, sample_telemetry=True):
         if not self.processor:
             return
         self._sync_faces()
+        if sample_telemetry:
+            self._sample_levels()
         c = self.widget_canvas
         size = (self.width, self.height, self.view)
         if self.view == 1:
             if self.drawn != size:
                 self.drawn = size
-                c.delete("all")
+                self._clear_canvas()
                 self.tab_view = None
                 self.top_view = self.bottom_view = self.offset_view = self.mod_view = None
                 self.cols, self.grain_items, self.lfo_dots = [], [], []
                 self.env_bar = self.env_bar_box = self.env_meter = self.env_meter_box = None
                 self.bottom_boxes = {}
             self._draw_top()
-            self._sample_levels()
             self._draw_mod()
             return
         if self.drawn != size:
             self.drawn = size
-            c.delete("all")
+            self._clear_canvas()
             self.tab_view = None
             self.mod_boxes = []
             self.cols, self.grain_items = [], []
@@ -326,7 +357,6 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
             return
         self.tab_view = view
         c = self.widget_canvas
-        c.delete("tabs")
         bfs = self._btn_font_size()
         width = self._tab_w()
         height = (max(self.height, 60) - 12) / 3.0
@@ -337,11 +367,11 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
             on = bool(mask & (1 << i))
             col = STREAM_COLORS[i] if on else DIM
             selected = i + 1 == stream
-            c.create_rectangle(x0, y0, x1, y1, outline=col, width=2 if selected else 1,
+            self._item(("tab_rect", i), "rectangle", x0, y0, x1, y1, outline=col, width=2 if selected else 1,
                                fill=col if selected else "", tags="tabs")
             label = str(i + 1) if on else "%d\noff" % (i + 1)
             font = self._fit_font("off" if not on else str(i + 1), width - 8, bfs)
-            c.create_text((x0 + x1) / 2, (y0 + y1) / 2,
+            self._item(("tab_text", i), "text", (x0 + x1) / 2, (y0 + y1) / 2,
                           text=label, font=font,
                           fill=("#000000" if on else zynthian_gui_config.color_tx) if selected else col, tags="tabs")
             self.tab_boxes.append((x0, y0, x1, y1))
@@ -358,7 +388,6 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
             return
         self.top_view = view
         c = self.widget_canvas
-        c.delete("top")
         fs = self._font_size()
         bfs = self._btn_font_size()
         hh = self._header_h()
@@ -368,24 +397,27 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
         mw = max(68, min(110, int(avail * 0.22)))
         self.freeze_box = (fx0, fx0 + fw)
         ftext = "Frz %d%%" % amount
-        c.create_rectangle(fx0, 2, fx0 + fw, hh - 2, outline=FREEZE_COLOR, fill=(FREEZE_COLOR if frozen else ""), tags="top")
-        c.create_text(fx0 + fw / 2, hh / 2, text=ftext, font=self._fit_font(ftext, fw - 10, bfs),
+        self._item("freeze_rect", "rectangle", fx0, 2, fx0 + fw, hh - 2, outline=FREEZE_COLOR, fill=(FREEZE_COLOR if frozen else ""), tags="top")
+        self._item("freeze_text", "text", fx0 + fw / 2, hh / 2, text=ftext, font=self._fit_font(ftext, fw - 10, bfs),
                       fill=("#000000" if frozen else FREEZE_COLOR), tags="top")
         mx0 = fx0 + fw + 6
         self.mod_box = (mx0, mx0 + mw)
         on = self.view == 1
-        c.create_rectangle(mx0, 2, mx0 + mw, hh - 2, outline=LFO_COLORS[0], fill=(LFO_COLORS[0] if on else ""), tags="top")
-        c.create_text(mx0 + mw / 2, hh / 2, text="Mod", font=self._fit_font("Mod", mw - 10, bfs),
+        self._item("mod_rect", "rectangle", mx0, 2, mx0 + mw, hh - 2, outline=LFO_COLORS[0], fill=(LFO_COLORS[0] if on else ""), tags="top")
+        self._item("mod_text", "text", mx0 + mw / 2, hh / 2, text="Mod", font=self._fit_font("Mod", mw - 10, bfs),
                       fill=("#000000" if on else LFO_COLORS[0]), tags="top")
         small = (zynthian_gui_config.font_family, max(7, fs - 2))
         right = "%s · %d/%d" % (title, active, POOL) if title else "%d/%d" % (active, POOL)
-        c.create_text(max(self.width, 80) - 4, hh / 2, text=right, anchor="e", font=small,
+        self._item("top_status", "text", max(self.width, 80) - 4, hh / 2, text=right, anchor="e", font=small,
                       fill=zynthian_gui_config.color_tx_off, tags="top")
 
     def _sample_levels(self):
         """Keep the level profile going (also while the mod page is shown)."""
         frozen = self._zval("freeze", 0) >= 0.5 or self._zval("freeze_amount", 0) >= 100
         now = time.monotonic()
+        if self.last_sample is None:
+            self.last_sample = now
+            return
         # one column per (buffer / NCOLS) seconds: the profile scrolls at the speed of the buffer
         step = self._buffer_s() / float(NCOLS)
         pk = min(max(self._mon("peak", 0.0), 0.0), 1.0)
@@ -397,23 +429,28 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
         elif now - self.last_sample >= step:
             n = min(int((now - self.last_sample) / step), NCOLS)
             self.levels = self.levels[n:] + [pk] * n
-            self.last_sample += n * step
+            # Discard elapsed columns beyond the visible buffer instead of slowly
+            # catching up from process uptime or a long-hidden screen.
+            self.last_sample = now - ((now - self.last_sample) % step)
 
     def _draw_levels(self):
-        self._sample_levels()
         frozen = self._zval("freeze", 0) >= 0.5 or self._zval("freeze_amount", 0) >= 100
         x0, y0, x1, y1 = self._area()
         mid, half = (y0 + y1) / 2.0, (y1 - y0) / 2.0 - 2
         w = (x1 - x0) / float(NCOLS)
         loop = self._mon("freeze_phase", -1) >= 0
         col = FROZEN_LEVEL_COLOR if frozen and not loop else LEVEL_COLOR
+        view = (x0, y0, x1, y1, col, tuple(self.levels))
+        if view == self._level_view:
+            return
+        self._level_view = view
         c = self.widget_canvas
         lw = max(1, int(w))
         for i, item in enumerate(self.cols):
             h = max(1.0, self.levels[i] ** 0.5 * half)   # square root: quiet input still shows
             x = x0 + (i + 0.5) * w
-            c.coords(item, x, mid - h, x, mid + h)
-            c.itemconfig(item, fill=col, width=lw)
+            self._coords(item, x, mid - h, x, mid + h)
+            self._configure(item, fill=col, width=lw)
 
     def _draw_offset(self):
         s = self._stream()
@@ -432,10 +469,10 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
         x0, y0, x1, y1 = self._area()
         c = self.widget_canvas
         xo = self._x_of(max(off, minoff))
-        c.coords("offset", xo, y0 + 1, xo, y1 - 1)
-        c.itemconfig("offset", fill=STREAM_COLORS[s - 1])
+        self._coords("offset", xo, y0 + 1, xo, y1 - 1)
+        self._configure("offset", fill=STREAM_COLORS[s - 1])
         xm = self._x_of(minoff)
-        c.coords("minoff", xm, y0 + 1, x1, y1 - 1)
+        self._coords("minoff", xm, y0 + 1, x1, y1 - 1)
 
     def _draw_grains(self):
         x0, y0, x1, y1 = self._area()
@@ -447,7 +484,7 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
         for i, item in enumerate(self.grain_items):
             v = self._mon("grain%d" % (i + 1), -1)
             if v < 0:
-                c.itemconfig(item, state="hidden")
+                self._configure(item, state="hidden")
                 continue
             s = min(int(v), STREAMS - 1)
             back = (v - int(v)) * 20.0
@@ -456,8 +493,8 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
             pitch = min(max(pitch, -MAX_PITCH), MAX_PITCH)
             x = self._x_of(back)
             y = mid - pitch / MAX_PITCH * half
-            c.coords(item, x - gw / 2, y - gh / 2, x + gw / 2, y + gh / 2)
-            c.itemconfig(item, fill=STREAM_COLORS[s], state="normal")
+            self._coords(item, x - gw / 2, y - gh / 2, x + gw / 2, y + gh / 2)
+            self._configure(item, fill=STREAM_COLORS[s], state="normal")
 
     def _draw_bottom(self):
         shape = min(max(self._zval("shape", 0), 0), 1)
@@ -594,6 +631,7 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
         bfs = self._btn_font_size()
         if view != self.mod_view:
             self.mod_view = view
+            self._forget_mod_markers()
             c.delete("mod")
             self.mod_boxes = []
             self.lfo_dots = []
@@ -759,14 +797,14 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
                 y = mid - amp * v
             x = lx1 - 14
             r = 5
-            c.coords(dot, x - r, y - r, x + r, y + r)
+            self._coords(dot, x - r, y - r, x + r, y + r)
         ev = min(max(self._mon("env", 0.0), 0.0), 1.0)
         if self.env_bar and self.env_bar_box:
             bx0, by0, bx1, by1 = self.env_bar_box
-            c.coords(self.env_bar, bx0 + 1, by1 - 1 - (by1 - by0 - 2) * ev, bx1 - 1, by1 - 1)
+            self._coords(self.env_bar, bx0 + 1, by1 - 1 - (by1 - by0 - 2) * ev, bx1 - 1, by1 - 1)
         if self.env_meter and self.env_meter_box:
             mx0, my0, mx1, my1 = self.env_meter_box
-            c.coords(self.env_meter, mx0, my0, mx0 + (mx1 - mx0) * ev, my1)
+            self._coords(self.env_meter, mx0, my0, mx0 + (mx1 - mx0) * ev, my1)
 
     # ---------- touch ----------
     def _hit(self, event):
@@ -832,7 +870,7 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
             self.press = None
             self.last_tap = (None, 0.0)
             self.bottom_view = self.mod_view = None
-            self.refresh_gui()
+            self.refresh_gui(sample_telemetry=False)
             return
         self.last_tap = (sym, now)
         start = event.y if kind in ("cell", "rate", "env_time", "env_sens", "note") else event.x
@@ -921,4 +959,4 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
             b = self._buffer_s() + (1 if name == "buf+" else -1)
             self._zset("buffer", min(max(b, BUFFER_MIN), BUFFER_MAX))
         self.top_view = self.bottom_view = None
-        self.refresh_gui()
+        self.refresh_gui(sample_telemetry=False)

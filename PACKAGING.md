@@ -155,6 +155,11 @@ combinations, response/idle caches and stable host/preview positions between sam
 Meter changes reuse cached curves. FX springs run through host refreshes; active
 returns finish on hide while HOLD and FX Smooth values stay unchanged.
 
+`python3 tools/check-grainflow-widget.py` covers Grain Flow stream synchronization,
+presets/gestures, retained headers and moving markers, idle/frozen profiles, timing
+after long gaps, looping capture, both Mod panels and the host visibility lifecycle.
+Touch redraws do not sample the profile; deleted Mod markers release their caches.
+
 ### Host limitation: first user bank
 
 The current Tomita `zynthian_engine_jalv.create_user_bank()` opens the user's manifest before

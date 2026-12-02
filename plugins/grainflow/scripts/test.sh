@@ -16,4 +16,4 @@ gcc $OPT -Wall -Wextra $LV2_CFLAGS -o "$ROOT/build_test/test_plugin" "$ROOT/test
 cd "$ROOT/build_test"
 ./test_core "${STRESS:-30}"
 ./test_plugin "$ROOT/build/eka-grainflow.lv2/eka_grainflow.so" "$ROOT/build/eka-grainflow.lv2/presets.ttl"
-python3 "$ROOT/test/widget_check.py"
+python3 "$ROOT/../../tools/check-grainflow-widget.py"

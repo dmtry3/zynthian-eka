@@ -69,6 +69,12 @@ On first installation, refresh the LV2 plugin list and enable the plugin in webc
 
 ## Controls
 
+The host drives monitor updates. Stream tabs and the header reuse their canvas
+items; level columns, grains and LFO/envelope markers send only changed geometry
+or appearance to Tk. Constant and frozen data stays idle. The profile samples at
+the buffer's column cadence, independently of touch redraws, and catches up in one
+refresh after a long-hidden screen.
+
 Zynthian's processor bypass crossfades to the unprocessed stereo input in about 10 ms.
 The grain engine, recording buffer and modulation keep running, so returning to inline preserves their timing.
 Presets saved before this control existed default to inline.
