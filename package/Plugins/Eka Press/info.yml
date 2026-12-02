@@ -1,10 +1,10 @@
 title: "Eka Press"
-version: "1.1"
+version: "1.1.2"
 icon: "Art/eka_press.png"
 author: "dmtry3"
 license: "GPL-3.0-or-later"
 source_url: "https://github.com/dmtry3/zynthian-eka.git"
-size: "119 KB"
+size: "118 KB"
 content: "zynthian-plugins/lv2/eka-press.lv2"
 description: "Single-band live compressor.<br/>
 

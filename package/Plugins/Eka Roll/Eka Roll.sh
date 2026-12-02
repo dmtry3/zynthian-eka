@@ -4,7 +4,7 @@ source "$ZYNTHIAN_DIR/zynthian-packages/zynpackage_lib.sh"
 
 PACKAGE_TYPE="lv2_plugin"
 GITHUB="dmtry3/zynthian-eka"
-VERSION="1.1"
+VERSION="1.1.2"
 SYMBOL="eka-roll"
 PLUGIN_URI="http://dmtry3.github.io/zynthian-eka/roll"
 

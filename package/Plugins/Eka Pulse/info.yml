@@ -1,10 +1,10 @@
 title: "Eka Pulse"
-version: "1.1"
+version: "1.1.2"
 icon: "Art/eka_pulse.png"
 author: "dmtry3"
 license: "GPL-3.0-or-later"
 source_url: "https://github.com/dmtry3/zynthian-eka.git"
-size: "392 KB"
+size: "396 KB"
 content: "zynthian-plugins/lv2/eka-pulse.lv2"
 description: "Rhythmic multi-effect shaper.<br/>
 

@@ -1,10 +1,10 @@
 title: "Eka Mist"
-version: "1.1"
+version: "1.1.2"
 icon: "Art/eka_mist.png"
 author: "dmtry3"
 license: "GPL-3.0-or-later"
 source_url: "https://github.com/dmtry3/zynthian-eka.git"
-size: "31.2 MB"
+size: "31.3 MB"
 content: "zynthian-plugins/lv2/eka-mist.lv2"
 description: "Granular sampler.<br/>
 
