@@ -1,7 +1,19 @@
 @prefix lv2:  <http://lv2plug.in/ns/lv2core#> .
+@prefix pset: <http://lv2plug.in/ns/ext/presets#> .
 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
 
 <http://dmtry3.github.io/zynthian-eka/tape>
     a lv2:Plugin ;
     lv2:binary <eka_tape.so> ;
     rdfs:seeAlso <eka_tape.ttl> .
+
+<http://dmtry3.github.io/zynthian-eka/tape#bank_factory>
+    a pset:Bank ;
+    lv2:appliesTo <http://dmtry3.github.io/zynthian-eka/tape> ;
+    rdfs:label "Factory" .
+
+<http://dmtry3.github.io/zynthian-eka/tape#preset_init>
+    a pset:Preset ;
+    lv2:appliesTo <http://dmtry3.github.io/zynthian-eka/tape> ;
+    rdfs:label "Init" ;
+    rdfs:seeAlso <presets.ttl> .

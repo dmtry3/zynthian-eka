@@ -2887,9 +2887,11 @@ void Looper::session_step() {
       if (req || fz || pool_state_ != PS_IDLE) return;
       load_seen_ = g;
       // та же сессия, звук с её сохранения или загрузки не менялся (Zynthian грузит пресет сам сразу
-      // после сохранения и при листании списка): грузить нечего
-      if (load_id_.load(std::memory_order_relaxed) == cur_id_.load(std::memory_order_relaxed) &&
-          edit_epoch_ == saved_epoch_.load(std::memory_order_relaxed))
+      // после сохранения и при листании списка), или пустой Init на уже пустом лупере: грузить нечего
+      const uint64_t lid = load_id_.load(std::memory_order_relaxed);
+      const uint64_t cid = cur_id_.load(std::memory_order_relaxed);
+      if ((lid == 0 && cid == 0 && !has_content()) ||
+          (lid == cid && edit_epoch_ == saved_epoch_.load(std::memory_order_relaxed)))
         return;
       sess_status_.store(SS_LOADING, std::memory_order_relaxed);
       sess_done_.store(0, std::memory_order_relaxed);

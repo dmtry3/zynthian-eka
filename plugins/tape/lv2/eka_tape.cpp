@@ -1394,6 +1394,12 @@ LV2_State_Status restore(LV2_Handle h, LV2_State_Retrieve_Function retrieve, LV2
     } else if (v && type == pl->u.atom_Float && size == sizeof(float)) {
       val[i] = *static_cast<const float*>(v);
       has[i] = true;
+    } else if (v && type == pl->u.atom_Double && size == sizeof(double)) {
+      val[i] = (float)*static_cast<const double*>(v);
+      has[i] = true;
+    } else if (v && type == pl->u.atom_Long && size == sizeof(int64_t)) {
+      val[i] = (float)*static_cast<const int64_t*>(v);
+      has[i] = true;
     }
   }
   size_t size = 0;
@@ -1422,11 +1428,33 @@ LV2_State_Status restore(LV2_Handle h, LV2_State_Retrieve_Function retrieve, LV2
     }
   } else {
     const void* iv = retrieve(sh, pl->u.sess_id, &size, &type, &flags);
-    if (!iv || type != pl->u.atom_Long || size != sizeof(int64_t) || dir.empty()) {
+    int64_t sid = -1;
+    bool has_sid = false;
+    if (iv && type == pl->u.atom_Long && size == sizeof(int64_t)) {
+      sid = *static_cast<const int64_t*>(iv);
+      has_sid = true;
+    } else if (iv && type == pl->u.atom_Int && size == sizeof(int32_t)) {
+      sid = *static_cast<const int32_t*>(iv);
+      has_sid = true;
+    }
+    if (has_sid && sid == 0) {
+      // Пустая сессия (заводской пресет Init): сбросить настройки и очистить все лупы.
+      post_params(pl, val, has);
+      SessionDesc empty;
+      empty.id = 0;
+      empty.sr = pl->sr;
+      empty.grid = grid_n(has[PR_GRID] ? val[PR_GRID] : kParams[PR_GRID].def);
+      empty.part = 0;
+      empty.active = 0;
+      for (int p = 0; p < empty.grid; ++p) empty.t[p * empty.grid].locked = true;
+      lp->session_load(empty, "");
+      return LV2_STATE_SUCCESS;
+    }
+    if (!has_sid || dir.empty()) {
       post_params(pl, val, has);  // только настройки: лупы не трогаем
       return LV2_STATE_SUCCESS;
     }
-    const uint64_t id = (uint64_t)*static_cast<const int64_t*>(iv);
+    const uint64_t id = (uint64_t)sid;
     if (saving_id(pl, id)) {
       // Zynthian загружает пресет сразу после сохранения: звук ещё пишется, и это он и есть
       post_params(pl, val, has);
