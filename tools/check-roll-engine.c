@@ -108,6 +108,7 @@ static void make_loop(void) {
 typedef struct {
   uint8_t loop_buf[65536]; size_t loop_sz; uint32_t loop_type;
   int32_t sslot; int has_sslot;
+  int32_t sync, grid, rec_trig; int has_sync, has_grid, has_rec_trig;
 } MockState;
 
 static LV2_State_Status mock_store(LV2_State_Handle h, uint32_t key, const void* val,
@@ -122,6 +123,9 @@ static LV2_State_Status mock_store(LV2_State_Handle h, uint32_t key, const void*
     m->sslot = *(const int32_t*)val; m->has_sslot = 1;
     return LV2_STATE_SUCCESS;
   }
+  if (key == L->par_sync && sz >= 4) { m->sync = *(const int32_t*)val; m->has_sync = 1; return LV2_STATE_SUCCESS; }
+  if (key == L->par_grid && sz >= 4) { m->grid = *(const int32_t*)val; m->has_grid = 1; return LV2_STATE_SUCCESS; }
+  if (key == L->par_rec_trig && sz >= 4) { m->rec_trig = *(const int32_t*)val; m->has_rec_trig = 1; return LV2_STATE_SUCCESS; }
   unexpected_state_keys++;
   return LV2_STATE_SUCCESS;
 }
@@ -140,6 +144,9 @@ static const void* mock_retrieve(LV2_State_Handle h, uint32_t key, size_t* sz,
     if (type) *type = L->atom_Int;
     return &m->sslot;
   }
+  if (key == L->par_sync && m->has_sync) { if (sz) *sz = 4; if (type) *type = L->atom_Int; return &m->sync; }
+  if (key == L->par_grid && m->has_grid) { if (sz) *sz = 4; if (type) *type = L->atom_Int; return &m->grid; }
+  if (key == L->par_rec_trig && m->has_rec_trig) { if (sz) *sz = 4; if (type) *type = L->atom_Int; return &m->rec_trig; }
   return NULL;
 }
 
@@ -657,6 +664,106 @@ int main(int argc, char** argv) {
   set_patch(L->view_page_urid,-1);
   check("sequencer export reads same frozen musical snapshot",((Ev*)(L->viz+1))[0].d1==60 && L->viz->transp[0]==3 && L->viz->vel[0]==75);
   check("run/patch/snapshot paths allocate no RT heap",heap_calls==0);
+
+  /* ---- Free transport (Sync=Free), Grid=Free, Launch=Free, Rec Start=1st Note, State & Slot Thumbnails ---- */
+  {
+    /* Stop JACK transport first */
+    begin_block(); position(0, 0, 0); end_block_run();
+    run_secs(0.2);
+    check("JACK stopped -> not advancing in JACK sync", outv[O_RUN] == 0.0f);
+
+    /* Enable Sync=Free: clock advances even while JACK is stopped */
+    set_patch(L->par_sync, 1);
+    double clk_before = L->clk;
+    run_secs(0.2);
+    check("Sync=Free advances clock with JACK stopped", outv[O_RUN] == 1.0f && L->clk > clk_before + 100.0);
+
+    /* Launch=Free + Length=Free: immediate rec start/stop with arbitrary non-bar length */
+    do_clear(L);
+    ctl[I_LENGTH] = 0; ctl[I_LAUNCH] = 0;
+    run_cmd(L, C_REC);
+    check("Launch=Free starts recording immediately", L->state == ST_REC);
+    run_secs(0.37);
+    /* JACK start/stop while recording in Sync=Free must NOT abort recording */
+    begin_block(); position(1, 0, 0); end_block_run();
+    begin_block(); position(0, 0, 0); end_block_run();
+    run_secs(0.15);
+    check("Sync=Free ignores JACK Start/Stop during recording", L->state == ST_REC);
+    run_cmd(L, C_REC);
+    check("Launch=Free finishes recording immediately with arbitrary length",
+          L->state == ST_PLAY && L->loop_len > 0 && (L->loop_len % (4 * PPQN)) != 0);
+
+    /* Rec Start = 1st Note */
+    do_clear(L);
+    set_patch(L->par_rec_trig, 1);
+    run_cmd(L, C_REC);
+    check("Rec Start=1st Note arms with arm_clk < 0", L->state == ST_ARM_REC && L->arm_clk < 0);
+    run_secs(0.2);
+    check("Rec Start=1st Note stays armed until MIDI note arrives", L->state == ST_ARM_REC);
+    {
+      begin_block();
+      uint8_t msg[3] = { 0x90, 64, 100 };
+      lv2_atom_forge_frame_time(&forge, 0);
+      lv2_atom_forge_atom(&forge, 3, L->midi_Event);
+      lv2_atom_forge_write(&forge, msg, 3);
+      end_block_run();
+    }
+    check("First MIDI note starts recording at tick 0 without duplicating note",
+          L->state == ST_REC && L->nlayers == 1 && L->layers[0].n == 1 && L->layers[0].ev[0].tick == 0 && L->layers[0].ev[0].d1 == 64);
+    run_secs(0.25);
+    run_cmd(L, C_REC);
+    check("1st Note loop closes cleanly", L->state == ST_PLAY && L->layers[0].ev[0].dur > 0);
+
+    /* Short free loop Half */
+    uint32_t len_before = L->loop_len;
+    run_cmd(L, C_HALF);
+    check("Half works on short free loop", L->loop_len == len_before / 2);
+
+    /* State save/restore of sync, grid, rec_trig */
+    set_patch(L->par_grid, 1);
+    const LV2_State_Interface* si = (const LV2_State_Interface*)extension_data(LV2_STATE__interface);
+    MockState ms; memset(&ms, 0, sizeof ms);
+    si->save(L, mock_store, &ms, 0, NULL);
+    check("state_save persists sync, grid, rec_trig",
+          ms.has_sync && ms.sync == 1 && ms.has_grid && ms.grid == 1 && ms.has_rec_trig && ms.rec_trig == 1);
+    set_patch(L->par_sync, 0); set_patch(L->par_grid, 0); set_patch(L->par_rec_trig, 0);
+    si->restore(L, mock_retrieve, &ms, 0, NULL);
+    check("state_restore restores sync, grid, rec_trig",
+          L->sync_mode == 1 && L->grid_mode == 1 && L->rec_trig == 1);
+
+    /* Worker slot thumbnail generation and monitor transfer (pages 4990..4992) */
+    char tdir[] = "/tmp/eka_roll_thumbXXXXXX";
+    if (mkdtemp(tdir)) {
+      snprintf(L->dir, sizeof L->dir, "%s", tdir);
+      L->sel_slot = 2;
+      run_cmd(L, C_SAVE);
+      wait_worker();
+      set_patch(L->view_page_urid, -2);
+      rt = 1; publish_view(L); rt = 0;
+      uint32_t tver = (uint32_t)packet[42];
+      check("live metadata advertises slot thumbnail version in v[42]", tver > 0);
+      uint8_t tbuf[THUMB_PAGES * 141];
+      memset(tbuf, 0, sizeof tbuf);
+      for (int p = 0; p < THUMB_PAGES; p++) {
+        set_patch(L->view_page_urid, THUMB_PAGE_BASE + p);
+        rt = 1; publish_view(L); rt = 0;
+        for (int i = 0; i < 47; i++) {
+          uint32_t word = (uint32_t)packet[5 + i];
+          tbuf[p * 141 + i * 3 + 0] = (uint8_t)(word & 0xFF);
+          tbuf[p * 141 + i * 3 + 1] = (uint8_t)((word >> 8) & 0xFF);
+          tbuf[p * 141 + i * 3 + 2] = (uint8_t)((word >> 16) & 0xFF);
+        }
+      }
+      SlotThumbs dec;
+      memcpy(&dec, tbuf, sizeof dec);
+      int any_cell = 0;
+      for (int c = 0; c < THUMB_COLS; c++) if (dec.cells[1][c]) any_cell = 1;
+      check("slot 2 thumbnail transferred via pages 4990..4992 with note pixels",
+            dec.ver == tver && (dec.mask & (1u << 1)) && any_cell);
+      char sp[320]; slot_path(L, 2, sp, sizeof sp); remove(sp); rmdir(tdir);
+    }
+    check("new free/thumb paths allocate no RT heap", heap_calls == 0);
+  }
 
   cleanup(L);
   printf("%d failed\n", fails);

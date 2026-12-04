@@ -101,6 +101,17 @@ typedef struct {
 } UiIn;
 #define UIIN_MAGIC 0x55494E31u
 #define UIIN_OFF (VIZ_CC_OFF + sizeof(VizCc))
+#define THUMB_COLS 24
+#define THUMB_PAGE_BASE 4990
+#define THUMB_PAGES 3
+
+typedef struct {
+  uint32_t ver;
+  uint16_t mask;
+  uint8_t pad[2];
+  uint8_t beats[16];
+  uint8_t cells[16][THUMB_COLS];
+} SlotThumbs;
 
 static const char* const ui_names[28] = {"qmask", "redo", "ccm1", "ccm2", "ccm3", "ccm4", "ccm5", "ccm6", "ccm7", "ccm8", "shift", "ndel_layer", "ndel_tick", "ndel_pitch", "ndel", "lmute_layer", "lmute", "cc_sel", "qswing", "nadd_layer", "nadd_tick", "nadd_dur", "nadd_pitch", "nadd", "lrev_layer", "lrev", "shift_step", "version"};
 typedef struct {
@@ -114,13 +125,15 @@ typedef struct {
   LV2_URID midi_Event, atom_Object, atom_Float, atom_Double, atom_Long, atom_Int;
   LV2_URID time_Position, time_bar, time_barBeat, time_bpm, time_speed, time_bpb;
   LV2_URID patch_Set, patch_property, patch_value, atom_URID, par_sslot;
+  LV2_URID par_sync, par_grid, par_rec_trig;
   LV2_URID atom_Chunk, st_loop;
 
   double sr, clk, bpm;
   int bpb;
   uint64_t samples;
   uint32_t nframes, cur_frame;
-  int rolling, stop_pending, stop_has_pos;
+  int rolling, jack_rolling, stop_pending, stop_has_pos;
+  int sync_mode, grid_mode, rec_trig;
   int undo_down;
   uint64_t undo_at;
   uint64_t stop_deadline;
@@ -197,6 +210,9 @@ typedef struct {
   atomic_int export_status;
   double export_bpm; int export_bpb;
   atomic_int req, req_slot, quit, load_state, state_load, wmsg, slot_mask;
+  SlotThumbs thumbs[2];
+  atomic_int thumbs_idx;
+  atomic_uint thumbs_ver;
   char dir[256];
 } Looper;
 
@@ -221,7 +237,8 @@ static double bar_ticks(const Looper* L) { return (double)L->bpb * PPQN; }
 static int is_armed(const Looper* L) {
   return L->state == ST_ARM_REC || L->state == ST_ARM_STOP || L->state == ST_ARM_PLAY;
 }
-static int advancing(const Looper* L) { return L->rolling && !L->stop_pending; }
+static int advancing(const Looper* L) { return L->sync_mode == 1 || (L->rolling && !L->stop_pending); }
+static int free_launch(const Looper* L) { return L->grid_mode == 1 || (int)(*L->ctl[I_LAUNCH] + 0.5f) == 0; }
 static int msg_len(uint8_t st) { uint8_t t = st & 0xF0; return (t == 0xC0 || t == 0xD0) ? 2 : 3; }
 static void post_msg(Looper* L, int code) { L->msg_seq = (L->msg_seq + 1) % 1000; L->msg_code = code; }
 
@@ -393,9 +410,93 @@ static void hist_edit(Looper* L, int kind) {
 static void slot_path(const Looper* L, int slot, char* out, size_t sz) {
   snprintf(out, sz, "%s/slot%02d.mlp", L->dir, slot);
 }
+static void scan_slot_thumb(const char* path, uint8_t* out_beats, uint8_t cells[THUMB_COLS]) {
+  FILE* f = fopen(path, "rb");
+  if (!f) return;
+  uint32_t magic = 0, len = 0, nl = 0;
+  if (fread(&magic, 4, 1, f) != 1 || fread(&len, 4, 1, f) != 1 || fread(&nl, 4, 1, f) != 1 ||
+      (magic != 0x4D4C5032u && magic != 0x4D4C5033u) || len < 1 || nl < 1 || nl > MAX_LAYERS) {
+    fclose(f);
+    return;
+  }
+  uint32_t bt = (len + PPQN / 2) / PPQN;
+  if (bt < 1) bt = 1;
+  if (bt > 255) bt = 255;
+  *out_beats = (uint8_t)bt;
+
+  int min_p = 127, max_p = 0, any_unmuted = 0;
+  int all_min = 127, all_max = 0, any_all = 0;
+  for (uint32_t i = 0; i < nl; i++) {
+    uint32_t mu = 0, n = 0;
+    if (fread(&mu, 4, 1, f) != 1 || fread(&n, 4, 1, f) != 1 || n > MAX_EVENTS) { fclose(f); return; }
+    int muted = (mu & 1) ? 1 : 0;
+    int tr = (int)(int8_t)((mu >> 8) & 0xFF);
+    for (uint32_t j = 0; j < n; j++) {
+      Ev e;
+      if (fread(&e, sizeof(Ev), 1, f) != 1) { fclose(f); return; }
+      if ((e.st & 0xF0) == 0x90 && e.dur > 0) {
+        int p = (int)e.d1 + tr;
+        if (p < 0) p = 0;
+        if (p > 127) p = 127;
+        if (p < all_min) all_min = p;
+        if (p > all_max) all_max = p;
+        any_all = 1;
+        if (!muted) {
+          if (p < min_p) min_p = p;
+          if (p > max_p) max_p = p;
+          any_unmuted = 1;
+        }
+      }
+    }
+  }
+  if (!any_all) { fclose(f); return; }
+  int use_muted = !any_unmuted;
+  if (use_muted) { min_p = all_min; max_p = all_max; }
+  int span = max_p - min_p;
+  if (fseek(f, 12, SEEK_SET) != 0) { fclose(f); return; }
+  for (uint32_t i = 0; i < nl; i++) {
+    uint32_t mu = 0, n = 0;
+    if (fread(&mu, 4, 1, f) != 1 || fread(&n, 4, 1, f) != 1 || n > MAX_EVENTS) break;
+    int muted = (mu & 1) ? 1 : 0;
+    int tr = (int)(int8_t)((mu >> 8) & 0xFF);
+    for (uint32_t j = 0; j < n; j++) {
+      Ev e;
+      if (fread(&e, sizeof(Ev), 1, f) != 1) { fclose(f); return; }
+      if ((muted && !use_muted) || (e.st & 0xF0) != 0x90 || e.dur == 0) continue;
+      int p = (int)e.d1 + tr;
+      if (p < 0) p = 0;
+      if (p > 127) p = 127;
+      int row = span > 0 ? ((p - min_p) * 7 + span / 2) / span : 3;
+      if (row < 0) row = 0;
+      if (row > 7) row = 7;
+      uint32_t t0 = e.tick % len;
+      uint32_t c0 = (uint32_t)((uint64_t)t0 * THUMB_COLS / len);
+      uint32_t c1 = (uint32_t)((uint64_t)(t0 + e.dur) * THUMB_COLS / len);
+      if (c1 <= c0) c1 = c0 + 1;
+      if (c1 - c0 > THUMB_COLS) c1 = c0 + THUMB_COLS;
+      for (uint32_t c = c0; c < c1; c++) cells[c % THUMB_COLS] |= (uint8_t)(1u << row);
+    }
+  }
+  fclose(f);
+}
+
 static void scan_slots(Looper* L) {
   int m = 0; char p[320];
-  for (int s = 1; s <= 16; s++) { slot_path(L, s, p, sizeof p); if (access(p, F_OK) == 0) m |= 1 << (s - 1); }
+  int nxt = atomic_load_explicit(&L->thumbs_idx, memory_order_relaxed) ^ 1;
+  SlotThumbs* th = &L->thumbs[nxt];
+  memset(th, 0, sizeof *th);
+  for (int s = 1; s <= 16; s++) {
+    slot_path(L, s, p, sizeof p);
+    if (access(p, F_OK) == 0) {
+      m |= 1 << (s - 1);
+      scan_slot_thumb(p, &th->beats[s - 1], th->cells[s - 1]);
+    }
+  }
+  th->mask = (uint16_t)m;
+  uint32_t v = (atomic_load_explicit(&L->thumbs_ver, memory_order_relaxed) % 16777215u) + 1u;
+  th->ver = v;
+  atomic_store_explicit(&L->thumbs_idx, nxt, memory_order_release);
+  atomic_store_explicit(&L->thumbs_ver, v, memory_order_release);
   atomic_store(&L->slot_mask, m);
 }
 static int file_save(Looper* L, int slot) {
@@ -833,17 +934,41 @@ static void fire_action(Looper* L, double at) {
   L->arm_clk = -1;
   if (s == ST_ARM_REC) begin_rec(L, at);
   else if (s == ST_ARM_STOP || s == ST_REC) finish_rec(L, at);
-  else if (s == ST_ARM_PLAY) L->state = ST_PLAY;
+  else if (s == ST_ARM_PLAY) {
+    if (L->arm_kind == 0) L->loop_anchor = at;
+    L->state = ST_PLAY;
+  }
   L->viz_dirty = 1;
 }
 
 static void arm_or_fire(Looper* L, int armstate) {
+  if (armstate == ST_ARM_REC && L->rec_trig == 1) {
+    L->state = ST_ARM_REC;
+    L->arm_kind = 0;
+    L->arm_clk = -1;
+    L->npre = 0;
+    return;
+  }
+  if (free_launch(L)) {
+    if (advancing(L)) {
+      if (armstate == ST_ARM_REC) begin_rec(L, L->clk);
+      else if (armstate == ST_ARM_STOP) finish_rec(L, L->clk);
+      else if (armstate == ST_ARM_PLAY) { L->loop_anchor = L->clk; L->state = ST_PLAY; L->arm_clk = -1; }
+      L->viz_dirty = 1;
+      return;
+    }
+    L->state = armstate;
+    L->arm_kind = 0;
+    L->arm_clk = L->clk;
+    if (armstate == ST_ARM_REC) L->npre = 0;
+    return;
+  }
   int kind = (int)(*L->ctl[I_LAUNCH] + 0.5f);
   if (kind < 1) kind = 2;
   if (kind > 3) kind = 3;
   L->state = armstate;
   L->arm_kind = kind;
-  L->arm_clk = next_boundary(L, kind, !L->rolling);
+  L->arm_clk = next_boundary(L, kind, !advancing(L));
   if (armstate == ST_ARM_REC) L->npre = 0;
 }
 
@@ -853,7 +978,7 @@ static int editable(const Looper* L) {
 }
 
 static void edit_half(Looper* L) {
-  if (!editable(L) || L->loop_len < 2 * PPQN) { post_msg(L, 10); return; }
+  if (!editable(L) || L->loop_len < 120) { post_msg(L, 10); return; }
   hist_edit(L, E_HALF); silence_loop(L); drop_all_open(L);
   uint32_t nl = L->loop_len / 2;
   for (int i = 0; i < L->nlayers; i++) {
@@ -953,9 +1078,13 @@ static void poll_worker(Looper* L) {
   int ls = atomic_load(&L->load_state);
   if (ls == 2) { atomic_store(&L->load_state, 0); post_msg(L, 4); }
   else if (ls == 1 && !L->pending_load) {
+    if (free_launch(L) && advancing(L)) {
+      apply_load(L, L->clk);
+      return;
+    }
     L->pending_load = 1;
-    L->load_kind = (L->loop_len > 0 && (L->state == ST_PLAY || L->state == ST_OVERDUB || L->state == ST_STOP)) ? 3 : 2;
-    L->load_clk = next_boundary(L, L->load_kind, !L->rolling);
+    L->load_kind = free_launch(L) ? 0 : ((L->loop_len > 0 && (L->state == ST_PLAY || L->state == ST_OVERDUB || L->state == ST_STOP)) ? 3 : 2);
+    L->load_clk = L->load_kind == 0 ? L->clk : next_boundary(L, L->load_kind, !advancing(L));
     post_msg(L, 13);
   }
 }
@@ -1526,6 +1655,8 @@ static void advance_to(Looper* L, uint32_t target) {
   }
 }
 
+static void recalc_targets(Looper* L);
+
 /* ---------- LV2 parameter: the selected slot ---------- */
 static void handle_patch_set(Looper* L, const LV2_Atom_Object* obj) {
   const LV2_Atom *prop = NULL, *val = NULL;
@@ -1589,6 +1720,34 @@ static void handle_patch_set(Looper* L, const LV2_Atom_Object* obj) {
     }
     return;
   }
+  if (key == L->par_sync) {
+    int ns = clampi((int)lrint(v), 0, 1);
+    if (ns != L->sync_mode) {
+      L->sync_mode = ns;
+      if (ns == 1) {
+        L->stop_pending = 0;
+      } else {
+        L->rolling = L->jack_rolling;
+        if (!L->rolling) {
+          silence_loop(L);
+          if (L->state == ST_REC || L->state == ST_ARM_STOP) do_clear(L);
+          else recalc_targets(L);
+        }
+      }
+      L->viz_dirty = 1;
+    }
+    return;
+  }
+  if (key == L->par_grid) {
+    int ng = clampi((int)lrint(v), 0, 1);
+    if (ng != L->grid_mode) { L->grid_mode = ng; L->viz_dirty = 1; }
+    return;
+  }
+  if (key == L->par_rec_trig) {
+    int nr = clampi((int)lrint(v), 0, 1);
+    if (nr != L->rec_trig) { L->rec_trig = nr; L->viz_dirty = 1; }
+    return;
+  }
   if (key != L->par_sslot) return;
   int ns = clampi((int)lrint(v), 0, 16);
   if (L->confirm == 3 && ns != L->sel_slot) L->confirm = 0;
@@ -1617,8 +1776,12 @@ static double numv(const Looper* L, const LV2_Atom* a, double def) {
 }
 
 static void recalc_targets(Looper* L) {
-  if (is_armed(L)) { L->arm_clk = next_boundary(L, L->arm_kind, 1); L->npre = 0; }
-  if (L->pending_load) L->load_clk = next_boundary(L, L->load_kind, 1);
+  if (is_armed(L) && L->arm_clk >= 0) {
+    L->arm_clk = L->arm_kind == 0 ? L->clk : next_boundary(L, L->arm_kind, 1);
+    L->npre = 0;
+  }
+  if (L->pending_load)
+    L->load_clk = L->load_kind == 0 ? L->clk : next_boundary(L, L->load_kind, 1);
 }
 
 static void set_clock(Looper* L, double ht) {
@@ -1641,6 +1804,8 @@ static void handle_pos(Looper* L, const LV2_Atom_Object* obj) {
   double ht = has_pos ? (numv(L, bar, 0) * L->bpb + numv(L, bb, 0)) * PPQN : 0;
   if (speed) {
     double s = numv(L, speed, 0);
+    L->jack_rolling = (s != 0);
+    if (L->sync_mode == 1) return;
     if (s == 0) {
       if (L->rolling && !L->stop_pending) {
         L->stop_pending = 1;
@@ -1655,7 +1820,7 @@ static void handle_pos(Looper* L, const LV2_Atom_Object* obj) {
       if (has_pos) set_clock(L, ht);
       if (start && L->state != ST_REC && L->state != ST_ARM_STOP) loop_from_start(L);
     }
-  } else if (has_pos) {
+  } else if (has_pos && L->sync_mode == 0) {
     set_clock(L, ht);
   }
 }
@@ -1680,7 +1845,14 @@ static void handle_midi(Looper* L, const LV2_Atom_Event* ev, uint32_t f) {
   else if (note_off) L->held[ch][d1] = 0;
   else if (type == 0xB0 && (d1 == 123 || d1 == 120)) memset(L->held[ch], 0, 128);
 
-  if (L->state == ST_ARM_REC && advancing(L)) {
+  int started_now = 0;
+  if (L->state == ST_ARM_REC && L->arm_clk < 0 && advancing(L) && note_on) {
+    begin_rec(L, L->clk);
+    L->viz_dirty = 1;
+    started_now = 1;
+  }
+
+  if (L->state == ST_ARM_REC && L->arm_clk >= 0 && advancing(L)) {
     if (note_on && (L->arm_clk - L->clk) <= PREROLL && L->npre < MAX_PRE) {
       Pre* q = &L->pre[L->npre++];
       q->ch = ch; q->p = d1; q->vel = d2; q->closed = 0; q->on_clk = L->clk; q->dur = 0;
@@ -1694,7 +1866,7 @@ static void handle_midi(Looper* L, const LV2_Atom_Event* ev, uint32_t f) {
 
   int recording = advancing(L) &&
                   (L->state == ST_REC || L->state == ST_ARM_STOP || L->state == ST_OVERDUB);
-  if (note_on) { if (recording) rec_note_on(L, ch, d1, d2); }
+  if (note_on) { if (recording && !started_now) rec_note_on(L, ch, d1, d2); }
   else if (note_off) close_note(L, ch, d1);
   else if (type == 0xA0 || type == 0xB0 || type == 0xD0 || type == 0xE0) {
     if (type == 0xB0 && (d1 == 123 || d1 == 120)) return;
@@ -1766,6 +1938,20 @@ static void publish_view(Looper* L) {
     v[5] = (float)(used & 65535u); v[6] = (float)(used >> 16);
     v[39] = (float)L->export_sequence; v[40] = (float)atomic_load(&L->export_status);
     v[41] = (float)(clampi(L->ui.shift, -8388607, 8388607) + 8388607);
+    v[42] = (float)(atomic_load_explicit(&L->thumbs_ver, memory_order_acquire) & 16777215u);
+  } else if (L->view_request >= THUMB_PAGE_BASE && L->view_request < THUMB_PAGE_BASE + THUMB_PAGES) {
+    const SlotThumbs* th = &L->thumbs[atomic_load_explicit(&L->thumbs_idx, memory_order_acquire)];
+    const unsigned page = (unsigned)(L->view_request - THUMB_PAGE_BASE);
+    v[2] = (float)(th->ver & 16777215u);
+    v[4] = (float)sizeof(SlotThumbs);
+    for (unsigned i = 0; i < 47; ++i) {
+      uint32_t packed = 0;
+      for (unsigned j = 0; j < 3; ++j) {
+        const size_t at = (size_t)page * 141 + i * 3 + j;
+        if (at < sizeof(SlotThumbs)) packed |= (uint32_t)((const uint8_t*)th)[at] << (8 * j);
+      }
+      v[5 + i] = (float)packed;
+    }
   } else {
     const unsigned page = L->view_request < 0 ? 0u : (unsigned)L->view_request;
     if (!L->view_capture || (size_t)page * 141 >= L->view_size) v[0] = v[52] = -1;
@@ -1837,6 +2023,9 @@ static LV2_Handle instantiate(const LV2_Descriptor* d, double rate, const char* 
   L->atom_URID      = m->map(m->handle, LV2_ATOM__URID);
   L->atom_Chunk     = m->map(m->handle, LV2_ATOM__Chunk);
   L->par_sslot      = m->map(m->handle, LOOPER_URI "#sslot");
+  L->par_sync       = m->map(m->handle, LOOPER_URI "#sync");
+  L->par_grid       = m->map(m->handle, LOOPER_URI "#grid");
+  L->par_rec_trig   = m->map(m->handle, LOOPER_URI "#rec_trig");
   L->st_loop        = m->map(m->handle, LOOPER_URI "#loop");
   L->sr = rate; L->bpm = 120.0; L->bpb = 4;
   L->state = ST_EMPTY; L->arm_clk = -1; L->auto_clk = -1;
@@ -1948,7 +2137,7 @@ static void run(LV2_Handle h, uint32_t n) {
   advance_to(L, n);
   L->samples += n;
 
-  if (L->stop_pending && L->samples >= L->stop_deadline) {
+  if (L->sync_mode == 0 && L->stop_pending && L->samples >= L->stop_deadline) {
     L->stop_pending = 0; L->rolling = 0;
     if (L->stop_has_pos) { L->clk = L->stop_pos; L->stop_has_pos = 0; }
     silence_loop(L);
@@ -2002,6 +2191,12 @@ static LV2_State_Status state_save(LV2_Handle h, LV2_State_Store_Function store,
     int32_t sl = L->sel_slot;
     store(handle, L->par_sslot, &sl, sizeof sl, L->atom_Int, LV2_STATE_IS_POD | LV2_STATE_IS_PORTABLE);
   }
+  if (st == LV2_STATE_SUCCESS) {
+    int32_t sv = L->sync_mode, gv = L->grid_mode, rv = L->rec_trig;
+    store(handle, L->par_sync, &sv, sizeof sv, L->atom_Int, LV2_STATE_IS_POD | LV2_STATE_IS_PORTABLE);
+    store(handle, L->par_grid, &gv, sizeof gv, L->atom_Int, LV2_STATE_IS_POD | LV2_STATE_IS_PORTABLE);
+    store(handle, L->par_rec_trig, &rv, sizeof rv, L->atom_Int, LV2_STATE_IS_POD | LV2_STATE_IS_PORTABLE);
+  }
   return st;
 }
 
@@ -2013,6 +2208,12 @@ static LV2_State_Status state_restore(LV2_Handle h, LV2_State_Retrieve_Function 
   size_t sz = 0; uint32_t type = 0, rflags = 0;
   const void* sptr = retrieve(handle, L->par_sslot, &sz, &type, &rflags);
   if (sptr && sz >= 4 && type == L->atom_Int) L->sel_slot = clampi(*(const int32_t*)sptr, 0, 16);
+  const void* p_sync = retrieve(handle, L->par_sync, &sz, &type, &rflags);
+  L->sync_mode = (p_sync && sz >= 4 && type == L->atom_Int) ? clampi(*(const int32_t*)p_sync, 0, 1) : 0;
+  const void* p_grid = retrieve(handle, L->par_grid, &sz, &type, &rflags);
+  L->grid_mode = (p_grid && sz >= 4 && type == L->atom_Int) ? clampi(*(const int32_t*)p_grid, 0, 1) : 0;
+  const void* p_rt = retrieve(handle, L->par_rec_trig, &sz, &type, &rflags);
+  L->rec_trig = (p_rt && sz >= 4 && type == L->atom_Int) ? clampi(*(const int32_t*)p_rt, 0, 1) : 0;
 
   const void* data = retrieve(handle, L->st_loop, &sz, &type, &rflags);
   if (!data || sz < 12) return LV2_STATE_SUCCESS;   /* older snapshot: let try_autoload load sel_slot */

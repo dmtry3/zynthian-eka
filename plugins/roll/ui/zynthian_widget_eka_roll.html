@@ -4,14 +4,15 @@
 <ul>
 <li><strong>Loop:</strong> arm recording with Rec / Dub, press again to arm its end, then toggle overdub while playing. Play / Stop mutes the loop while its position keeps running.</li>
 <li><strong>Layers:</strong> select, mute or delete a layer. Clear and layer deletion require confirmation.</li>
-<li><strong>Timing:</strong> choose loop length and launch boundary, or halve / double the loop.</li>
+<li><strong>Timing:</strong> choose loop length and launch boundary (including Free for immediate unquantized start/stop), or halve / double the loop.</li>
 <li><strong>Quantize:</strong> choose grid, strength and note starts / ends. Select the affected layers on the widget, then Apply.</li>
 <li><strong>Edit:</strong> preview a layer's transposition and time shift, then Apply. Tap one of its notes to delete it.</li>
-<li><strong>Slots:</strong> tap one of 16 slots, then Load, Save, Delete or Export.</li>
+<li><strong>Slots:</strong> tap one of 16 slots (recorded slots show note thumbnails), then Load, Save, Delete or Export.</li>
+<li><strong>Settings (gear icon, top-right):</strong> switch Transport Sync (JACK / Free), Bar Grid (Bars / Free), Rec Start (Button / 1st Note) and Launch.</li>
 </ul>
 <h2>Reading the widget</h2>
 <p>The piano roll shows notes by layer, a CC lane, loop progress and beat markers. Slots replaces it with the slot map. Short Undo / Redo performs Undo; holding it for half a second performs Redo. Export writes a MIDI file and a Zynthian sequencer pattern.</p>
 
-<p>Roll follows the common JACK transport. Stopping only sequencer scenes while JACK keeps rolling does not stop the loop.</p>
+<p>Roll follows the common JACK transport by default, or runs independently in Free sync mode (ignoring JACK Start/Stop). Stopping only sequencer scenes while JACK keeps rolling does not stop the loop.</p>
 <p>Recorded CC always leave the MIDI output. Other processors' MIDI Learn controls follow them only while this widget is open.</p>
 <p>Loop history loads progressively. Large loops show progress; wait for a fresh view before editing notes. MIDI files export without the widget. Pattern export needs the open widget and the complete loop snapshot, so large patterns can take longer.</p>

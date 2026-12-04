@@ -3,9 +3,17 @@
 Preserve the URI, existing symbols/indices, musical State, recording, layers,
 editing, slots and export features. No new dependencies.
 
-User decision: use common JACK/LV2 transport, as Bloom. Stopping only sequencer
-scenes while JACK continues running does not stop Roll. Remove the zynseq heartbeat;
-MIDI/audio behaviour must not depend on showing the widget.
+User decision: use common JACK/LV2 transport by default, with an optional independent
+Free transport mode (`#sync`: 0 = JACK, 1 = Free) that ignores JACK Start/Stop while
+keeping host BPM/meter. Decouple from the bar grid via `launch = 0` (Free), `#grid`
+(0 = Bars, 1 = Free: immediate start/stop, hides bar grid and metronome, displays
+duration in seconds) and `#rec_trig` (0 = Button, 1 = 1st Note). All three settings are
+persisted in LV2 State and edited via a top-right gear icon Settings overlay (Eka Tape
+style). All widget views use full height. Recorded slots show 24x8 mini piano-roll
+thumbnails computed by the LV2 Worker during `scan_slots` and transferred via optional
+monitor pages `4990..4992` (version advertised in live metadata word `v[42]`).
+Stopping only sequencer scenes while JACK continues running does not stop Roll. Remove
+the zynseq heartbeat; MIDI/audio behaviour must not depend on showing the widget.
 
 Replace mapped snapshot/commands with private per-instance storage and
 bounded paged LV2 monitor/controller exchange; retain exact event data and edits.

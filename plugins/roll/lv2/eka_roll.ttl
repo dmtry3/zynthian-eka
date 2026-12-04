@@ -28,7 +28,10 @@
     lv2:extensionData state:interface, worker:interface ;
     # The slot tapped on the Slots page: an LV2 parameter (patch:Set on midi_in), kept in Zynthian snapshots.
     # Not a notOnGUI port: Zynthian's jalv never passes values of hidden ports to the plugin.
-    patch:writable <http://dmtry3.github.io/zynthian-eka/roll#sslot> ;
+    patch:writable <http://dmtry3.github.io/zynthian-eka/roll#sslot> ,
+                   <http://dmtry3.github.io/zynthian-eka/roll#sync> ,
+                   <http://dmtry3.github.io/zynthian-eka/roll#grid> ,
+                   <http://dmtry3.github.io/zynthian-eka/roll#rec_trig> ;
     lv2:port
     [
         a lv2:InputPort , atom:AtomPort ;
@@ -92,11 +95,11 @@
     ] , [
         a lv2:InputPort , lv2:ControlPort ;
         lv2:index 11 ; lv2:symbol "launch" ; lv2:name "Launch" ;
-        lv2:default 2 ; lv2:minimum 1 ; lv2:maximum 3 ;
+        lv2:default 2 ; lv2:minimum 0 ; lv2:maximum 3 ;
         lv2:portProperty lv2:integer , lv2:enumeration ;
         lv2:displayPriority 30 ; pg:group <http://dmtry3.github.io/zynthian-eka/roll#g_timing> ;
-        lv2:scalePoint [ rdfs:label "Beat" ; rdf:value 1 ] , [ rdfs:label "Bar" ; rdf:value 2 ] ,
-                       [ rdfs:label "Loop" ; rdf:value 3 ] ;
+        lv2:scalePoint [ rdfs:label "Free" ; rdf:value 0 ] , [ rdfs:label "Beat" ; rdf:value 1 ] ,
+                       [ rdfs:label "Bar" ; rdf:value 2 ] , [ rdfs:label "Loop" ; rdf:value 3 ] ;
     ] , [
         a lv2:InputPort , lv2:ControlPort ;
         lv2:index 12 ; lv2:symbol "half" ; lv2:name "Half" ;
@@ -284,6 +287,36 @@
     rdfs:label "Selected slot" ;
     rdfs:range atom:Int ;
     lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/roll#sync>
+    a lv2:Parameter ;
+    lv2:symbol "sync" ;
+    rdfs:label "Transport Sync" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 1 ;
+    lv2:scalePoint [ rdfs:label "JACK" ; rdf:value 0 ] , [ rdfs:label "Free" ; rdf:value 1 ] ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/roll#grid>
+    a lv2:Parameter ;
+    lv2:symbol "grid" ;
+    rdfs:label "Bar Grid" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 1 ;
+    lv2:scalePoint [ rdfs:label "Bars" ; rdf:value 0 ] , [ rdfs:label "Free" ; rdf:value 1 ] ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/roll#rec_trig>
+    a lv2:Parameter ;
+    lv2:symbol "rec_trig" ;
+    rdfs:label "Rec Start" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 1 ;
+    lv2:scalePoint [ rdfs:label "Button" ; rdf:value 0 ] , [ rdfs:label "1st Note" ; rdf:value 1 ] ;
     pprops:notOnGUI true ;
     lv2:portProperty pprops:notOnGUI .
 

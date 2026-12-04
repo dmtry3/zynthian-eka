@@ -190,6 +190,48 @@ for width,height in ((800,300),(480,240),(320,180),(1024,500)):
             check(tuple(canvas.items)==ids,'Roll retains Canvas item IDs')
             monitor[0]['pos']=.5;w.update();check('create' not in canvas.calls and 'delete' not in canvas.calls,'moving playhead reuses topology')
 check(not w.jobs,'Roll creates no polling jobs')
+check(w.rows==4,'Roll uses full widget height')
+# Gear icon opens/closes Settings overlay and segmented toggles update sync/grid/rec_trig/launch.
+w.width,w.height=800,400
+control.zcontrollers=[]
+monitor[0]={'state':0,'run':0,'layers':0,'pos':0.0,'bars':0,'bpm':120,'beat':0,'mute':0,'confirm':0,'slots':0,'msg':0}
+w.update()
+gear_hit=[h for h in w.hits if h[4]=='gear']
+check(bool(gear_hit),'top-right gear icon hit zone exists')
+if gear_hit:
+    gx=(gear_hit[0][0]+gear_hit[0][2])/2; gy=(gear_hit[0][1]+gear_hit[0][3])/2
+    clock[0]+=1.0; w._on_click(types.SimpleNamespace(x=gx,y=gy))
+    check(w.settings_open,'tapping gear opens Settings overlay')
+    sync_free=[h for h in w.hits if h[4]=='sseg' and h[5]==('sync',1)]
+    grid_free=[h for h in w.hits if h[4]=='sseg' and h[5]==('grid',1)]
+    rec_note=[h for h in w.hits if h[4]=='sseg' and h[5]==('rec_trig',1)]
+    check(bool(sync_free) and bool(grid_free) and bool(rec_note),'Settings exposes SYNC, GRID, REC START toggles')
+    if sync_free:
+        clock[0]+=1.0; w._on_click(types.SimpleNamespace(x=(sync_free[0][0]+sync_free[0][2])/2,y=(sync_free[0][1]+sync_free[0][3])/2))
+        check(proc.controllers_dict['sync'].value==1,'tapping SYNC FREE sets sync=1')
+    if grid_free:
+        clock[0]+=1.0; w._on_click(types.SimpleNamespace(x=(grid_free[0][0]+grid_free[0][2])/2,y=(grid_free[0][1]+grid_free[0][3])/2))
+        check(proc.controllers_dict['grid'].value==1,'tapping GRID FREE sets grid=1')
+    if rec_note:
+        clock[0]+=1.0; w._on_click(types.SimpleNamespace(x=(rec_note[0][0]+rec_note[0][2])/2,y=(rec_note[0][1]+rec_note[0][3])/2))
+        check(proc.controllers_dict['rec_trig'].value==1,'tapping REC START 1ST NOTE sets rec_trig=1')
+    clock[0]+=1.0; w._on_click(types.SimpleNamespace(x=gx,y=gy))
+    check(not w.settings_open,'tapping gear again closes Settings overlay')
+# WAIT NOTE text & seconds display in Grid=Free, plus slot note thumbnails.
+monitor[0]={'state':1,'run':1,'layers':1,'pos':0.0,'bars':1.5,'bpm':120,'beat':0,'mute':0,'confirm':0,'slots':1,'msg':0}
+w.update()
+texts=[it.get('text','') for it in w.widget_canvas.canvas.items.values() if it['kind']=='text']
+check(any('WAIT NOTE' in t and 'FREE' in t for t in texts),'WAIT NOTE and FREE shown when armed with 1st Note + Sync Free')
+check(any('3.0 s' in t for t in texts),'Grid=Free displays duration in seconds')
+control.zcontrollers=[Ctrl('sdel')]
+w.slot_thumbs=[None]*16
+w.slot_thumbs[0]=(4,bytes([0x18 if c%4==0 else 0 for c in range(24)]))
+w._thumb_ver=1
+w.update()
+slot_rects=[it for it in w.widget_canvas.canvas.items.values() if it['kind']=='rect' and it.get('fill')=='#141414']
+check(len(slot_rects)>=6,'recorded slot renders mini piano-roll note thumbnails')
+proc.controllers_dict['sync'].set_value(0); proc.controllers_dict['grid'].set_value(0); proc.controllers_dict['rec_trig'].set_value(0)
+control.zcontrollers=[]
 w.undo();check(proc.controllers_dict['undo'].value==1,'Undo pulse starts')
 w.hide();check(proc.controllers_dict['undo'].value==0,'hide ends owned Undo pulse')
 w.show();w.undo();proc.controllers_dict['undo'].value=2;w.hide();check(proc.controllers_dict['undo'].value==2,'hide preserves later external controller value')
