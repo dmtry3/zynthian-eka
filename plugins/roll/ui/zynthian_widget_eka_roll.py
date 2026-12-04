@@ -1855,7 +1855,7 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
                 self._last_lvel = cur_lv
                 self._lvel_ver = self.cache_ver
             bpb = (self.data or {}).get("bpb", 4) or 4
-            fh = self._font(h, 12, 9)
+            fh = self._font(h, 16, 8)
             qg_idx = max(0, min(len(QGRID_TICKS) - 1, int(round(self._zval("qgrid", 0)))))
             st_text = "WAIT NOTE" if (st == 1 and rec_note) else STATES[st]
             if sync_free:
@@ -1870,16 +1870,15 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
                     sel = min(sel, nl - 1)
                 self.edit_sel = sel
                 pend = int(round(self._zval("transp", 0)))
-                c.create_text(int(w * 0.42), row1_cy, anchor="center", tags="dyn",
-                              fill=LAYER_COLORS[max(sel, 0) % 8], text="Layer %d" % (sel + 1), font=fh)
                 if nl > 0:
-                    btn_w = max(40, int(w * 0.105))
-                    rx0, rx1 = int(w * 0.56), int(w * 0.56) + btn_w
+                    btn_w = max(40, int(w * 0.115))
+                    rx0 = w // 2 - btn_w - 3
+                    rx1 = rx0 + btn_w
                     c.create_rectangle(rx0, row1_y0, rx1, row1_y1, outline="#9a9a9a", fill="#252525", tags="dyn")
                     c.create_text((rx0 + rx1) // 2, row1_cy, text="Rev", fill="#ffffff",
                                   tags="dyn", font=self._font(h, 19, 7))
                     self.hits.append((rx0 - 3, row1_y0, rx1 + 3, row1_y1 + 2, "rev", 0))
-                    tx0, tx1 = rx1 + 5, rx1 + 5 + btn_w
+                    tx0, tx1 = rx1 + 6, rx1 + 6 + btn_w
                     c.create_rectangle(tx0, row1_y0, tx1, row1_y1,
                                        outline=("#30d030" if self.trim_mode else "#9a9a9a"),
                                        fill=("#185818" if self.trim_mode else "#252525"), tags="dyn")
@@ -2001,7 +2000,7 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
             if sync_free:
                 st_text = "%s  FREE" % st_text
             c.create_text(8, row1_cy, anchor="w", text=st_text, fill=col, tags="dyn",
-                          font=self._font(h, 12, 9))
+                          font=self._font(h, 16, 8))
             c.create_text(w - 8, row1_cy, anchor="e", tags="dyn", fill=zynthian_gui_config.color_tx,
                           text=f"{info}   {bpm:.0f} BPM", font=self._font(h, 15, 8))
             y0, y1 = row1_y1 + 2, row1_y1 + max(10, int(h * 0.04))
