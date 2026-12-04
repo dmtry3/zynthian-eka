@@ -1939,7 +1939,8 @@ static void update_outputs(Looper* L) {
     else pos = el - floor(el);
   } else if (L->loop_len > 0) {
     bars = L->loop_len / bt;
-    pos = pmod(L->clk - L->loop_anchor, (double)L->loop_len) / L->loop_len;
+    if (L->state == ST_STOP && (L->sync_mode == 1 || free_launch(L))) pos = 0.0;
+    else pos = pmod(L->clk - L->loop_anchor, (double)L->loop_len) / L->loop_len;
   }
   if (pos > 1) pos = 1;
   int mask = 0;

@@ -692,6 +692,9 @@ int main(int argc, char** argv) {
     run_cmd(L, C_REC);
     check("Launch=Free finishes recording immediately with arbitrary length",
           L->state == ST_PLAY && L->loop_len > 0 && (L->loop_len % (4 * PPQN)) != 0);
+    run_cmd(L, C_PLAY);
+    run_secs(0.2);
+    check("Play/Stop in Free mode stops playhead at 0", L->state == ST_STOP && outv[O_POS] == 0.0f);
 
     /* Rec Start = 1st Note */
     do_clear(L);
