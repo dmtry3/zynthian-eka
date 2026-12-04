@@ -189,7 +189,7 @@ void init_params() {
   struct S { const char* sym; int def, lo, hi; };
   const S settings[PR_LEV0] = {
       {"grid", 1, 0, 2}, {"rec_order", 0, 0, 1}, {"mode", 1, 0, 1}, {"len1", 0, 0, 16}, {"len2", 0, 0, 16},
-      {"len3", 0, 0, 16}, {"len4", 0, 0, 16}, {"len5", 0, 0, 16}, {"len6", 0, 0, 16}, {"fade_out", 200, 10, 4000}, {"fade_in", 200, 10, 4000}, {"rev_time", 50, 5, 1000},
+      {"len3", 0, 0, 16}, {"len4", 0, 0, 16}, {"len5", 0, 0, 16}, {"len6", 0, 0, 16}, {"fade_out", 200, 10, 10000}, {"fade_in", 200, 10, 10000}, {"rev_time", 50, 5, 1000},
       {"mute_q", 2, 0, 3}, {"part_q", 3, 0, 3}};
   for (int i = 0; i < PR_LEV0; ++i) {
     kParams[i] = ParamDef{{}, (float)settings[i].def, (float)settings[i].lo, (float)settings[i].hi, false};

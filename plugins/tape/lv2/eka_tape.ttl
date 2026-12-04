@@ -1163,7 +1163,7 @@
     lv2:symbol "fade_out" ;
     rdfs:label "Fade Out" ;
     rdfs:range atom:Int ;
-    lv2:default 200 ; lv2:minimum 10 ; lv2:maximum 4000 ;
+    lv2:default 200 ; lv2:minimum 10 ; lv2:maximum 10000 ;
     pprops:notOnGUI true ;
     lv2:portProperty pprops:notOnGUI .
 
@@ -1172,7 +1172,7 @@
     lv2:symbol "fade_in" ;
     rdfs:label "Fade In" ;
     rdfs:range atom:Int ;
-    lv2:default 200 ; lv2:minimum 10 ; lv2:maximum 4000 ;
+    lv2:default 200 ; lv2:minimum 10 ; lv2:maximum 10000 ;
     pprops:notOnGUI true ;
     lv2:portProperty pprops:notOnGUI .
 
