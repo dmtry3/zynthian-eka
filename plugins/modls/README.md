@@ -17,7 +17,7 @@ Built for Zynthian's four encoders across six logical pages — from classic lus
   3. `Flanger` — true **Through-Zero Tape Flanger (TZF)**: dry signal sits on a matched reference delay line so the modulated tap sweeps smoothly *past zero* (`-Δ .. +Δ`), producing authentic phase-null swooshes and metallic bipolar comb resonance.
   4. `Phaser` — bilinear 4..12-stage stereo all-pass cascade (`Spread` smoothly morphs 4 → 6 → 8 → 12 stages with zero clicks) and bipolar feedback.
   5. `Barber` — infinite **Shepard / Barberpole** 4-voice quadrature all-pass phaser with constant-power spectral windowing: notches glide endlessly upward (`Feedback ≥ 0`) or downward (`Feedback < 0`) without ever turning around.
-  6. `Uber` — 8-tap diffused delay matrix inspired by Valhalla ÜberMod: golden-spaced taps (`Spread`), 4-stage stereo all-pass diffuser (`Diffuse`), cross-channel feedback, and warm loop `Drive`.
+  6. `Uber` — 2/8/16/32-tap diffused delay matrix inspired by Valhalla ÜberMod: forward golden-spaced taps (`Spread`), `Tap Slope` (`Reverse / Flat / Decay`), 4-stage Hermite stereo all-pass diffuser with `Diff Size`, selectable feedback routing (`Stereo / PingPong / Matrix / Invert`), and analog `Character` (`Clean / Tape / BBD / Lo-Fi`).
 - **Musical → Extreme modulation core:**
   - 6 LFO shapes (`Shape`): `Sine`, `Tri`, `Exp` (optical skew), `S&H` (slewed random), `Chaos` (coupled nonlinear organic drift), and `Env` (input envelope follower).
   - Free `Rate` (`0.02..20 Hz`) or Zynthian tempo `Sync` (`4 bars .. 1/64`, including dotted and triplet divisions).
@@ -26,7 +26,7 @@ Built for Zynthian's four encoders across six logical pages — from classic lus
   - `Low Cut` (`20..600 Hz`, keeps sub-bass anchored and clean), `High Cut` (`1..20 kHz`), analog `Drive`, `Diffuse`, stereo `Width` (`0..200%`), `LFO Freeze`, and click-free `Bypass`.
 - **Dedicated Live `FX` screen:**
   - X-Y performance pad (`X = Comb FX` manual sweep, `Y = Warp FX` instant Über-Mod blast), bipolar `Rate FX` speed-bend slider with `0` button, `HOLD / SNAP 0` spring return, and MIDI-mappable `FX Zero`.
-- **14 factory presets** (bank *Factory*): 7 musical classics (`Init Warm Chorus`, `Juno Velvet Ensemble`, `Through-Zero Tape Jet`, `Vintage Optical Phaser`, `Synced Dub Barberpole`, `Dimension Bass-Safe Wide`, `Dynamic Touch Flanger`) + 7 extreme/Über designs (`Uber Diffused Halo`, `Warped Vinyl Chaos`, `Metallic Comb Resonator`, `Laser 12-Stage Vortex`, `Infinite Shepard Dive`, `Audio-Rate FM Alien`, `Cosmic Self-Osc Wash`).
+- **20 factory presets** (bank *Factory*): 7 musical classics, 7 extreme/Über designs, plus 6 ÜberMod showcase presets (`15 Symphonic 32-Tap Cloud`, `16 Reverse Swell Pad`, `17 Non-Linear Gated Hall`, `18 Synced Ping-Pong Dub`, `19 Solina Dual-LFO Strings`, `20 Lo-Fi Cassette Dream`).
 - **Real-time safe:** zero heap allocations in `run()`, denormal/NaN protection, DC blocker and soft safety limiter inside feedback loops.
 
 ## Screenshots
@@ -57,7 +57,7 @@ On first installation, refresh the LV2 plugin list and enable the plugin in webc
 
 ## Controls
 
-Six pages of 4 encoders:
+Eight pages of 4 encoders:
 
 | Page | Knob 1 | Knob 2 | Knob 3 | Knob 4 |
 |---|---|---|---|---|
@@ -67,6 +67,8 @@ Six pages of 4 encoders:
 | **4. Tone** | `Low Cut` (`20..600 Hz`) | `High Cut` (`1..20 kHz`) | `Drive` (`0..100%`) | `Env Mod` (`-100..+100%`) |
 | **5. Live FX** | `Rate FX` (`-100..+100%`) | `Warp FX` (`0..100%`) | `Comb FX` (`-100..+100%`) | `FX Zero` (`Off / Zero`) |
 | **6. Master** | `Width` (`0..200%`) | `LFO Freeze` (`Run / Freeze`) | `Output` (`-18..+12 dB`) | `Bypass` (`Off / On`) |
+| **7. Space** | `Tap Slope` (`-100..+100%`) | `Diff Size` (`0..100%`) | `FB Mode` (`Stereo / PingPong / Matrix / Invert`) | `Delay Sync` (`Free / x4 / x16 / Sync`) |
+| **8. Mod 2** | `Fast Rate` (`0.5..20 Hz`) | `Fast Depth` (`0..100%`) | `Tap Mode` (`2 / 8 / 16 / 32-Tap`) | `Character` (`Clean / Tape / BBD / Lo-Fi`) |
 
 ## Widget & Gestures
 

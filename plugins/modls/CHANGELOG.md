@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0 — 2026-12-04
+
+- Major ÜberMod-class DSP and feature upgrade (100% backward-compatible LV2 URI and port indices `0..36`):
+  - **Stage 1 DSP core:** upgraded `Uber` to decorrelated forward-spaced multi-tap clouds (eliminating `0.5 ms` tap floor-clamping), replaced feedback cross-blend with energy-preserving orthogonal stereo rotation, rebuilt the 4-stage stereo all-pass diffuser with Hermite interpolation, independent quadrature modulation and flat-magnitude `g` control, upgraded tone filters to 12 dB/oct Cytomic SVF, added tape pre/de-emphasis saturation with exact 0 dB small-signal unity gain, removed dry sub-bass leak at 100% wet, smoothed TZF polarity transitions, and expanded `Barber` to 6 all-pass stages per voice with ARM-fast Padé `tan`.
+  - **Stage 2 capabilities (additive pages `Space` & `Mod 2`, ports `37..44`):** added `Tap Slope` (`-100%` Reverse/Swell .. `0%` Flat .. `+100%` Decay), `Diff Size`, `FB Mode` (`Stereo / PingPong / Matrix / Invert`), `Delay Sync` (`Free / x4 / x16 / BPM Sync` with 2.6 s buffer), independent `Fast Rate` / `Fast Depth` LFO, `Tap Mode` (`2 / 8 / 16 / 32-Tap` with ARM-fast phasor tables), `Character` (`Clean / Tape / BBD / Lo-Fi`), and 6 new factory presets (`15..20`).
+  - **Stage 3 widget & docs:** updated `Uber` live visualizer for 16 retained tap dots reflecting `Tap Slope`, `Tap Mode`, and `Diff Size`, plus synced/extended delay, `FB Mode`, and `Character` indicators.
+
 ## 1.0.1 — 2026-11-26
 
 - Fixed UI lag on Zynthian:

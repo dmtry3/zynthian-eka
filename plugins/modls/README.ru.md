@@ -17,7 +17,7 @@
   3. `Flanger` — честный **Through-Zero Tape Flanger (TZF)**: сухой сигнал идёт через опорную линию задержки, а модулируемый отвод проходит *сквозь ноль* (`-Δ .. +Δ`), давая настоящий плёночный фазовый ноль и биполярный гребенчатый резонанс.
   4. `Phaser` — билинейный 4..12-каскадный стерео all-pass фазер (`Spread` плавно морфирует `4 → 6 → 8 → 12` каскадов без щелчков) с биполярной обратной связью.
   5. `Barber` — бесконечный **фазер Шепарда (Barberpole)** на 4 квадратурных полосах с окном постоянной мощности: провалы бесконечно едут вверх (`Feedback ≥ 0`) или вниз (`Feedback < 0`), никогда не разворачиваясь.
-  6. `Uber` — 8-отводная диффузная матрица в духе Valhalla ÜberMod: разброс отводов `Spread` (`3..215 мс`), 4-каскадный стерео all-pass диффузор (`Diffuse`), перекрёстная обратная связь и тёплый `Drive` в петле.
+  6. `Uber` — многоотводная (`2 / 8 / 16 / 32` отвода) диффузная матрица в духе Valhalla ÜberMod: раскладка отводов без клиппинга (`Spread`), форма огибающей `Tap Slope` (`Reverse / Flat / Decay`), 4-каскадный стерео all-pass диффузор Эрмита с независимым размером `Diff Size`, ортогональная стерео-матрица / `PingPong` / `Invert` и выбор аналогового характера (`Clean / Tape / BBD / Lo-Fi`).
 - **От музыкальности до экстремального «Über-Mod»:**
   - 6 форм LFO (`Shape`): `Sine`, `Tri`, `Exp` (оптический перекос), `S&H` (сглаженный случайный), `Chaos` (нелинейный органический дрейф) и `Env` (огибающая входного сигнала).
   - Свободная частота `Rate` (`0.02..20 Гц`) или привязка к темпу Zynthian `Sync` (`4 bars .. 1/64`, включая точки и триоли).
@@ -26,7 +26,7 @@
   - `Low Cut` (`20..600 Гц`, сохраняет чистый собранный бас), `High Cut` (`1..20 кГц`), аналоговый `Drive`, `Diffuse`, стереоширина `Width` (`0..200%`), заморозка фазы `LFO Freeze` и бесщёлчковый `Bypass`.
 - **Отдельный игровой экран `Live FX`:**
   - Большой X-Y пэд (`X = Comb FX` ручной прогон задержки/нотчей, `Y = Warp FX` мгновенный Über-разгон), биполярный слайдер `Rate FX` с кнопкой сброса `0`, пружинный возврат `HOLD / SNAP 0` и MIDI-сброс `FX Zero`.
-- **14 заводских пресетов** (банк *Factory*): 7 музыкальных (`Init Warm Chorus`, `Juno Velvet Ensemble`, `Through-Zero Tape Jet`, `Vintage Optical Phaser`, `Synced Dub Barberpole`, `Dimension Bass-Safe Wide`, `Dynamic Touch Flanger`) и 7 экстремальных (`Uber Diffused Halo`, `Warped Vinyl Chaos`, `Metallic Comb Resonator`, `Laser 12-Stage Vortex`, `Infinite Shepard Dive`, `Audio-Rate FM Alien`, `Cosmic Self-Osc Wash`).
+- **20 заводских пресетов** (банк *Factory*): 7 музыкальных, 7 экстремальных и 6 шоукейс-пресетов ÜberMod (`15 Symphonic 32-Tap Cloud`, `16 Reverse Swell Pad`, `17 Non-Linear Gated Hall`, `18 Synced Ping-Pong Dub`, `19 Solina Dual-LFO Strings`, `20 Lo-Fi Cassette Dream`).
 - **Безопасен для реального времени:** без выделений памяти в `run()`, защита от NaN/денормалов, DC-блокер и мягкий ограничитель в петле обратной связи.
 
 ## Скриншоты
@@ -57,7 +57,7 @@ systemctl restart zynthian
 
 ## Управление
 
-Шесть страниц по 4 энкодера:
+Восемь страниц по 4 энкодера:
 
 | Страница | Ручка 1 | Ручка 2 | Ручка 3 | Ручка 4 |
 |---|---|---|---|---|
@@ -67,6 +67,8 @@ systemctl restart zynthian
 | **4. Tone** | `Low Cut` (`20..600 Гц`) | `High Cut` (`1..20 кГц`) | `Drive` (`0..100%`) | `Env Mod` (`-100..+100%`) |
 | **5. Live FX** | `Rate FX` (`-100..+100%`) | `Warp FX` (`0..100%`) | `Comb FX` (`-100..+100%`) | `FX Zero` (`Off / Zero`) |
 | **6. Master** | `Width` (`0..200%`) | `LFO Freeze` (`Run / Freeze`) | `Output` (`-18..+12 дБ`) | `Bypass` (`Off / On`) |
+| **7. Space** | `Tap Slope` (`-100..+100%`) | `Diff Size` (`0..100%`) | `FB Mode` (`Stereo / PingPong / Matrix / Invert`) | `Delay Sync` (`Free / x4 / x16 / Sync`) |
+| **8. Mod 2** | `Fast Rate` (`0.5..20 Гц`) | `Fast Depth` (`0..100%`) | `Tap Mode` (`2 / 8 / 16 / 32-Tap`) | `Character` (`Clean / Tape / BBD / Lo-Fi`) |
 
 ## Виджет и жесты
 

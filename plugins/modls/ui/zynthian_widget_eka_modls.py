@@ -72,8 +72,16 @@ SHAPES = (
     ("ENV",   "#ff8787"),
 )
 
-_UBER_TAPS = tuple(((t / 7.0) * 2.0 - 1.0, t * 0.785398) for t in range(8))
+_UBER_TAPS = tuple(((t / 15.0) * 2.0 - 1.0, (t * 0.61803398875) * 6.2831853, t / 15.0) for t in range(16))
 _PHASER_US = tuple(i / float(PHASER_STEPS) for i in range(PHASER_STEPS + 1))
+
+DELAY_SYNC_LABELS = (
+    "1/32", "1/16T", "1/16", "1/8T", "1/16.", "1/8",
+    "1/4T", "1/8.", "1/4", "1/2T", "1/4.", "1/2", "1/2.", "1 bar",
+)
+FB_MODE_SHORT = ("ST", "PP", "MTX", "INV")
+TAP_MODE_SHORT = ("2T", "8T", "16T", "32T")
+CHAR_SHORT = ("CLN", "TAPE", "BBD", "LOFI")
 
 PANEL_BG   = "#16191e"
 BUTTON_BG  = "#1f242c"
@@ -131,6 +139,19 @@ def nearest_rate_division(hz, bpm):
             best_lbl = lbl
             best_hz = cand
     return best_lbl, best_hz
+
+
+def format_delay_label(delay_ms, delay_sync):
+    if delay_sync == 3:
+        norm = math.log(_clamp(delay_ms, 0.3, 120.0) / 0.3) / math.log(120.0 / 0.3)
+        idx = int(round(_clamp(norm, 0.0, 1.0) * (len(DELAY_SYNC_LABELS) - 1)))
+        return DELAY_SYNC_LABELS[idx]
+    eff = delay_ms * (4.0 if delay_sync == 1 else (16.0 if delay_sync == 2 else 1.0))
+    if eff >= 1000.0:
+        return f"{eff / 1000.0:.2f}s"
+    if eff >= 100.0:
+        return f"{eff:.0f}ms"
+    return f"{eff:.1f}ms"
 
 
 class zynthian_widget_eka_modls(zynthian_widget_base.zynthian_widget_base):
@@ -290,6 +311,14 @@ class zynthian_widget_eka_modls(zynthian_widget_base.zynthian_widget_base):
             "lfo_freeze": self._get("lfo_freeze", 0.0) >= 0.5,
             "output_db":  self._get("output_db", 0.0),
             "bypass":     self._get("bypass", 0.0) >= 0.5,
+            "tap_slope":  self._get("tap_slope", 0.0),
+            "diff_size":  self._get("diff_size", 40.0),
+            "fb_mode":    int(round(_clamp(self._get("fb_mode", 2.0), 0.0, 3.0))),
+            "delay_sync": int(round(_clamp(self._get("delay_sync", 0.0), 0.0, 3.0))),
+            "fast_rate":  self._get("fast_rate", 5.2),
+            "fast_depth": self._get("fast_depth", 15.0),
+            "tap_mode":   int(round(_clamp(self._get("tap_mode", 2.0), 0.0, 3.0))),
+            "character":  int(round(_clamp(self._get("character", 1.0), 0.0, 3.0))),
         }
 
     def _rate_to_x(self, hz, x0, x1):
@@ -474,8 +503,9 @@ class zynthian_widget_eka_modls(zynthian_widget_base.zynthian_widget_base):
             t["halo"] = cv.create_oval(0, 0, 0, 0, fill=UBER_FILL, outline=MODES[5][1], width=1, tags="topo")
             t["taps"] = tuple(
                 cv.create_oval(0, 0, 0, 0, fill=LEFT_COL if (idx % 2 == 0) else RIGHT_COL, outline="", tags="topo")
-                for idx in range(8)
+                for idx in range(16)
             )
+            self._cache.pop("uber_taps_vis", None)
 
         cv.tag_raise("scope_fg")
 
@@ -722,7 +752,8 @@ class zynthian_widget_eka_modls(zynthian_widget_base.zynthian_widget_base):
         elif mode in (3, 4):
             tkey = (mode, ql, qr, depth_q, spread_q, fb_q, comb_q)
         else:
-            tkey = (5, ql, qr, depth_q, spread_q, diffuse_q, over_q)
+            tkey = (5, ql, qr, depth_q, spread_q, diffuse_q, over_q,
+                    round(st["tap_slope"], 0), round(st["diff_size"], 0), st["tap_mode"])
 
         if self._cache.get("topo") == tkey:
             return
@@ -826,17 +857,40 @@ class zynthian_widget_eka_modls(zynthian_widget_base.zynthian_widget_base):
             cv.coords(t["ph_r"], *pts_r)
             cv.coords(t["ph_l"], *pts_l)
         else:
-            halo_r = 22.0 + 48.0 * diffuse + 22.0 * over
-            cv.coords(t["halo"], cx - halo_r * 1.4, cy - halo_r * 0.65, cx + halo_r * 1.4, cy + halo_r * 0.65)
+            diff_sz = st["diff_size"] * 0.01
+            halo_r = 16.0 + (30.0 + 36.0 * diff_sz) * diffuse + 20.0 * over
+            cv.coords(t["halo"], cx - halo_r * 1.45, cy - halo_r * 0.68, cx + halo_r * 1.45, cy + halo_r * 0.68)
             sp_w = iw * (0.14 + 0.30 * spread)
             ov_a = 14.0 * (0.3 + 0.7 * over)
             dp_h = ih * (0.14 + 0.22 * depth)
-            tr = 3.5 + 3.0 * diffuse
+            base_r = 2.6 + 2.4 * diffuse
+            slope = st["tap_slope"] * 0.01
+            tap_mode = st["tap_mode"]
+            if tap_mode == 0:
+                active = (0, 15)
+            elif tap_mode == 1:
+                active = (0, 2, 4, 6, 9, 11, 13, 15)
+            else:
+                active = range(16)
+            active_set = set(active)
+            if self._cache.get("uber_taps_vis") != tap_mode:
+                self._cache["uber_taps_vis"] = tap_mode
+                for idx, tid in enumerate(t["taps"]):
+                    cv.itemconfig(tid, state="normal" if idx in active_set else "hidden")
             ph_l = lfo_l * 2.4
             ph_r = lfo_r * 2.4
-            for (u, ph), tid in zip(_UBER_TAPS, t["taps"]):
+            for idx, ((u, ph, u01), tid) in enumerate(zip(_UBER_TAPS, t["taps"])):
+                if idx not in active_set:
+                    continue
+                if slope < -0.02:
+                    w_env = math.exp(-2.2 * (-slope) * (1.0 - u01))
+                elif slope > 0.02:
+                    w_env = math.exp(-2.2 * slope * u01)
+                else:
+                    w_env = 0.85 + 0.15 * math.sin(math.pi * u01)
+                tr = base_r * (0.45 + 0.85 * w_env) * (1.15 if tap_mode == 3 else 1.0)
                 tx = _clamp(cx + u * sp_w + math.sin(ph + ph_l) * ov_a, ix0 + 8, ix1 - 8)
-                ty = _clamp(cy + math.cos(ph + ph_r) * dp_h, iy0 + 8, iy1 - 8)
+                ty = _clamp(cy + math.cos(ph + ph_r) * dp_h * (0.5 + 0.5 * w_env), iy0 + 8, iy1 - 8)
                 cv.coords(tid, tx - tr, ty - tr, tx + tr, ty + tr)
 
     def _update_trail(self, cv, byp):
@@ -935,12 +989,15 @@ class zynthian_widget_eka_modls(zynthian_widget_base.zynthian_widget_base):
                 else:
                     cv.itemconfig(bid, state="hidden")
 
-        fkey = (round(st["delay_ms"], 1), round(st["spread"], 0), round(st["diffuse"], 0),
-                round(st["mix"], 0), round(st["stereo"], 0), byp)
+        fkey = (round(st["delay_ms"], 1), st["delay_sync"], round(st["spread"], 0),
+                round(st["diffuse"], 0), round(st["mix"], 0),
+                st["fb_mode"], st["tap_mode"] if st["mode"] == 5 else -1, byp)
         if self._cache.get("sc_foot") != fkey:
             self._cache["sc_foot"] = fkey
-            foot = (f"DEL {st['delay_ms']:.1f}ms · SPR {st['spread']:.0f}% · "
-                    f"DIFF {st['diffuse']:.0f}% · MIX {st['mix']:.0f}% · ST {st['stereo']:.0f}°")
+            del_lbl = format_delay_label(st["delay_ms"], st["delay_sync"])
+            extra = f" · {TAP_MODE_SHORT[st['tap_mode']]}" if st["mode"] == 5 else ""
+            foot = (f"DEL {del_lbl} · SPR {st['spread']:.0f}% · "
+                    f"DIFF {st['diffuse']:.0f}% · MIX {st['mix']:.0f}% · {FB_MODE_SHORT[st['fb_mode']]}{extra}")
             cv.itemconfig(ui["sc_foot"], text=foot, fill=BYP_MID if byp else LABEL_DIM)
 
         show_env = (env_lvl > 0.05 and abs(st["env_mod"]) > 1.0)
@@ -955,7 +1012,7 @@ class zynthian_widget_eka_modls(zynthian_widget_base.zynthian_widget_base):
 
     def _update_tone_uber_strip(self, cv, st, byp):
         ui = self._ui
-        tkey = (round(st["low_cut"], 1), round(st["high_cut"], 1), round(st["drive"], 0), byp)
+        tkey = (round(st["low_cut"], 1), round(st["high_cut"], 1), round(st["drive"], 0), st["character"], byp)
         if self._cache.get("tone") != tkey:
             self._cache["tone"] = tkey
             tx0, ty0, tx1, ty1 = self.tone_box
@@ -972,7 +1029,8 @@ class zynthian_widget_eka_modls(zynthian_widget_base.zynthian_widget_base):
             cv.itemconfig(ui["t_hc_l"], fill=BYP_MID if byp else ORANGE_COL)
             c_hi = BYP_HI if byp else LABEL_HI
             cv.itemconfig(ui["t_lc_t"], text=f"LC {_fmt_freq(st['low_cut'])}", fill=c_hi)
-            cv.itemconfig(ui["t_drv_t"], text=f"DRV {st['drive']:.0f}%", fill=BYP_MID if byp else LABEL_DIM)
+            cv.itemconfig(ui["t_drv_t"], text=f"DRV {st['drive']:.0f}% · {CHAR_SHORT[st['character']]}",
+                          fill=BYP_MID if byp else LABEL_DIM)
             cv.itemconfig(ui["t_hc_t"], text=f"HC {_fmt_freq(st['high_cut'])}", fill=c_hi)
 
         okey = (round(st["overmod"], 1), byp)
