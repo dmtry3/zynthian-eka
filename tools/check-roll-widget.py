@@ -212,11 +212,46 @@ if gear_hit:
     if grid_free:
         clock[0]+=1.0; w._on_click(types.SimpleNamespace(x=(grid_free[0][0]+grid_free[0][2])/2,y=(grid_free[0][1]+grid_free[0][3])/2))
         check(proc.controllers_dict['grid'].value==1,'tapping GRID FREE sets grid=1')
+        launch_hits=[h for h in w.hits if h[4]=='sseg' and h[5][0]=='launch']
+        check(not launch_hits,'LAUNCH is disabled/greyed out when GRID=FREE')
     if rec_note:
         clock[0]+=1.0; w._on_click(types.SimpleNamespace(x=(rec_note[0][0]+rec_note[0][2])/2,y=(rec_note[0][1]+rec_note[0][3])/2))
         check(proc.controllers_dict['rec_trig'].value==1,'tapping REC START 1ST NOTE sets rec_trig=1')
     clock[0]+=1.0; w._on_click(types.SimpleNamespace(x=gx,y=gy))
     check(not w.settings_open,'tapping gear again closes Settings overlay')
+# Top Eka tabs exist and tapping a tab selects Zynthian's controller page.
+selected_pages=[]
+control.list_data=[(g,0,'',proc,None) for g in W.TAB_GROUPS]
+control.select=lambda idx:selected_pages.append(idx)
+tab_hits=[h for h in w.hits if h[4]=='tab']
+check(len(tab_hits)==6,'all 6 Eka tabs are drawn in the top bar')
+if len(tab_hits)==6:
+    clock[0]+=1.0; w._on_click(types.SimpleNamespace(x=(tab_hits[4][0]+tab_hits[4][2])/2,y=(tab_hits[4][1]+tab_hits[4][3])/2))
+    check(selected_pages==[4],'tapping Edit tab selects Edit controller page')
+# No "Loading loop" text while recording (state=2).
+w._snapshot_next=0; w._snapshot_identity=(1, 2000); w._snapshot_buffer=bytearray(100)
+monitor[0]={'state':2,'run':1,'layers':1,'pos':0.2,'bars':0.5,'bpm':120,'beat':1,'mute':0,'confirm':0,'slots':0,'msg':0}
+w.update()
+rec_texts=[it.get('text','') for it in w.widget_canvas.canvas.items.values() if it['kind']=='text']
+check(not any('Loading loop' in t for t in rec_texts),'no Loading loop flicker while recording')
+w._snapshot_next=None; w._snapshot_identity=None
+# Edit page Trim mode: toggle Trim, move handles, tap Crop -> sends ui_trim.
+control.zcontrollers=[Ctrl('eapply')]
+w.data={'loop_len':3840,'bpb':4,'mute':0,'transp':[0]*8,'vel':[100]*8,'layers':[[(0,480,60)]],'ccs':[],'fnotes':[[(0,480,0x90,60,100)]],'opens':[]}
+w._snapshot_source=w._source_version=9
+monitor[0]={'state':4,'run':1,'layers':1,'pos':0.0,'bars':1.0,'bpm':120,'beat':0,'mute':0,'confirm':0,'slots':0,'msg':0}
+w.update()
+trim_btn=[h for h in w.hits if h[4]=='trim_toggle']
+check(bool(trim_btn),'Edit page shows Trim button')
+if trim_btn:
+    clock[0]+=1.0; w._on_click(types.SimpleNamespace(x=(trim_btn[0][0]+trim_btn[0][2])/2,y=(trim_btn[0][1]+trim_btn[0][3])/2))
+    check(w.trim_mode and w.trim_geo is not None,'tapping Trim enables Trim overlay')
+    w.trim_a,w.trim_b=0.25,0.75; w._frame_key=None; w._render()
+    crop_btn=[h for h in w.hits if h[4]=='trim_crop']
+    check(bool(crop_btn),'Crop button appears when Trim handles moved')
+    if crop_btn:
+        clock[0]+=1.0; w._on_click(types.SimpleNamespace(x=(crop_btn[0][0]+crop_btn[0][2])/2,y=(crop_btn[0][1]+crop_btn[0][3])/2))
+        check(proc.controllers_dict['ui_trim_a'].value==960 and proc.controllers_dict['ui_trim_b'].value==2880 and not w.trim_mode,'Crop sends trim_a/trim_b and exits Trim mode')
 # WAIT NOTE text & seconds display in Grid=Free, plus slot note thumbnails.
 monitor[0]={'state':1,'run':1,'layers':1,'pos':0.0,'bars':1.5,'bpm':120,'beat':0,'mute':0,'confirm':0,'slots':1,'msg':0}
 w.update()

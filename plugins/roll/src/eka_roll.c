@@ -60,7 +60,7 @@ typedef struct {
 /* history entry: an overdub layer (undo = hide it) or an edit with a snapshot of the other state */
 enum { H_LAYER = 1, H_EDIT = 2 };
 enum { E_QUANT = 0, E_HALF, E_DOUBLE, E_TRANSP, E_CC, E_SHIFT, E_NDEL, E_LDEL, E_CLEAR, E_CC_CLEAR,
-       E_NADD, E_REV };   /* E_CC: an overdub pass with only CC */
+       E_NADD, E_REV, E_TRIM };   /* E_CC: an overdub pass with only CC */
 typedef struct { uint8_t kind, edit; int8_t snap; } HEnt;
 #define HIST 32
 #define NSNAP 8
@@ -98,6 +98,7 @@ typedef struct {
   int32_t qswing;           /* Quantize swing 50..75 % (0 or 50 = straight) */
   uint32_t nadd_layer, nadd_tick, nadd_dur, nadd_pitch, nadd;   /* Edit: tap empty grid to add note */
   uint32_t lrev_layer, lrev;                                    /* Edit: reverse selected layer */
+  uint32_t trim_a, trim_b, trim;                                /* Edit: trim loop to [trim_a, trim_b) */
 } UiIn;
 #define UIIN_MAGIC 0x55494E31u
 #define UIIN_OFF (VIZ_CC_OFF + sizeof(VizCc))
@@ -113,7 +114,7 @@ typedef struct {
   uint8_t cells[16][THUMB_COLS];
 } SlotThumbs;
 
-static const char* const ui_names[28] = {"qmask", "redo", "ccm1", "ccm2", "ccm3", "ccm4", "ccm5", "ccm6", "ccm7", "ccm8", "shift", "ndel_layer", "ndel_tick", "ndel_pitch", "ndel", "lmute_layer", "lmute", "cc_sel", "qswing", "nadd_layer", "nadd_tick", "nadd_dur", "nadd_pitch", "nadd", "lrev_layer", "lrev", "shift_step", "version"};
+static const char* const ui_names[31] = {"qmask", "redo", "ccm1", "ccm2", "ccm3", "ccm4", "ccm5", "ccm6", "ccm7", "ccm8", "shift", "ndel_layer", "ndel_tick", "ndel_pitch", "ndel", "lmute_layer", "lmute", "cc_sel", "qswing", "nadd_layer", "nadd_tick", "nadd_dur", "nadd_pitch", "nadd", "lrev_layer", "lrev", "shift_step", "version", "trim_a", "trim_b", "trim"};
 typedef struct {
   const LV2_Atom_Sequence* in;
   LV2_Atom_Sequence* out;
@@ -166,6 +167,7 @@ typedef struct {
   uint32_t ui_lmute; int ui_lmute_seen;
   uint32_t ui_nadd; int ui_nadd_seen;
   uint32_t ui_lrev; int ui_lrev_seen;
+  uint32_t ui_trim; int ui_trim_seen;
   int sel_slot;                       /* slot tapped on the Slots page (LV2 parameter sslot, kept in snapshots) */
   int autoloaded; uint64_t autoload_until;
   uint64_t cc_out_t[16][128];
@@ -196,7 +198,7 @@ typedef struct {
 
   LV2_Worker_Schedule* schedule;
   int scan_pending;
-  LV2_URID view_page_urid, ui_urid[28];
+  LV2_URID view_page_urid, ui_urid[31];
   const float* shift_p;
   int shift_step, previous_shift, have_shift, shift_return;
   uint32_t ui_version, ui_fields;
@@ -1162,6 +1164,56 @@ static void reverse_layer(Looper* L, int layer) {
   post_msg(L, 69);
 }
 
+static void trim_loop(Looper* L, uint32_t start_t, uint32_t end_t) {
+  if (!editable(L) || L->loop_len == 0) { post_msg(L, 10); return; }
+  if (end_t > L->loop_len) end_t = L->loop_len;
+  if (start_t >= end_t || end_t - start_t < 60) { post_msg(L, 10); return; }
+  if (start_t == 0 && end_t == L->loop_len) { post_msg(L, 18); return; }
+  hist_edit(L, E_TRIM);
+  silence_loop(L); drop_all_open(L);
+  const uint32_t new_len = end_t - start_t;
+  for (int i = 0; i < L->nlayers; i++) {
+    Layer* ly = &L->layers[i];
+    uint32_t k = 0;
+    for (uint32_t j = 0; j < ly->n; j++) {
+      Ev e = ly->ev[j];
+      if ((e.st & 0xF0) == 0x90 && e.dur > 0) {
+        uint64_t a = e.tick, b = (uint64_t)e.tick + e.dur;
+        if (b <= start_t || a >= end_t) continue;
+        uint64_t na = a < start_t ? start_t : a;
+        uint64_t nb = b > end_t ? end_t : b;
+        if (nb <= na) continue;
+        e.tick = (uint32_t)(na - start_t);
+        uint32_t nd = (uint32_t)(nb - na);
+        if (new_len > 1 && nd >= new_len) nd = new_len - 1;
+        e.dur = nd ? nd : 1;
+        ly->ev[k++] = e;
+      } else {
+        if (e.tick >= start_t && e.tick < end_t) {
+          e.tick -= start_t;
+          ly->ev[k++] = e;
+        }
+      }
+    }
+    ly->n = k;
+  }
+  {
+    uint32_t k = 0;
+    for (uint32_t j = 0; j < L->ncc; j++) {
+      Ev e = L->cc[j];
+      if (e.tick >= start_t && e.tick < end_t) {
+        e.tick -= start_t;
+        L->cc[k++] = e;
+      }
+    }
+    L->ncc = k;
+  }
+  L->loop_len = new_len;
+  L->loop_anchor = L->clk;
+  L->viz_dirty = 1;
+  post_msg(L, 68);
+}
+
 /* Snapshot restore: load the slot it selected (once, while the loop is still empty). */
 static void try_autoload(Looper* L) {
   const int sl = L->sel_slot;
@@ -1682,7 +1734,7 @@ static void handle_patch_set(Looper* L, const LV2_Atom_Object* obj) {
     }
     return;
   }
-  for (int i = 0; i < 28; ++i) if (key == L->ui_urid[i]) {
+  for (int i = 0; i < 31; ++i) if (key == L->ui_urid[i]) {
     const int32_t x = (int32_t)lrint(v);
     L->ui_fields |= 1u << i;
     // Explicit members keep command layout independent of C struct padding.
@@ -1716,6 +1768,9 @@ static void handle_patch_set(Looper* L, const LV2_Atom_Object* obj) {
 
       case 26: if (x==60 || x==120 || x==240 || x==480 || x==960) L->shift_step=x; break;
       case 27: L->ui_version=(uint32_t)clampi(x,0,16777215); break;
+      case 28: L->ui.trim_a = x < 0 ? 0u : (uint32_t)x; break;
+      case 29: L->ui.trim_b = x < 0 ? 0u : (uint32_t)x; break;
+      case 30: if (x > 0) L->ui.trim++; break;
       default: break;
     }
     return;
@@ -2042,9 +2097,9 @@ static LV2_Handle instantiate(const LV2_Descriptor* d, double rate, const char* 
   L->viz->magic = VIZ_MAGIC;
   L->ccout = (VizCc*)((uint8_t*)L->viz + VIZ_CC_OFF);
   L->uiin = &L->ui; L->ui.magic = UIIN_MAGIC; L->ui.qmask = 255; L->ui.qswing = 50;
-  L->ui_redo_seen = L->ui_ndel_seen = L->ui_lmute_seen = L->ui_nadd_seen = L->ui_lrev_seen = 1;
+  L->ui_redo_seen = L->ui_ndel_seen = L->ui_lmute_seen = L->ui_nadd_seen = L->ui_lrev_seen = L->ui_trim_seen = 1;
   L->view_page_urid = m->map(m->handle, LOOPER_URI "#view_page");
-  for (int i = 0; i < 28; ++i) {
+  for (int i = 0; i < 31; ++i) {
     char uri[128]; snprintf(uri, sizeof uri, LOOPER_URI "#ui_%s", ui_names[i]);
     L->ui_urid[i] = m->map(m->handle, uri);
   }
@@ -2120,6 +2175,10 @@ static void run(LV2_Handle h, uint32_t n) {
     if (L->ui_lrev_seen && lr != L->ui_lrev)
       reverse_layer(L, (int)L->uiin->lrev_layer);
     L->ui_lrev = lr; L->ui_lrev_seen = 1;
+    const uint32_t tr = L->uiin->trim;                   /* Edit: Trim loop to [trim_a, trim_b) */
+    if (L->ui_trim_seen && tr != L->ui_trim && L->ui_version == L->source_version)
+      trim_loop(L, L->uiin->trim_a, L->uiin->trim_b);
+    L->ui_trim = tr; L->ui_trim_seen = 1;
   }
 
   LV2_ATOM_SEQUENCE_FOREACH(L->in, ev) {

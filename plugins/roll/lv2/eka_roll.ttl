@@ -434,8 +434,14 @@
 
 
 
-<http://dmtry3.github.io/zynthian-eka/roll> patch:writable <http://dmtry3.github.io/zynthian-eka/roll#ui_shift_step>, <http://dmtry3.github.io/zynthian-eka/roll#ui_version> .
+<http://dmtry3.github.io/zynthian-eka/roll> patch:writable <http://dmtry3.github.io/zynthian-eka/roll#ui_shift_step>, <http://dmtry3.github.io/zynthian-eka/roll#ui_version>, <http://dmtry3.github.io/zynthian-eka/roll#ui_trim_a>, <http://dmtry3.github.io/zynthian-eka/roll#ui_trim_b>, <http://dmtry3.github.io/zynthian-eka/roll#ui_trim> .
 
 <http://dmtry3.github.io/zynthian-eka/roll#ui_shift_step> a lv2:Parameter ; lv2:symbol "ui_shift_step" ; rdfs:label "ui_shift_step" ; rdfs:range atom:Int ; lv2:default 240 ; lv2:minimum 60 ; lv2:maximum 960 ; pprops:notOnGUI true ; lv2:portProperty pprops:notOnGUI .
 
 <http://dmtry3.github.io/zynthian-eka/roll#ui_version> a lv2:Parameter ; lv2:symbol "ui_version" ; rdfs:label "ui_version" ; rdfs:range atom:Int ; lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ; pprops:notOnGUI true ; lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/roll#ui_trim_a> a lv2:Parameter ; lv2:symbol "ui_trim_a" ; rdfs:label "ui_trim_a" ; rdfs:range atom:Int ; lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 2147483647 ; pprops:notOnGUI true ; lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/roll#ui_trim_b> a lv2:Parameter ; lv2:symbol "ui_trim_b" ; rdfs:label "ui_trim_b" ; rdfs:range atom:Int ; lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 2147483647 ; pprops:notOnGUI true ; lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/roll#ui_trim> a lv2:Parameter ; lv2:symbol "ui_trim" ; rdfs:label "ui_trim" ; rdfs:range atom:Int ; lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 2147483647 ; pprops:notOnGUI true ; lv2:portProperty pprops:notOnGUI .

@@ -728,6 +728,7 @@ int main(int argc, char** argv) {
           ms.has_sync && ms.sync == 1 && ms.has_grid && ms.grid == 1 && ms.has_rec_trig && ms.rec_trig == 1);
     set_patch(L->par_sync, 0); set_patch(L->par_grid, 0); set_patch(L->par_rec_trig, 0);
     si->restore(L, mock_retrieve, &ms, 0, NULL);
+    begin_block(); end_block_run();
     check("state_restore restores sync, grid, rec_trig",
           L->sync_mode == 1 && L->grid_mode == 1 && L->rec_trig == 1);
 
@@ -763,6 +764,35 @@ int main(int argc, char** argv) {
       char sp[320]; slot_path(L, 2, sp, sizeof sp); remove(sp); rmdir(tdir);
     }
     check("new free/thumb paths allocate no RT heap", heap_calls == 0);
+
+    /* ---- Edit Trim left/right (undoable, zero RT heap) ---- */
+    make_loop();
+    L->loop_len = 4 * PPQN;
+    L->layers[0].n = 3;
+    L->layers[0].ev[0] = (Ev){ .tick = 100, .dur = 200, .st = 0x90, .d1 = 60, .d2 = 100 }; /* before start -> dropped */
+    L->layers[0].ev[1] = (Ev){ .tick = 800, .dur = 400, .st = 0x90, .d1 = 64, .d2 = 100 }; /* overlaps start 960 -> clipped to [0, 240) */
+    L->layers[0].ev[2] = (Ev){ .tick = 2600, .dur = 500, .st = 0x90, .d1 = 67, .d2 = 100 }; /* overlaps end 2880 -> clipped to [1640, 280) */
+    L->ncc = 2;
+    L->cc[0] = (Ev){ .tick = 200, .dur = 0, .st = 0xB0, .d1 = 74, .d2 = 30 };  /* dropped */
+    L->cc[1] = (Ev){ .tick = 1200, .dur = 0, .st = 0xB0, .d1 = 74, .d2 = 90 }; /* kept at 240 */
+    L->viz_dirty = 1; update_source_version(L);
+    set_patch(L->ui_urid[27], (int32_t)L->source_version);
+    set_patch(L->ui_urid[28], 960);
+    set_patch(L->ui_urid[29], 2880);
+    set_patch(L->ui_urid[30], 1);
+    set_patch(L->ui_urid[30], 0);
+    begin_block(); end_block_run();
+    check("trim_loop crops [960, 2880), clips notes and shifts CC",
+          L->loop_len == 1920 && L->msg_code == 68 && L->layers[0].n == 2 &&
+          L->layers[0].ev[0].tick == 0 && L->layers[0].ev[0].dur == 240 && L->layers[0].ev[0].d1 == 64 &&
+          L->layers[0].ev[1].tick == 1640 && L->layers[0].ev[1].dur == 280 && L->layers[0].ev[1].d1 == 67 &&
+          L->ncc == 1 && L->cc[0].tick == 240);
+    run_cmd(L, C_UNDO);
+    check("undo trim restores original loop length, notes and CC",
+          L->loop_len == 4 * PPQN && L->layers[0].n == 3 && L->ncc == 2 && L->msg_code == 72);
+    run_cmd(L, C_REDO);
+    check("redo trim re-applies crop", L->loop_len == 1920 && L->layers[0].n == 2 && L->msg_code == 82);
+    check("trim_loop allocates no RT heap", heap_calls == 0);
   }
 
   cleanup(L);

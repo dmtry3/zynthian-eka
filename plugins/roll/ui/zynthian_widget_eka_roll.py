@@ -23,8 +23,9 @@ MSGS = {1: "Saved", 2: "Loaded", 3: "Slot deleted", 4: "Slot empty", 5: "Save fa
         17: "No layers selected", 18: "Nothing to apply", 19: "Exporting...",
         20: "Undo: overdub", 21: "Layer shifted", 22: "Layer shifted + transposed", 23: "Note deleted",
         24: "Cleared", 25: "Nothing to undo", 26: "Nothing to redo", 27: "Max 8 layers",
-        28: "CC cleared", 29: "Note added", 69: "Layer reversed",
-        70: "Undo: Note add", 71: "Undo: Reverse", 80: "Redo: Note add", 81: "Redo: Reverse"}
+        28: "CC cleared", 29: "Note added", 68: "Loop trimmed", 69: "Layer reversed",
+        70: "Undo: Note add", 71: "Undo: Reverse", 72: "Undo: Trim",
+        80: "Redo: Note add", 81: "Redo: Reverse", 82: "Redo: Trim"}
 for _i, _e in enumerate(("Quantize", "Half", "Double", "Transpose", "CC", "Shift", "Note delete",
                          "Layer delete", "Clear", "Clear CC")):
     MSGS[30 + _i] = "Undo: " + _e
@@ -42,6 +43,9 @@ THUMB_PAGE_BASE = 4990
 THUMB_PAGES = 3
 THUMB_HDR = struct.Struct("<IH2B16B")
 THUMB_SIZE = THUMB_HDR.size + 16 * THUMB_COLS
+TABS = ("Loop", "Timing", "Layers", "Quant", "Edit", "Slots")
+TAB_GROUPS = ("g_loop", "g_timing", "g_layers", "g_quant", "g_edit", "g_slots")
+TAB_COLOR = "#4dabf7"
 SETTINGS = [
     ("TRANSPORT", [
         ("sync", "SYNC", ("JACK", "FREE")),
@@ -339,6 +343,12 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
         self._undo_pulse_until = None
         self._layout_job = None
         self.settings_open = False
+        self.trim_mode = False
+        self.trim_a = 0.0
+        self.trim_b = 1.0
+        self.trim_drag = None
+        self.trim_geo = None
+        self._snapshot_started = 0.0
         self._thumb_ver = 0
         self._thumb_target_ver = 0
         self._thumb_next = None
@@ -369,6 +379,9 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
             self.cache_ver = -1
             self.roll_key = self._frame_key = None
             self.settings_open = False
+            self.trim_mode = False
+            self.trim_a, self.trim_b = 0.0, 1.0
+            self.trim_drag = None
             self._thumb_ver = 0
             self._thumb_target_ver = 0
             self.slot_thumbs = [None] * 16
@@ -387,6 +400,8 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
         self._clear_transfer()
         self._export_pending = False
         self.settings_open = False
+        self.trim_mode = False
+        self.trim_drag = None
         super().hide()
 
     def destroy(self):
@@ -404,6 +419,7 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
             self._zset("undo", 0)
         self._undo_pulse_until = None
         self.shift_drag = self.swing_drag = False
+        self.trim_drag = None
         self.last_click = 0
 
     # ---------- Undo/Redo knob ----------
@@ -451,7 +467,7 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
         except Exception:
             return False
 
-    def _ui_put(self, redo=False, ndel=None, lmute=None, nadd=None, lrev=None):
+    def _ui_put(self, redo=False, ndel=None, lmute=None, nadd=None, lrev=None, trim=None):
         if not self.shown: return False
         self._set_ui("qmask", int(round(self._zval("qmask", 255))))
         if self._ccm is not None:
@@ -460,7 +476,7 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
         self._set_ui("qswing", int(self.qswing))
         self._set_ui("shift_step", SHIFT_STEPS[self.shift_i][0])
         if redo: return self._trigger_ui("redo")
-        if (ndel is not None or nadd is not None) and self._snapshot_source != self._source_version:
+        if (ndel is not None or nadd is not None or trim is not None) and self._snapshot_source != self._source_version:
             self._toast("Loop updating; try again")
             return False
         self._set_ui("version", self._snapshot_source or 0)
@@ -475,6 +491,8 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
             self._set_ui("lmute_layer", lmute); action = "lmute"
         elif lrev is not None:
             self._set_ui("lrev_layer", lrev); action = "lrev"
+        elif trim is not None:
+            self._set_ui("trim_a", int(trim[0])); self._set_ui("trim_b", int(trim[1])); action = "trim"
         if action:
             ok = self._trigger_ui(action)
             if ok:
@@ -541,6 +559,45 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
         except Exception:
             return set()
 
+    def _current_group(self):
+        try:
+            info = self.zyngui_control.screen_info
+            if info and len(info) >= 5 and info[3] is self.processor:
+                return info[0]
+        except Exception:
+            pass
+        return None
+
+    def _active_tab(self, syms):
+        grp = self._current_group()
+        if grp in TAB_GROUPS:
+            return TAB_GROUPS.index(grp)
+        if "eapply" in syms:
+            return 4
+        if "qapply" in syms:
+            return 3
+        if "lmute" in syms:
+            return 2
+        if "sdel" in syms:
+            return 5
+        if "launch" in syms or "length" in syms:
+            return 1
+        return 0
+
+    def _select_page(self, tab):
+        try:
+            rows = self.zyngui_control.list_data
+        except Exception:
+            return
+        target = TAB_GROUPS[tab]
+        for i, row in enumerate(rows):
+            if len(row) >= 5 and row[0] == target and row[3] is self.processor:
+                try:
+                    self.zyngui_control.select(i)
+                except Exception:
+                    pass
+                return
+
     def _zval(self, sym, default):
         try:
             return float(self.processor.controllers_dict[sym].value)
@@ -578,9 +635,33 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
         self.qswing = 50 + int(round(f * 25))
         self._ui_put()
 
+    def _trim_pick(self, which, x):
+        if not self.trim_geo:
+            return
+        x0, x1, _, _, L = self.trim_geo
+        f = max(0.0, min(1.0, (x - x0) / float(max(1, x1 - x0))))
+        if int(round(self._zval("grid", 0))) == 0 and L >= 240:
+            step = 240.0 / float(L)
+            f = max(0.0, min(1.0, round(f / step) * step))
+        min_gap = max(0.02, 60.0 / float(max(60, L)))
+        if which == "a":
+            self.trim_a = max(0.0, min(self.trim_b - min_gap, f))
+        else:
+            self.trim_b = min(1.0, max(self.trim_a + min_gap, f))
+
     def _on_click(self, event):
         if not self.shown: return
         if not self.settings_open:
+            if self.trim_mode and self.mode == "roll" and self.trim_geo:
+                tx0, tx1, ty0, ty1, _ = self.trim_geo
+                if ty0 - 6 <= event.y <= ty1 + 6 and tx0 - 16 <= event.x <= tx1 + 16:
+                    xa = tx0 + (tx1 - tx0) * self.trim_a
+                    xb = tx0 + (tx1 - tx0) * self.trim_b
+                    da, db = abs(event.x - xa), abs(event.x - xb)
+                    self.trim_drag = "a" if da <= db else "b"
+                    self._trim_pick(self.trim_drag, event.x)
+                    self._render()
+                    return
             g = self.shift_geo if self.shift_show and self.mode == "roll" else None
             if g and g[2] <= event.y <= g[3] and g[0] - g[1] / 2 <= event.x <= g[0] + g[1] * (len(SHIFT_STEPS) - 0.5):
                 self.shift_drag = True               # the slider: the step follows the finger
@@ -606,8 +687,17 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
         for (x0, y0, x1, y1, kind, i) in self.hits:
             if x0 <= event.x <= x1 and y0 <= event.y <= y1:
                 self.last_click = now
-                if kind == "gear":
+                if kind == "tab":
+                    self.settings_open = False
+                    self.trim_mode = False
+                    self.trim_drag = None
+                    self._select_page(i)
+                    self._frame_key = None
+                    self._render()
+                elif kind == "gear":
                     self.settings_open = not self.settings_open
+                    self.trim_mode = False
+                    self.trim_drag = None
                     self._frame_key = None
                     self._render()
                 elif kind == "sseg":
@@ -619,6 +709,30 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
                     self._zset(i, SETTING_DEFAULTS.get(i, 0))
                     self._frame_key = None
                     self._render()
+                elif kind == "trim_toggle":
+                    self.trim_mode = not self.trim_mode
+                    if self.trim_mode:
+                        self.trim_a, self.trim_b = 0.0, 1.0
+                        self.shift_show = False
+                    self.trim_drag = None
+                    self._frame_key = None
+                    self._render()
+                elif kind == "trim_reset":
+                    self.trim_a, self.trim_b = 0.0, 1.0
+                    self._frame_key = None
+                    self._render()
+                elif kind == "trim_crop":
+                    d = self.data
+                    L = d["loop_len"] if d else 0
+                    if L > 0 and (self.trim_a > 0.001 or self.trim_b < 0.999):
+                        ta = int(round(self.trim_a * L))
+                        tb = int(round(self.trim_b * L))
+                        if tb - ta >= 60:
+                            self._ui_put(trim=(ta, tb))
+                            self.trim_mode = False
+                            self.trim_a, self.trim_b = 0.0, 1.0
+                            self._frame_key = None
+                            self._render()
                 elif kind == "q":
                     mask = int(self._zval("qmask", 255))
                     ok = self._zset("qmask", mask ^ (1 << i))
@@ -660,7 +774,7 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
                         if self._zval("transp", 0) != 0:
                             self._zset("transp", 0)
                 return
-        if not self.settings_open and self.mode == "roll":
+        if not self.settings_open and not self.trim_mode and self.mode == "roll":
             note = self._note_at(event.x, event.y)
             if note is not None:
                 self.last_click = now
@@ -673,7 +787,12 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
 
     def _on_drag(self, event):
         if not self.shown: return
-        if self.shift_drag and self.shift_geo:
+        if self.trim_drag and self.trim_geo:
+            old = (self.trim_a, self.trim_b)
+            self._trim_pick(self.trim_drag, event.x)
+            if (self.trim_a, self.trim_b) != old:
+                self._render()
+        elif self.shift_drag and self.shift_geo:
             i = self.shift_i
             self._shift_pick(event.x)
             if i != self.shift_i:
@@ -686,6 +805,7 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
 
     def _on_release(self, event):
         if not self.shown: return
+        self.trim_drag = None
         self.shift_drag = False
         self.swing_drag = False
 
@@ -761,14 +881,14 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
             num, den = num // 2, den // 2
         return "%s%d/%d" % ("+" if n > 0 else "-", num, den)
 
-    def _draw_shift(self, w, h, fh):
+    def _draw_shift(self, w, h, fh, ya, yb):
         """Slider under the layer label: the step of one Shift knob click (1/4 ... 1/64); slide a finger on it."""
         c = self.widget_canvas
         n = len(SHIFT_STEPS)
         xa, xb = int(w * 0.24), int(w * 0.76)
-        yl, yc = int(h * 0.135), int(h * 0.205)
+        yl, yc = ya, int((ya + yb) * 0.5 + (yb - ya) * 0.22)
         sp = (xb - xa) / float(n - 1)
-        r = max(4, int(h * 0.028))
+        r = max(4, int(h * 0.022))
         col = LAYER_COLORS[max(self.edit_sel, 0) % 8]
         c.create_line(xa, yc, xb, yc, fill="#707070", width=2, tags="dyn")
         small = self._font(h, 22, 7)
@@ -781,7 +901,7 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
                 c.create_oval(x - r, yc - r, x + r, yc + r, fill=col, outline="#ffffff", tags="dyn")
             else:
                 c.create_line(x, yc - r // 2, x, yc + r // 2, fill="#9a9a9a", tags="dyn")
-        self.shift_geo = (xa, sp, int(h * 0.10), int(h * 0.245))
+        self.shift_geo = (xa, sp, ya - 4, yb + 6)
         c.create_text(8, yc, anchor="w", text="Shift", fill="#9a9a9a", tags="dyn", font=small)
         c.create_text(w - 8, yc, anchor="e", text=self._shift_text(self.shift_ticks), fill="#ffffff",
                       tags="dyn", font=fh)
@@ -848,6 +968,7 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
 
     def _new_capture(self, export=False):
         self._snapshot_buffer = bytearray(); self._snapshot_identity = None
+        self._snapshot_started = time.monotonic()
         if export:
             self._snapshot_next = -1
         else:
@@ -1351,12 +1472,15 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
         controls = tuple(sorted((k, str(z.value)) for k, z in list(self.processor.controllers_dict.items())
                                 if not k.startswith("ui_") and k != "view_page")) if self.processor else ()
         state = int(m.get("state", 0))
+        syms = self._page_symbols()
+        show_load = (self._snapshot_next is not None and self._snapshot_identity and state not in (2, 3, 5)
+                     and (self._snapshot_identity[1] > 1000 or now - self._snapshot_started > 0.35))
         return (self.width, self.height, tuple(m.get(k) for k in ("state","pos","bars","layers","mute","confirm","bpm","beat","run","slots","msg")),
-                controls, tuple(sorted(self._page_symbols())), self.cache_ver,
+                controls, tuple(sorted(syms)), self._active_tab(syms), self.cache_ver,
                 self.shift_i, self.shift_ticks, self.shift_show, self.cc_sel, self.qswing,
-                self.settings_open, self._thumb_ver,
-                self.toast, now < self.toast_until, now < self.qgrid_t,
-                len(self._snapshot_buffer) * 100 // self._snapshot_identity[1] if self._snapshot_identity else None,
+                self.settings_open, self.trim_mode, round(self.trim_a, 4), round(self.trim_b, 4),
+                self._thumb_ver, self.toast, now < self.toast_until, now < self.qgrid_t,
+                (len(self._snapshot_buffer) * 100 // self._snapshot_identity[1]) if show_load else None,
                 int(now * 4) % 2 if state in (1, 3, 7) else None)
 
     def _render(self):
@@ -1375,12 +1499,11 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
                 self._zset("lvel", v)
             self._last_lvel = v
 
-    def _draw_strip(self, w, h, nl, mask, sel, quant=False, qmask=255):
+    def _draw_strip(self, w, h, nl, mask, sel, ya, yb, quant=False, qmask=255):
         c = self.widget_canvas
         has_cc = bool((self.data or {}).get("ccs"))
         ncols = 8 if quant else 9
         lw = (w - 16 - (ncols - 1) * 4) // ncols
-        ya, yb = int(h * 0.14), int(h * 0.21)
         for i in range(8):
             x = 8 + i * (lw + 4)
             lc = LAYER_COLORS[i]
@@ -1431,18 +1554,39 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
         c.create_oval(cx - r_in, cy - r_in, cx + r_in, cy + r_in,
                       fill=zynthian_gui_config.color_bg, outline="", tags="dyn")
 
-    def _draw_settings(self, w, h, gear_w, top_h):
+    def _draw_tabs(self, w, h, active_tab, tab_h, gear_w):
+        """Top Eka-style tab bar (Loop, Timing, Layers, Quant, Edit, Slots) + Settings gear."""
+        c = self.widget_canvas
+        pad = 4
+        gap = 3
+        tx1 = w - gear_w - pad - 2
+        tw = (tx1 - pad - gap * (len(TABS) - 1)) / float(len(TABS))
+        tf = self._font(h, 17, 7)
+        ty0, ty1 = 2, tab_h - 2
+        for i, name in enumerate(TABS):
+            xa = pad + i * (tw + gap)
+            xb = xa + tw
+            on = (i == active_tab) and not self.settings_open
+            fill = TAB_COLOR if on else "#1e1e1e"
+            edge = TAB_COLOR if on else "#343434"
+            tcol = "#000000" if on else "#a8a8a8"
+            c.create_rectangle(xa, ty0, xb, ty1, fill=fill, outline=edge, width=1, tags="dyn")
+            c.create_text((xa + xb) / 2, (ty0 + ty1) / 2, text=name, fill=tcol, tags="dyn", font=tf)
+            self.hits.append((xa, 0, xb, tab_h + 2, "tab", i))
+        self._draw_gear(w - gear_w // 2 - 2, tab_h // 2, min(tab_h * 0.34, gear_w * 0.34),
+                        "#30d030" if self.settings_open else "#9a9a9a")
+        self.hits.append((w - gear_w - 4, 0, w, tab_h + 4, "gear", None))
+
+    def _draw_settings(self, w, h, active_tab, gear_w, top_h):
         """Settings overlay (Eka Tape style): segmented LV2 parameters + CLOSE bar."""
         c = self.widget_canvas
         if self.roll_key is not None:
             c.delete("roll")
             self.roll_key = None
-        fh = self._font(h, 11, 9)
-        c.create_text(10, top_h // 2, anchor="w", text="SETTINGS", fill="#ffffff", tags="dyn", font=fh)
-        self._draw_gear(w - gear_w // 2 - 2, top_h // 2, min(top_h * 0.34, gear_w * 0.34), "#30d030")
-        self.hits.append((w - gear_w - 6, 0, w, top_h + 6, "gear", None))
+        self._draw_tabs(w, h, active_tab, top_h, gear_w)
 
-        tab_h = max(24, int(h * 0.11))
+        grid_free = int(round(self._zval("grid", 0))) == 1
+        tab_h = max(24, int(h * 0.105))
         y = top_h + max(6, int(h * 0.02))
         y_end = h - tab_h - 4
         avail = max(40, y_end - y)
@@ -1465,25 +1609,34 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
                 y += rh
                 cy = (ry0 + ry1) // 2
                 ih = max(16, int(rh * 0.70))
+                disabled = (sym == "launch" and grid_free)
                 cur = int(round(self._zval(sym, SETTING_DEFAULTS.get(sym, 0))))
-                if cur != SETTING_DEFAULTS.get(sym, cur):
+                if not disabled and cur != SETTING_DEFAULTS.get(sym, cur):
                     r = max(2, int(rh * 0.08))
                     c.create_oval(pad - r, cy - r, pad + r, cy + r, fill="#30d030", outline="", tags="dyn")
-                c.create_text(pad + 8, cy, anchor="w", text=label, fill="#d8d8d8", tags="dyn", font=seg_f)
-                self.hits.append((0, ry0, cx0, ry1, "sdef", sym))
+                c.create_text(pad + 8, cy, anchor="w", text=label,
+                              fill=("#505050" if disabled else "#d8d8d8"), tags="dyn", font=seg_f)
+                if not disabled:
+                    self.hits.append((0, ry0, cx0, ry1, "sdef", sym))
                 n = len(names)
                 sg = 4
                 sw = (cx1 - cx0 - sg * (n - 1)) / float(n)
                 for k, name in enumerate(names):
                     sx = cx0 + k * (sw + sg)
                     on = (cur == k)
-                    fill = "#185818" if on else "#1a1a1a"
-                    edge = "#30d030" if on else "#343434"
-                    tcol = "#ffffff" if on else "#8a8a8a"
+                    if disabled:
+                        fill = "#181818" if on else "#111111"
+                        edge = "#2a2a2a" if on else "#1f1f1f"
+                        tcol = "#5a5a5a" if on else "#3a3a3a"
+                    else:
+                        fill = "#185818" if on else "#1a1a1a"
+                        edge = "#30d030" if on else "#343434"
+                        tcol = "#ffffff" if on else "#8a8a8a"
                     c.create_rectangle(sx, cy - ih // 2, sx + sw, cy + ih // 2,
                                        fill=fill, outline=edge, width=1, tags="dyn")
                     c.create_text(sx + sw / 2, cy, text=name, fill=tcol, tags="dyn", font=seg_f)
-                    self.hits.append((sx, ry0, sx + sw, ry1, "sseg", (sym, k)))
+                    if not disabled:
+                        self.hits.append((sx, ry0, sx + sw, ry1, "sseg", (sym, k)))
 
         by0 = h - tab_h
         gap = 4
@@ -1493,6 +1646,56 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
             c.create_rectangle(tx0, by0, tx0 + tw, h - 2, fill="#242424", outline="", tags="dyn")
             c.create_text(tx0 + tw / 2, (by0 + h - 2) / 2, text=txt, fill=tcol, tags="dyn", font=seg_f)
         self.hits.append((pad + 2 * (tw + gap), by0, w - pad, h, "gear", None))
+
+    def _draw_trim_bar(self, w, h, ya, yb, Ld, bpb, bpm, grid_free):
+        """Edit Trim action bar: trimmed duration, Reset and Crop buttons."""
+        c = self.widget_canvas
+        cy = (ya + yb) // 2
+        f = self._font(h, 17, 7)
+        span_t = max(0.0, (self.trim_b - self.trim_a) * Ld)
+        if grid_free:
+            dur_txt = "%.2f s" % (span_t * 60.0 / (PPQN * max(20.0, bpm or 120.0)))
+        else:
+            dur_txt = "%.2f bars" % (span_t / float(max(1, bpb * PPQN)))
+        c.create_text(10, cy, anchor="w", text="Trim: %s" % dur_txt, fill="#ffffff", tags="dyn", font=f)
+        changed = self.trim_a > 0.001 or self.trim_b < 0.999
+        bw = max(54, int(w * 0.14))
+        gap = 6
+        cx1 = w - 8
+        cx0 = cx1 - bw
+        rx1 = cx0 - gap
+        rx0 = rx1 - bw
+        c.create_rectangle(rx0, ya, rx1, yb, fill="#242424", outline=("#808080" if changed else "#3a3a3a"), tags="dyn")
+        c.create_text((rx0 + rx1) / 2, cy, text="Reset", fill=("#ffffff" if changed else "#606060"), tags="dyn", font=f)
+        if changed:
+            self.hits.append((rx0 - 2, ya - 4, rx1 + 2, yb + 4, "trim_reset", 0))
+        c.create_rectangle(cx0, ya, cx1, yb, fill=("#804800" if changed else "#1c1c1c"),
+                           outline=("#ffb000" if changed else "#3a3a3a"), tags="dyn")
+        c.create_text((cx0 + cx1) / 2, cy, text="Crop", fill=("#ffffff" if changed else "#606060"), tags="dyn", font=f)
+        if changed:
+            self.hits.append((cx0 - 2, ya - 4, cx1 + 2, yb + 4, "trim_crop", 0))
+
+    def _draw_trim_overlay(self, x0, y0, x1, y1, Ld, h):
+        """Draggable S (green) / E (red) handles + shaded cut-off regions over piano roll."""
+        c = self.widget_canvas
+        self.trim_geo = (x0, x1, y0, y1, Ld)
+        xa = x0 + (x1 - x0) * self.trim_a
+        xb = x0 + (x1 - x0) * self.trim_b
+        if xa > x0 + 1:
+            c.create_rectangle(x0, y0, xa, y1, fill="#000000", stipple="gray50", outline="", tags="dyn")
+        if xb < x1 - 1:
+            c.create_rectangle(xb, y0, x1, y1, fill="#000000", stipple="gray50", outline="", tags="dyn")
+        fw = max(16, int((x1 - x0) * 0.04))
+        fh = max(14, int((y1 - y0) * 0.11))
+        tf = self._font(h, 20, 7)
+        c.create_line(xa, y0, xa, y1, fill="#30d030", width=3, tags="dyn")
+        sx1 = min(x1, xa + fw); sx0 = sx1 - fw
+        c.create_rectangle(sx0, y0, sx1, y0 + fh, fill="#30d030", outline="", tags="dyn")
+        c.create_text((sx0 + sx1) / 2, y0 + fh / 2, text="S", fill="#000000", tags="dyn", font=tf)
+        c.create_line(xb, y0, xb, y1, fill="#ff3b30", width=3, tags="dyn")
+        ex0 = max(x0, xb - fw); ex1 = ex0 + fw
+        c.create_rectangle(ex0, y1 - fh, ex1, y1, fill="#ff3b30", outline="", tags="dyn")
+        c.create_text((ex0 + ex1) / 2, y1 - fh / 2, text="E", fill="#ffffff", tags="dyn", font=tf)
 
     def _draw_slot_thumb(self, x0, y0, x1, y1, thumb, col):
         """Draw 24x8 mini piano-roll thumbnail inside a recorded slot box."""
@@ -1578,7 +1781,8 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
         sync_free = int(round(self._zval("sync", 0))) == 1
         grid_free = int(round(self._zval("grid", 0))) == 1
         rec_note = int(round(self._zval("rec_trig", 0))) == 1
-        top_h = max(24, int(h * 0.115))
+        active_tab = self._active_tab(syms)
+        top_h = max(24, int(h * 0.105))
         gear_w = max(24, int(top_h * 1.15))
 
         if grid_free:
@@ -1593,10 +1797,21 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
                 info = ""
         self.hits = []
         self.mode = mode
+        if mode != "roll" or nl == 0:
+            self.trim_mode = False
+            self.trim_drag = None
+            self.trim_geo = None
 
         if self.settings_open:
-            self._draw_settings(w, h, gear_w, top_h)
+            self._draw_settings(w, h, active_tab, gear_w, top_h)
             return
+
+        self._draw_tabs(w, h, active_tab, top_h, gear_w)
+        row1_y0 = top_h + 2
+        row1_y1 = top_h + max(22, int(h * 0.10))
+        row1_cy = (row1_y0 + row1_y1) // 2
+        row2_y0 = row1_y1 + 3
+        row2_y1 = row2_y0 + max(18, int(h * 0.08))
         # Keep layer (Layers page) and elayer (Edit page) in sync; reset pending Edit on layer switch
         cur_l = int(round(self._zval("layer", 1)))
         cur_el = int(round(self._zval("elayer", 1)))
@@ -1640,17 +1855,14 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
                 self._last_lvel = cur_lv
                 self._lvel_ver = self.cache_ver
             bpb = (self.data or {}).get("bpb", 4) or 4
-            fh = self._font(h, 11, 9)
+            fh = self._font(h, 12, 9)
             qg_idx = max(0, min(len(QGRID_TICKS) - 1, int(round(self._zval("qgrid", 0)))))
             st_text = "WAIT NOTE" if (st == 1 and rec_note) else STATES[st]
             if sync_free:
                 st_text = "%s  FREE" % st_text
             if qg_idx > 0 and mode != "quant":
                 st_text = "%s  Q:%s" % (st_text, QGRID_NAMES[qg_idx])
-            c.create_text(8, 2, anchor="nw", tags="dyn", fill=col, text=st_text, font=fh)
-            right_x = w - gear_w - 8
-            self._draw_gear(w - gear_w // 2 - 2, top_h // 2, min(top_h * 0.32, gear_w * 0.32), "#9a9a9a")
-            self.hits.append((w - gear_w - 6, 0, w, top_h + 4, "gear", None))
+            c.create_text(8, row1_cy, anchor="w", tags="dyn", fill=col, text=st_text, font=fh)
             psh = 0
             if mode == "roll":
                 sel = int(self._zval("elayer", 1)) - 1
@@ -1658,22 +1870,33 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
                     sel = min(sel, nl - 1)
                 self.edit_sel = sel
                 pend = int(round(self._zval("transp", 0)))
-                c.create_text(w // 2, 2, anchor="n", tags="dyn", fill=LAYER_COLORS[max(sel, 0) % 8],
-                              text="Layer %d" % (sel + 1), font=fh)
+                c.create_text(int(w * 0.42), row1_cy, anchor="center", tags="dyn",
+                              fill=LAYER_COLORS[max(sel, 0) % 8], text="Layer %d" % (sel + 1), font=fh)
                 if nl > 0:
-                    rx0, ry0, rx1, ry1 = int(w * 0.62), 2, int(w * 0.74), int(h * 0.115)
-                    c.create_rectangle(rx0, ry0, rx1, ry1, outline="#9a9a9a", fill="#252525", tags="dyn")
-                    c.create_text((rx0 + rx1) // 2, (ry0 + ry1) // 2, text="Rev", fill="#ffffff",
-                                  tags="dyn", font=self._font(h, 20, 7))
-                    self.hits.append((rx0 - 4, ry0, rx1 + 4, ry1 + 4, "rev", 0))
-                c.create_text(right_x, 3, anchor="ne", tags="dyn", fill=zynthian_gui_config.color_tx,
+                    btn_w = max(40, int(w * 0.105))
+                    rx0, rx1 = int(w * 0.56), int(w * 0.56) + btn_w
+                    c.create_rectangle(rx0, row1_y0, rx1, row1_y1, outline="#9a9a9a", fill="#252525", tags="dyn")
+                    c.create_text((rx0 + rx1) // 2, row1_cy, text="Rev", fill="#ffffff",
+                                  tags="dyn", font=self._font(h, 19, 7))
+                    self.hits.append((rx0 - 3, row1_y0, rx1 + 3, row1_y1 + 2, "rev", 0))
+                    tx0, tx1 = rx1 + 5, rx1 + 5 + btn_w
+                    c.create_rectangle(tx0, row1_y0, tx1, row1_y1,
+                                       outline=("#30d030" if self.trim_mode else "#9a9a9a"),
+                                       fill=("#185818" if self.trim_mode else "#252525"), tags="dyn")
+                    c.create_text((tx0 + tx1) // 2, row1_cy, text="Trim", fill="#ffffff",
+                                  tags="dyn", font=self._font(h, 19, 7))
+                    self.hits.append((tx0 - 3, row1_y0, tx1 + 3, row1_y1 + 2, "trim_toggle", 0))
+                c.create_text(w - 8, row1_cy, anchor="e", tags="dyn", fill=zynthian_gui_config.color_tx,
                               text=info, font=self._font(h, 15, 8))
-                if self.shift_show:
-                    self._draw_shift(w, h, self._font(h, 15, 8))
+                if self.trim_mode:
+                    Ld_bar = (self.data or {}).get("loop_len", 0) or 0
+                    self._draw_trim_bar(w, h, row2_y0, row2_y1, Ld_bar, bpb, bpm, grid_free)
+                elif self.shift_show:
+                    self._draw_shift(w, h, self._font(h, 15, 8), row2_y0, row2_y1)
                     psh = self.shift_ticks
                 else:
-                    self._draw_strip(w, h, nl, mask, sel, quant=False)
-                y0 = int(h * 0.25)
+                    self._draw_strip(w, h, nl, mask, sel, row2_y0, row2_y1, quant=False)
+                y0 = row2_y1 + max(5, int(h * 0.015))
             else:
                 quant = mode == "quant"
                 qmask = int(self._zval("qmask", 255))
@@ -1687,23 +1910,22 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
                     self.qgrid_last = g
                     grid = QGRID_TICKS[g]
                     grid_hot = now < self.qgrid_t
-                c.create_text(right_x, 3, anchor="ne", tags="dyn", fill=zynthian_gui_config.color_tx,
+                c.create_text(w - 8, row1_cy, anchor="e", tags="dyn", fill=zynthian_gui_config.color_tx,
                               text=f"{info}   {bpm:.0f} BPM", font=self._font(h, 15, 8))
                 if not grid_free:
                     # metronome: one box per beat of the bar, the downbeat is brighter
                     nb = max(1, min(int(bpb), 8))
                     gap = 5
-                    mw = max(8, min(int(w * 0.065), int((w * 0.34 - (nb - 1) * gap) / nb)))
+                    mw = max(8, min(int(w * 0.06), int((w * 0.34 - (nb - 1) * gap) / nb)))
                     mx = w // 2 - (nb * mw + (nb - 1) * gap) // 2
-                    ma, mb = int(h * 0.015), int(h * 0.105)
                     for i in range(nb):
                         x = mx + i * (mw + gap)
                         on = run and (int(beat) % nb == i)
-                        c.create_rectangle(x, ma, x + mw, mb, tags="dyn",
+                        c.create_rectangle(x, row1_y0 + 1, x + mw, row1_y1 - 1, tags="dyn",
                                            outline=zynthian_gui_config.color_tx_off,
                                            fill=("#e0e0e0" if on and i == 0 else ("#808080" if on else "")))
-                self._draw_strip(w, h, nl, mask, sel, quant=quant, qmask=qmask)
-                y0 = int(h * 0.25)
+                self._draw_strip(w, h, nl, mask, sel, row2_y0, row2_y1, quant=quant, qmask=qmask)
+                y0 = row2_y1 + max(5, int(h * 0.015))
             x0, x1, y1 = 8, w - 8, int(h * (0.90 if mode == "roll" else (0.84 if mode == "quant" else 0.95)))
             if mode == "quant":
                 self._draw_swing(w, h, self._font(h, 15, 8))
@@ -1767,6 +1989,10 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
                 c.tag_lower("band", "roll")
             c.create_line(x0 + (x1 - x0) * pos, y0, x0 + (x1 - x0) * pos, y1,
                           fill="#ffffff", width=2, tags="dyn")
+            if mode == "roll" and self.trim_mode and Ld > 0:
+                self._draw_trim_overlay(x0, y0, x1, y1, Ld, h)
+            else:
+                self.trim_geo = None
         else:
             if self.roll_key is not None:
                 c.delete("roll")
@@ -1774,14 +2000,11 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
             st_text = "WAIT NOTE" if (st == 1 and rec_note) else STATES[st]
             if sync_free:
                 st_text = "%s  FREE" % st_text
-            c.create_text(8, 2, anchor="nw", text=st_text, fill=col, tags="dyn",
-                          font=self._font(h, 11, 9))
-            right_x = w - gear_w - 8
-            c.create_text(right_x, 3, anchor="ne", tags="dyn", fill=zynthian_gui_config.color_tx,
+            c.create_text(8, row1_cy, anchor="w", text=st_text, fill=col, tags="dyn",
+                          font=self._font(h, 12, 9))
+            c.create_text(w - 8, row1_cy, anchor="e", tags="dyn", fill=zynthian_gui_config.color_tx,
                           text=f"{info}   {bpm:.0f} BPM", font=self._font(h, 15, 8))
-            self._draw_gear(w - gear_w // 2 - 2, top_h // 2, min(top_h * 0.32, gear_w * 0.32), "#9a9a9a")
-            self.hits.append((w - gear_w - 6, 0, w, top_h + 4, "gear", None))
-            y0, y1 = int(h * 0.14), int(h * 0.185)
+            y0, y1 = row1_y1 + 2, row1_y1 + max(10, int(h * 0.04))
             c.create_rectangle(8, y0, w - 8, y1, outline=zynthian_gui_config.color_tx_off, tags="dyn")
             c.create_rectangle(8, y0, 8 + int((w - 16) * pos), y1, fill=col, width=0, tags="dyn")
 
@@ -1789,11 +2012,15 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
             cur = int(round(self._zval("sslot", 0)))     # tapped slot (0 = none yet)
             sw = (w - 16 - 7 * 4) // 8
             num_f = self._font(h, 18, 8)
+            slots_y0 = y1 + max(6, int(h * 0.02))
+            slots_h = max(40, h - slots_y0 - max(18, int(h * 0.06)))
+            row_gap = max(6, int(slots_h * 0.06))
+            sh = (slots_h - row_gap) // 2
             for i in range(16):
                 r, k = divmod(i, 8)
                 x = 8 + k * (sw + 4)
-                ya = int(h * (0.23 + 0.35 * r))
-                yb = ya + int(h * 0.31)
+                ya = slots_y0 + r * (sh + row_gap)
+                yb = ya + sh
                 used = (slots >> i) & 1
                 selected = (cur == i + 1)
                 if selected:                       # light green fill (an empty slot: grey number)
@@ -1814,18 +2041,21 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
                 self.hits.append((x, ya, x + sw, yb, "s", i))
 
         text, tcol = None, "#ff9000"
+        show_load = (self._snapshot_next is not None and self._snapshot_identity and st not in (2, 3, 5)
+                     and (self._snapshot_identity[1] > 1000 or now - self._snapshot_started > 0.35))
         if conf in CONFIRMS:
             text = CONFIRMS[conf]
         elif now < self.toast_until:
             text, tcol = self.toast, "#ffffff"
-        elif self._snapshot_next is not None and self._snapshot_identity:
+        elif show_load:
             text = "Loading loop %d%%" % min(99, len(self._snapshot_buffer) * 100 // self._snapshot_identity[1])
         elif not run and not sync_free:
             text = "waiting for JACK transport (press Play)"
         elif mode == "roll" and nl > 0:
+            hint = ("Drag S / E handles to trim, then tap Crop" if self.trim_mode
+                    else "Tap empty to add, tap note to delete (layer %d)" % (self.edit_sel + 1))
             c.create_text(w // 2, int(h * 0.99), anchor="s", tags="dyn", fill="#808080",
-                          text="Tap empty to add, tap note to delete (layer %d)" % (self.edit_sel + 1),
-                          font=self._font(h, 22, 7))
+                          text=hint, font=self._font(h, 22, 7))
         if text:
             c.create_text(w // 2, int(h * 0.99), anchor="s", text=text, fill=tcol, tags="dyn",
                           font=self._font(h, 15, 8))
