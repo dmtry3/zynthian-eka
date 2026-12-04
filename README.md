@@ -135,7 +135,8 @@ Update later:
 cd /root/zynthian-eka && git pull && sudo make install && systemctl restart zynthian
 ```
 
-Every plugin builds on the device and copies its complete LV2 bundle into `/usr/local/lib/lv2`.
+Every plugin builds on the device and copies its complete LV2 bundle into `/zynthian/zynthian-plugins/lv2`
+(or `/usr/local/lib/lv2` on non-Zynthian Linux; override with `LV2_DIR`).
 The widget, factory presets and samples live inside the bundle. This requires Zynthian with
 `zyngui:widget` support (Tomita). `sudo make uninstall-<plugin>` removes only that plugin's bundle;
 user samples and presets are preserved. Each plugin's README has the details.

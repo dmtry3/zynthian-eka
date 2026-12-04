@@ -27,7 +27,6 @@ HEADERS = $(wildcard src/dsp/*.h src/harmony/*.h src/lv2/*.h)
 C_OBJS = $(patsubst %.c,build/objects/%.o,$(COMMON_SOURCES))
 BACKEND_OBJ = build/objects/backend_bungee.o
 
-LV2_DIR ?= /usr/local/lib/lv2
 ZYNTHIAN_UI_DIR ?= /zynthian/zynthian-ui
 
 .PHONY: all install uninstall test status

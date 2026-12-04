@@ -37,8 +37,10 @@ Mist factory presets use relative `samples/...` URIs. Pads maps saved sample pat
 are managed by the host. Existing user folders, legacy sample links and presets are left alone during upgrades:
 older snapshots may still refer to them. New installs do not create them.
 
-Don't install the same plugin both ways: a plugin installed with `make install` (in `/usr/local/lib/lv2`) and from
-the store would be listed twice. Run `sudo make uninstall-<plugin>` before installing it from the store.
+On Zynthian, `make install` also installs into `/zynthian/zynthian-plugins/lv2` (and falls back to
+`/usr/local/lib/lv2` on other Linux systems unless `LV2_DIR` is set), so building from source replaces the store
+bundle in place without creating duplicates. If an older build is still present in `/usr/local/lib/lv2`, remove it
+with `sudo LV2_DIR=/usr/local/lib/lv2 make uninstall-<plugin>`.
 
 ## Publishing a release in the store
 

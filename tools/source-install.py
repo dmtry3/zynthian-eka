@@ -13,7 +13,10 @@ root = Path(__file__).resolve().parents[1]
 if args.plugin not in {p.name for p in (root / "plugins").iterdir() if p.is_dir()}:
     parser.error("Unknown plugin")
 source = root / "plugins" / args.plugin / "build" / f"eka-{args.plugin}.lv2"
-base = Path(os.environ.get("LV2_DIR", "/usr/local/lib/lv2"))
+default_base = Path("/zynthian/zynthian-plugins/lv2")
+if not default_base.is_dir():
+    default_base = Path("/usr/local/lib/lv2")
+base = Path(os.environ.get("LV2_DIR") or default_base)
 base = Path(os.environ.get("DESTDIR", "") + str(base))
 target = base / source.name
 if args.action == "install":

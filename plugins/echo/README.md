@@ -43,7 +43,7 @@ systemctl restart zynthian
 ```
 
 Installation builds only this plugin and copies the complete bundle to
-`/usr/local/lib/lv2/eka-echo.lv2/`. Its widget, factory presets and samples live
+`/zynthian/zynthian-plugins/lv2/eka-echo.lv2/`. Its widget, factory presets and samples live
 inside the bundle. Zynthian files and user data are left alone.
 The host manages user presets and file selection.
 Remove it with `sudo make uninstall-echo` from the monorepository root.
