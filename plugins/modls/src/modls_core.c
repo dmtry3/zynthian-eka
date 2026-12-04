@@ -83,7 +83,6 @@ static inline float delay_read_hermite(const ModlsDelayLine *dl, float delay_sam
 
     uint32_t id = (uint32_t)delay_samps;
     float frac = delay_samps - (float)id;
-    /* wpos points to next write slot; most recent written sample is wpos - 1 */
     uint32_t idx0 = (dl->wpos - 1u - id) & dl->mask;
     uint32_t im1  = (idx0 + 1u) & dl->mask;
     uint32_t ip1  = (idx0 - 1u) & dl->mask;
@@ -171,38 +170,59 @@ static inline float fb_ceiling(float x) {
     return sgn * (1.15f + 0.45f * tanhf((ax - 1.15f) / 0.45f));
 }
 
-/* Warm Tape / BBD saturation with pre-emphasis, exact 0 dB small-signal gain, and de-emphasis. */
-static inline float tape_drive(float x,
-                               float drive_amt,
-                               ModlsOnePole *pre,
-                               ModlsOnePole *de,
-                               float emph_a) {
-    if (drive_amt <= 0.001f) {
-        /* Keep emphasis states tracking smoothly for click-free engagement */
-        (void)onepole_lp(pre, x, emph_a);
-        (void)onepole_lp(de, x, emph_a);
-        return fb_ceiling(x);
+/*
+ * Character-aware saturation (Clean / Tape / BBD / Lo-Fi):
+ * Exact 0 dB small-signal slope (zero gain jump at low Drive), with pre/de-emphasis
+ * and optional analog bandwidth shaping.
+ */
+static inline float character_drive(float x,
+                                    float drive_amt,
+                                    int character,
+                                    ModlsOnePole *pre,
+                                    ModlsOnePole *de,
+                                    ModlsOnePole *char_lp,
+                                    float emph_a,
+                                    float char_lp_a) {
+    float eff_d = drive_amt;
+    if (character == MODLS_CHAR_CLEAN) {
+        eff_d *= 0.45f;
+    } else if (character == MODLS_CHAR_BBD) {
+        eff_d = clampf(drive_amt * 1.10f + 0.08f, 0.0f, 1.0f);
+    } else if (character == MODLS_CHAR_LOFI) {
+        eff_d = clampf(drive_amt * 1.35f + 0.18f, 0.0f, 1.0f);
     }
 
-    float emph_amt = 0.65f * drive_amt;
-    float pre_lp = onepole_lp(pre, x, emph_a);
-    float xp = x + emph_amt * (x - pre_lp);
+    float y_out = x;
+    if (eff_d <= 0.001f) {
+        (void)onepole_lp(pre, x, emph_a);
+        (void)onepole_lp(de, x, emph_a);
+        y_out = fb_ceiling(x);
+    } else {
+        float emph_amt = (character == MODLS_CHAR_CLEAN) ? (0.15f * eff_d)
+                       : (character == MODLS_CHAR_BBD ? (0.45f * eff_d) : (0.65f * eff_d));
+        float pre_lp = onepole_lp(pre, x, emph_a);
+        float xp = x + emph_amt * (x - pre_lp);
 
-    float g = 1.0f + 3.2f * drive_amt * drive_amt;
-    float bias = 0.075f * drive_amt;
-    float th0 = tanhf(g * bias);
-    float sech2_0 = 1.0f - th0 * th0;
-    /* Small-signal slope normalized to 1.0 -> zero gain jump as Drive increases from 0% */
-    float sat = (tanhf(g * (xp + bias)) - th0) / (g * sech2_0);
-    /* Gentle makeup blend so high-drive compression stays full without attenuating peaks too hard */
-    float y = sat * (1.0f + 0.35f * drive_amt);
+        float g = 1.0f + ((character == MODLS_CHAR_LOFI) ? 4.4f : 3.2f) * eff_d * eff_d;
+        float bias = ((character == MODLS_CHAR_BBD || character == MODLS_CHAR_LOFI) ? 0.11f : 0.07f) * eff_d;
+        float th0 = tanhf(g * bias);
+        float sech2_0 = 1.0f - th0 * th0;
+        float sat = (tanhf(g * (xp + bias)) - th0) / (g * sech2_0);
+        float y = sat * (1.0f + 0.35f * eff_d);
 
-    /* Complementary de-emphasis tames upper saturation harmonics into warm analog tone */
-    float de_lp = onepole_lp(de, y, emph_a);
-    float y_de = de_lp + (y - de_lp) / (1.0f + emph_amt);
+        float de_lp = onepole_lp(de, y, emph_a);
+        float y_de = de_lp + (y - de_lp) / (1.0f + emph_amt);
 
-    float wet_mix = clampf(drive_amt * 4.0f, 0.0f, 1.0f);
-    return fb_ceiling(x + wet_mix * (y_de - x));
+        float wet_mix = clampf(eff_d * 4.0f, 0.0f, 1.0f);
+        y_out = fb_ceiling(x + wet_mix * (y_de - x));
+    }
+
+    if (char_lp_a < 0.999f) {
+        y_out = onepole_lp(char_lp, y_out, char_lp_a);
+    } else {
+        (void)onepole_lp(char_lp, y_out, 0.5f);
+    }
+    return y_out;
 }
 
 static inline float safety_limit(float x) {
@@ -220,7 +240,7 @@ static inline float rng_next_bipolar(uint32_t *st) {
     return ((float)(x & 0x00FFFFFFu) / 8388608.0f) - 1.0f;
 }
 
-/* Tempo-synced division snapping matching the widget (4 bars .. 1/64). */
+/* Tempo-synced LFO division snapping matching the widget (4 bars .. 1/64). */
 static const float SYNC_BEATS[] = {
     16.0f, 8.0f, 4.0f, 3.0f, 2.0f, 1.5f, 4.0f / 3.0f, 1.0f,
     0.75f, 2.0f / 3.0f, 0.5f, 1.0f / 3.0f, 0.25f, 1.0f / 6.0f,
@@ -246,6 +266,23 @@ static float snap_sync_rate(float hz, float bpm) {
     return best_hz;
 }
 
+/* Tempo-synced delay divisions (1/32 .. 1 bar) mapped logarithmically from delay_ms. */
+static const float DELAY_SYNC_BEATS[] = {
+    0.125f, 1.0f / 6.0f, 0.25f, 1.0f / 3.0f, 0.375f, 0.5f,
+    2.0f / 3.0f, 0.75f, 1.0f, 4.0f / 3.0f, 1.5f, 2.0f, 3.0f, 4.0f
+};
+
+static float map_synced_delay_ms(float delay_ms, float bpm) {
+    bpm = clampf(bpm, 20.0f, 400.0f);
+    float norm = logf(clampf(delay_ms, 0.3f, 120.0f) / 0.3f) / logf(120.0f / 0.3f);
+    const int n = (int)(sizeof(DELAY_SYNC_BEATS) / sizeof(DELAY_SYNC_BEATS[0]));
+    int idx = (int)lroundf(clampf(norm, 0.0f, 1.0f) * (float)(n - 1));
+    if (idx < 0) idx = 0;
+    if (idx >= n) idx = n - 1;
+    float ms = (60000.0f / bpm) * DELAY_SYNC_BEATS[idx];
+    return clampf(ms, 2.0f, 2050.0f);
+}
+
 static float eval_wave(int shape, double ph) {
     double p = ph - floor(ph);
     switch (shape) {
@@ -253,7 +290,6 @@ static float eval_wave(int shape, double ph) {
             return sinf((float)(p * 2.0 * M_PI));
         case MODLS_SHAPE_TRI: {
             float t = (float)(4.0 * fabs(p - 0.5) - 1.0);
-            /* Slight soft rounding at turnaround prevents high-FB clicks */
             return t * (1.08f - 0.08f * t * t);
         }
         case MODLS_SHAPE_EXP: {
@@ -267,8 +303,8 @@ static float eval_wave(int shape, double ph) {
 
 /*
  * 4-stage Hermite-interpolated stereo all-pass diffuser with independent quadrature
- * stage modulation, adaptive size scaling, and flat magnitude (no dry/wet comb dip
- * across Diffuse 12%..100%).
+ * stage modulation, user-controlled Diff Size (0.25x..3.0x), and flat magnitude
+ * across Diffuse 12%..100%.
  */
 static inline float process_diffuser(ModlsDelayLine *stages,
                                      const float *base_samps,
@@ -280,7 +316,7 @@ static inline float process_diffuser(ModlsDelayLine *stages,
     if (diff_eff <= 0.001f) return x;
 
     float g = 0.18f + 0.52f * diff_eff;
-    float size_ramp = (0.38f + 0.62f * clampf(diff_eff / 0.25f, 0.0f, 1.0f)) * size_scale;
+    float size_ramp = (0.35f + 0.65f * clampf(diff_eff / 0.22f, 0.0f, 1.0f)) * size_scale;
     float sig = x;
     for (int s = 0; s < MODLS_DIFF_STAGES; ++s) {
         float m = sinf((float)((diff_phase + (double)s * 0.25) * 2.0 * M_PI));
@@ -291,9 +327,43 @@ static inline float process_diffuser(ModlsDelayLine *stages,
         delay_write(&stages[s], v);
         sig = d - g * v;
     }
-    /* Smooth engagement over 0..12%; pure flat-magnitude allpass from 12..100% */
     float engage = clampf(diff_eff / 0.12f, 0.0f, 1.0f);
     return x + engage * (sig - x);
+}
+
+/* Precomputed 32-tap golden-ratio decorrelated tables (initialized once, read-only). */
+static float  g_uber_pos_l[MODLS_UBER_MAX_TAPS];
+static float  g_uber_pos_r[MODLS_UBER_MAX_TAPS];
+static double g_uber_ph[MODLS_UBER_MAX_TAPS];
+static float  g_uber_cos_ph[MODLS_UBER_MAX_TAPS];
+static float  g_uber_sin_ph[MODLS_UBER_MAX_TAPS];
+static float  g_uber_cos_fph[MODLS_UBER_MAX_TAPS];
+static float  g_uber_sin_fph[MODLS_UBER_MAX_TAPS];
+static int    g_uber_tables_ready = 0;
+
+static void init_uber_tables(void) {
+    if (g_uber_tables_ready) return;
+    /* Quasi-prime / golden jittered monotonic positions in [0..1] for 32 taps */
+    const double phi = 0.6180339887498949;
+    const double phi2 = 0.3819660112501051;
+    for (int t = 0; t < MODLS_UBER_MAX_TAPS; ++t) {
+        double base = (double)t / (double)(MODLS_UBER_MAX_TAPS - 1);
+        double j_l = (fmod((double)(t + 1) * phi, 1.0) - 0.5) * 0.022;
+        double j_r = (fmod((double)(t + 7) * phi, 1.0) - 0.5) * 0.022;
+        if (t == 0) { j_l = 0.0; j_r = 0.011; }
+        if (t == MODLS_UBER_MAX_TAPS - 1) { j_l = 0.0; j_r = -0.007; }
+        g_uber_pos_l[t] = clampf((float)(base + j_l), 0.0f, 1.0f);
+        g_uber_pos_r[t] = clampf((float)(base + j_r), 0.0f, 1.0f);
+
+        double ph = fmod((double)t * phi, 1.0);
+        double fph = fmod((double)t * phi2, 1.0);
+        g_uber_ph[t]      = ph;
+        g_uber_cos_ph[t]  = cosf((float)(ph * 2.0 * M_PI));
+        g_uber_sin_ph[t]  = sinf((float)(ph * 2.0 * M_PI));
+        g_uber_cos_fph[t] = cosf((float)(fph * 2.0 * M_PI));
+        g_uber_sin_fph[t] = sinf((float)(fph * 2.0 * M_PI));
+    }
+    g_uber_tables_ready = 1;
 }
 
 void modls_params_default(ModlsParams *p) {
@@ -329,11 +399,24 @@ void modls_params_default(ModlsParams *p) {
     p->output_db    = 0.0f;
     p->bypass       = 0;
 
+    /* Page 7: Space */
+    p->tap_slope_pct = 0.0f;
+    p->diff_size_pct = 40.0f;
+    p->fb_mode       = MODLS_FB_MATRIX;
+    p->delay_sync    = MODLS_DSYNC_FREE;
+
+    /* Page 8: Mod 2 */
+    p->fast_rate_hz   = 5.2f;
+    p->fast_depth_pct = 15.0f;
+    p->tap_mode       = MODLS_TAPS_16;
+    p->character      = MODLS_CHAR_TAPE;
+
     p->host_bpm     = 120.0f;
 }
 
 int modls_core_init(ModlsCore *c, double sample_rate) {
     if (!c) return -1;
+    init_uber_tables();
     memset(c, 0, sizeof(*c));
     if (!isfinite(sample_rate) || sample_rate < 8000.0 || sample_rate > 384000.0) {
         sample_rate = 48000.0;
@@ -341,8 +424,8 @@ int modls_core_init(ModlsCore *c, double sample_rate) {
     c->sample_rate = sample_rate;
     c->sr_f = (float)sample_rate;
 
-    /* 1.0 s stereo main delay buffer for wide 16-tap Uber clouds without floor clamping */
-    uint32_t main_samps = (uint32_t)ceil(1.0 * sample_rate) + 16u;
+    /* 2.6 s stereo main delay buffer for x16 / BPM-synced delays + 32-tap clouds */
+    uint32_t main_samps = (uint32_t)ceil(2.6 * sample_rate) + 16u;
     uint32_t ref_samps  = (uint32_t)ceil(0.065 * sample_rate) + 16u;
 
     if (delay_alloc(&c->main_l, main_samps) != 0 ||
@@ -356,12 +439,12 @@ int modls_core_init(ModlsCore *c, double sample_rate) {
     static const float DIFF_MS_L[MODLS_DIFF_STAGES] = { 3.13f, 7.27f, 13.81f, 23.47f };
     static const float DIFF_MS_R[MODLS_DIFF_STAGES] = { 3.67f, 8.21f, 15.11f, 25.31f };
 
-    /* Allocate 2.5x headroom so diffuser size scales cleanly from tight smear to hall cloud */
+    /* 3.2x headroom so Diff Size (0..100%) scales up to ~75 ms per stage */
     for (int s = 0; s < MODLS_DIFF_STAGES; ++s) {
         c->diff_base_l[s] = DIFF_MS_L[s] * 0.001f * c->sr_f;
         c->diff_base_r[s] = DIFF_MS_R[s] * 0.001f * c->sr_f;
-        uint32_t dl = (uint32_t)ceilf(c->diff_base_l[s] * 2.5f + 0.006f * c->sr_f) + 12u;
-        uint32_t dr = (uint32_t)ceilf(c->diff_base_r[s] * 2.5f + 0.006f * c->sr_f) + 12u;
+        uint32_t dl = (uint32_t)ceilf(c->diff_base_l[s] * 3.2f + 0.008f * c->sr_f) + 12u;
+        uint32_t dr = (uint32_t)ceilf(c->diff_base_r[s] * 3.2f + 0.008f * c->sr_f) + 12u;
         if (delay_alloc(&c->diff_l[s], dl) != 0 || delay_alloc(&c->diff_r[s], dr) != 0) {
             modls_core_free(c);
             return -1;
@@ -403,10 +486,13 @@ void modls_core_reset(ModlsCore *c) {
     memset(&c->pre_emph_r, 0, sizeof(c->pre_emph_r));
     memset(&c->de_emph_l, 0, sizeof(c->de_emph_l));
     memset(&c->de_emph_r, 0, sizeof(c->de_emph_r));
+    memset(&c->char_lp_l, 0, sizeof(c->char_lp_l));
+    memset(&c->char_lp_r, 0, sizeof(c->char_lp_r));
 
     c->lfo_phase = 0.0;
     c->fast_phase = 0.0;
     c->diff_phase = 0.0;
+    c->wow_phase = 0.0;
     c->barber_phase = 0.0;
     c->rng_state = 0x12345678u;
     c->sh_target_l = 0.0f;
@@ -441,6 +527,9 @@ void modls_core_reset(ModlsCore *c) {
     c->sm_out_gain = 1.0f;
     c->sm_bypass = 0.0f;
     c->sm_freeze = 0.0f;
+    c->sm_tap_slope = 0.0f;
+    c->sm_diff_size = 0.40f;
+    c->sm_fast_depth = 0.15f;
 
     c->last_mode = MODLS_MODE_CHORUS;
     c->mode_fade = 1.0f;
@@ -482,13 +571,29 @@ void modls_core_process(ModlsCore *c,
     const float sr = c->sr_f;
     const float ms_to_samp = sr * 0.001f;
 
-    int mode  = p->mode;
+    int mode = p->mode;
     if (mode < 0) mode = 0;
     if (mode >= MODLS_MODE_COUNT) mode = MODLS_MODE_COUNT - 1;
 
     int shape = p->shape;
     if (shape < 0) shape = 0;
     if (shape >= MODLS_SHAPE_COUNT) shape = MODLS_SHAPE_COUNT - 1;
+
+    int fb_mode = p->fb_mode;
+    if (fb_mode < 0) fb_mode = 0;
+    if (fb_mode >= MODLS_FB_COUNT) fb_mode = MODLS_FB_COUNT - 1;
+
+    int delay_sync = p->delay_sync;
+    if (delay_sync < 0) delay_sync = 0;
+    if (delay_sync >= MODLS_DSYNC_COUNT) delay_sync = MODLS_DSYNC_COUNT - 1;
+
+    int tap_mode = p->tap_mode;
+    if (tap_mode < 0) tap_mode = 0;
+    if (tap_mode >= MODLS_TAPS_COUNT) tap_mode = MODLS_TAPS_COUNT - 1;
+
+    int character = p->character;
+    if (character < 0) character = 0;
+    if (character >= MODLS_CHAR_COUNT) character = MODLS_CHAR_COUNT - 1;
 
     if (mode != c->last_mode) {
         c->last_mode = mode;
@@ -497,25 +602,38 @@ void modls_core_process(ModlsCore *c,
         c->fb_r *= 0.25f;
     }
 
-    const float t_depth    = clampf(p->depth_pct, 0.0f, 100.0f) * 0.01f;
-    const float t_feedback = clampf(p->feedback_pct, -100.0f, 100.0f) * 0.01f;
-    const float t_mix      = clampf(p->mix_pct, 0.0f, 100.0f) * 0.01f;
-    const float t_stereo   = clampf(p->stereo_deg, 0.0f, 180.0f);
-    const float t_delay_ms = clampf(p->delay_ms, 0.3f, 120.0f);
-    const float t_spread   = clampf(p->spread_pct, 0.0f, 100.0f) * 0.01f;
-    const float t_diffuse  = clampf(p->diffuse_pct, 0.0f, 100.0f) * 0.01f;
-    const float t_overmod  = clampf(p->overmod_pct, 0.0f, 100.0f) * 0.01f;
-    const float t_drive    = clampf(p->drive_pct, 0.0f, 100.0f) * 0.01f;
-    const float t_env_mod  = clampf(p->env_mod_pct, -100.0f, 100.0f) * 0.01f;
-    const float t_rate_fx  = p->fx_zero ? 0.0f : (clampf(p->rate_fx_pct, -100.0f, 100.0f) * 0.01f);
-    const float t_warp_fx  = p->fx_zero ? 0.0f : (clampf(p->warp_fx_pct, 0.0f, 100.0f) * 0.01f);
-    const float t_comb_fx  = p->fx_zero ? 0.0f : (clampf(p->comb_fx_pct, -100.0f, 100.0f) * 0.01f);
-    const float t_width    = clampf(p->width_pct, 0.0f, 200.0f) * 0.01f;
-    const float t_out_gain = db_to_lin(clampf(p->output_db, -18.0f, 12.0f));
-    const float t_bypass   = p->bypass ? 1.0f : 0.0f;
-    const float t_freeze   = p->lfo_freeze ? 1.0f : 0.0f;
+    const float host_bpm   = clampf(p->host_bpm, 20.0f, 400.0f);
+    const float raw_del_ms = clampf(p->delay_ms, 0.3f, 120.0f);
+    float t_delay_ms = raw_del_ms;
+    if (delay_sync == MODLS_DSYNC_FREE_X4) {
+        t_delay_ms = raw_del_ms * 4.0f;
+    } else if (delay_sync == MODLS_DSYNC_FREE_X16) {
+        t_delay_ms = raw_del_ms * 16.0f;
+    } else if (delay_sync == MODLS_DSYNC_SYNC) {
+        t_delay_ms = map_synced_delay_ms(raw_del_ms, host_bpm);
+    }
 
-    const float host_bpm = clampf(p->host_bpm, 20.0f, 400.0f);
+    const float t_depth      = clampf(p->depth_pct, 0.0f, 100.0f) * 0.01f;
+    const float t_feedback   = clampf(p->feedback_pct, -100.0f, 100.0f) * 0.01f;
+    const float t_mix        = clampf(p->mix_pct, 0.0f, 100.0f) * 0.01f;
+    const float t_stereo     = clampf(p->stereo_deg, 0.0f, 180.0f);
+    const float t_spread     = clampf(p->spread_pct, 0.0f, 100.0f) * 0.01f;
+    const float t_diffuse    = clampf(p->diffuse_pct, 0.0f, 100.0f) * 0.01f;
+    const float t_overmod    = clampf(p->overmod_pct, 0.0f, 100.0f) * 0.01f;
+    const float t_drive      = clampf(p->drive_pct, 0.0f, 100.0f) * 0.01f;
+    const float t_env_mod    = clampf(p->env_mod_pct, -100.0f, 100.0f) * 0.01f;
+    const float t_rate_fx    = p->fx_zero ? 0.0f : (clampf(p->rate_fx_pct, -100.0f, 100.0f) * 0.01f);
+    const float t_warp_fx    = p->fx_zero ? 0.0f : (clampf(p->warp_fx_pct, 0.0f, 100.0f) * 0.01f);
+    const float t_comb_fx    = p->fx_zero ? 0.0f : (clampf(p->comb_fx_pct, -100.0f, 100.0f) * 0.01f);
+    const float t_width      = clampf(p->width_pct, 0.0f, 200.0f) * 0.01f;
+    const float t_out_gain   = db_to_lin(clampf(p->output_db, -18.0f, 12.0f));
+    const float t_bypass     = p->bypass ? 1.0f : 0.0f;
+    const float t_freeze     = p->lfo_freeze ? 1.0f : 0.0f;
+    const float t_tap_slope  = clampf(p->tap_slope_pct, -100.0f, 100.0f) * 0.01f;
+    const float t_diff_size  = clampf(p->diff_size_pct, 0.0f, 100.0f) * 0.01f;
+    const float t_fast_depth = clampf(p->fast_depth_pct, 0.0f, 100.0f) * 0.01f;
+    const float fast_base_hz = clampf(p->fast_rate_hz, 0.5f, 20.0f);
+
     float base_rate_hz = clampf(p->rate_hz, 0.02f, 20.0f);
     if (p->sync) {
         base_rate_hz = snap_sync_rate(base_rate_hz, host_bpm);
@@ -527,14 +645,19 @@ void modls_core_process(ModlsCore *c,
     const int lp_wet_on = (high_cut_hz < 19500.0f) ? 1 : 0;
     const int hp_wet_on = (low_cut_hz > 22.0f) ? 1 : 0;
 
-    /* 12 dB/oct Butterworth SVF for wet output, gently damped (k=1.65) in feedback loop */
     const ModlsSVFCoeff wet_lp_c = svf_make(high_cut_hz, sr, 1.41421356f);
     const ModlsSVFCoeff wet_hp_c = svf_make(low_cut_hz,  sr, 1.41421356f);
     const ModlsSVFCoeff fb_lp_c  = svf_make(high_cut_hz, sr, 1.65f);
     const ModlsSVFCoeff fb_hp_c  = svf_make(low_cut_hz,  sr, 1.65f);
 
     const float emph_a = clampf(1.0f - expf(-MODLS_TWO_PI * 2200.0f / sr), 0.01f, 0.85f);
-    const float dc_r   = clampf(1.0f - (MODLS_TWO_PI * 10.0f / sr), 0.985f, 0.9999f);
+    float char_lp_a = 1.0f;
+    if (character == MODLS_CHAR_BBD) {
+        char_lp_a = clampf(1.0f - expf(-MODLS_TWO_PI * 7600.0f / sr), 0.01f, 0.99f);
+    } else if (character == MODLS_CHAR_LOFI) {
+        char_lp_a = clampf(1.0f - expf(-MODLS_TWO_PI * 4200.0f / sr), 0.01f, 0.99f);
+    }
+    const float dc_r = clampf(1.0f - (MODLS_TWO_PI * 10.0f / sr), 0.985f, 0.9999f);
 
     const float sm_a       = 1.0f - expf(-1.0f / (0.012f * sr));
     const float sm_del_a   = 1.0f - expf(-1.0f / (0.028f * sr));
@@ -545,32 +668,40 @@ void modls_core_process(ModlsCore *c,
     const float sh_slew    = 1.0f - expf(-1.0f / (0.008f * sr));
     const float meter_rel  = expf(-1.0f / (0.18f * sr));
 
-    /*
-     * 16 quasi-prime forward tap offsets in [0.0 .. 1.0] for Uber mode.
-     * Distinct L/R spacing eliminates comb pile-up and creates wide, lush cloud density.
-     */
-    static const float UBER_TAPS_L[MODLS_UBER_TAPS] = {
-        0.000f, 0.041f, 0.093f, 0.149f, 0.211f, 0.278f, 0.347f, 0.419f,
-        0.491f, 0.567f, 0.641f, 0.713f, 0.787f, 0.859f, 0.929f, 1.000f
-    };
-    static const float UBER_TAPS_R[MODLS_UBER_TAPS] = {
-        0.017f, 0.067f, 0.121f, 0.181f, 0.243f, 0.311f, 0.383f, 0.457f,
-        0.529f, 0.603f, 0.677f, 0.751f, 0.823f, 0.893f, 0.961f, 0.993f
-    };
-    /* Smooth raised-cosine-like tap weights (normalized so sum(w^2) == 1.0) */
-    static const float UBER_W[MODLS_UBER_TAPS] = {
-        0.212f, 0.233f, 0.250f, 0.262f, 0.270f, 0.275f, 0.277f, 0.277f,
-        0.275f, 0.270f, 0.262f, 0.250f, 0.238f, 0.226f, 0.214f, 0.200f
-    };
-    /* Golden-ratio decorrelated phase offsets for 16 taps */
-    static const double UBER_PH[MODLS_UBER_TAPS] = {
-        0.0000, 0.6180, 0.2361, 0.8541, 0.4721, 0.0902, 0.7082, 0.3262,
-        0.9443, 0.5623, 0.1803, 0.7984, 0.4164, 0.0344, 0.6525, 0.2705
-    };
-    static const double UBER_FAST_PH[MODLS_UBER_TAPS] = {
-        0.0000, 0.3820, 0.7639, 0.1459, 0.5279, 0.9098, 0.2918, 0.6738,
-        0.0557, 0.4377, 0.8197, 0.2016, 0.5836, 0.9656, 0.3475, 0.7295
-    };
+    /* Tap count & stride into 32-tap table for Uber mode */
+    static const int TAP_COUNTS[MODLS_TAPS_COUNT] = { 2, 8, 16, 32 };
+    const int num_taps = TAP_COUNTS[tap_mode];
+
+    /* Precompute block tap weights according to Tap Slope (-1 Reverse .. 0 Flat .. +1 Decay) */
+    float tap_w[MODLS_UBER_MAX_TAPS];
+    {
+        float slope = clampf(c->sm_tap_slope, -1.0f, 1.0f);
+        float sum_sq = 0.0f;
+        for (int t = 0; t < num_taps; ++t) {
+            float u = (num_taps > 1) ? ((float)t / (float)(num_taps - 1)) : 0.0f;
+            float env_flat = 0.78f + 0.22f * sinf((float)M_PI * u);
+            float w;
+            if (slope < -0.001f) {
+                /* Reverse / Swell: fade in toward latest tap */
+                float k = -slope * 3.4f;
+                w = expf(-k * (1.0f - u)) * (0.4f + 0.6f * env_flat);
+            } else if (slope > 0.001f) {
+                /* Decay / Multitap Echo: exponential fade out */
+                float k = slope * 3.4f;
+                w = expf(-k * u) * (0.4f + 0.6f * env_flat);
+            } else {
+                w = env_flat;
+            }
+            tap_w[t] = w;
+            sum_sq += w * w;
+        }
+        float inv_rms = (sum_sq > 1e-8f) ? (1.0f / sqrtf(sum_sq)) : 1.0f;
+        for (int t = 0; t < num_taps; ++t) {
+            /* Alternating polarity on dense modes (>= 8 taps) prevents comb coloration */
+            float pol = (num_taps >= 8 && (t & 2)) ? -1.0f : 1.0f;
+            tap_w[t] = tap_w[t] * inv_rms * pol;
+        }
+    }
 
     float block_in_pk = 0.0f;
     float block_out_pk = 0.0f;
@@ -586,23 +717,26 @@ void modls_core_process(ModlsCore *c,
         if (in_abs > block_in_pk) block_in_pk = in_abs;
 
         /* Parameter smoothing */
-        c->sm_depth    += sm_a     * (t_depth    - c->sm_depth);
-        c->sm_feedback += sm_a     * (t_feedback - c->sm_feedback);
-        c->sm_mix      += sm_a     * (t_mix      - c->sm_mix);
-        c->sm_stereo   += sm_a     * (t_stereo   - c->sm_stereo);
-        c->sm_delay_ms += sm_del_a * (t_delay_ms - c->sm_delay_ms);
-        c->sm_spread   += sm_a     * (t_spread   - c->sm_spread);
-        c->sm_diffuse  += sm_a     * (t_diffuse  - c->sm_diffuse);
-        c->sm_overmod  += sm_a     * (t_overmod  - c->sm_overmod);
-        c->sm_drive    += sm_a     * (t_drive    - c->sm_drive);
-        c->sm_env_mod  += sm_a     * (t_env_mod  - c->sm_env_mod);
-        c->sm_rate_fx  += sm_a     * (t_rate_fx  - c->sm_rate_fx);
-        c->sm_warp_fx  += sm_a     * (t_warp_fx  - c->sm_warp_fx);
-        c->sm_comb_fx  += sm_a     * (t_comb_fx  - c->sm_comb_fx);
-        c->sm_width    += sm_a     * (t_width    - c->sm_width);
-        c->sm_out_gain += sm_a     * (t_out_gain - c->sm_out_gain);
-        c->sm_bypass   += sm_a     * (t_bypass   - c->sm_bypass);
-        c->sm_freeze   += sm_a     * (t_freeze   - c->sm_freeze);
+        c->sm_depth      += sm_a     * (t_depth      - c->sm_depth);
+        c->sm_feedback   += sm_a     * (t_feedback   - c->sm_feedback);
+        c->sm_mix        += sm_a     * (t_mix        - c->sm_mix);
+        c->sm_stereo     += sm_a     * (t_stereo     - c->sm_stereo);
+        c->sm_delay_ms   += sm_del_a * (t_delay_ms   - c->sm_delay_ms);
+        c->sm_spread     += sm_a     * (t_spread     - c->sm_spread);
+        c->sm_diffuse    += sm_a     * (t_diffuse    - c->sm_diffuse);
+        c->sm_overmod    += sm_a     * (t_overmod    - c->sm_overmod);
+        c->sm_drive      += sm_a     * (t_drive      - c->sm_drive);
+        c->sm_env_mod    += sm_a     * (t_env_mod    - c->sm_env_mod);
+        c->sm_rate_fx    += sm_a     * (t_rate_fx    - c->sm_rate_fx);
+        c->sm_warp_fx    += sm_a     * (t_warp_fx    - c->sm_warp_fx);
+        c->sm_comb_fx    += sm_a     * (t_comb_fx    - c->sm_comb_fx);
+        c->sm_width      += sm_a     * (t_width      - c->sm_width);
+        c->sm_out_gain   += sm_a     * (t_out_gain   - c->sm_out_gain);
+        c->sm_bypass     += sm_a     * (t_bypass     - c->sm_bypass);
+        c->sm_freeze     += sm_a     * (t_freeze     - c->sm_freeze);
+        c->sm_tap_slope  += sm_a     * (t_tap_slope  - c->sm_tap_slope);
+        c->sm_diff_size  += sm_a     * (t_diff_size  - c->sm_diff_size);
+        c->sm_fast_depth += sm_a     * (t_fast_depth - c->sm_fast_depth);
 
         if (c->mode_fade < 1.0f) {
             c->mode_fade += mode_inc;
@@ -633,32 +767,40 @@ void modls_core_process(ModlsCore *c,
         }
         float diff_eff = clampf(c->sm_diffuse + warp * 0.55f, 0.0f, 1.0f);
 
-        /* Effective Rate (Rate FX +/- 3.5 octaves + Env push) */
+        /* Effective primary Slow LFO Rate */
         float rate_mult = powf(2.0f, c->sm_rate_fx * 3.5f + c->sm_env_mod * env_norm * 0.7f);
         float eff_rate_hz = clampf(base_rate_hz * rate_mult, 0.005f, 80.0f);
         float run_scale = 1.0f - c->sm_freeze;
 
-        /* Advance primary LFO */
         double ph_inc = (double)(eff_rate_hz * run_scale) / c->sample_rate;
         c->lfo_phase += ph_inc;
         if (c->lfo_phase >= 1.0) c->lfo_phase -= floor(c->lfo_phase);
 
-        /*
-         * Secondary musical fast LFO (Solina / Ensemble layer):
-         * stays in a musical 3.5..6.8 Hz shimmer band for OverMod 0..65%,
-         * and only ramps into audio-rate FM (up to 38 Hz) above 65% OverMod.
-         */
+        /* Independent Fast LFO (user Fast Rate + extreme OverMod FM boost above 65%) */
         float over_extreme = clampf((over - 0.65f) / 0.80f, 0.0f, 1.0f);
-        float fast_hz = clampf(4.8f + eff_rate_hz * 1.4f + over_extreme * over_extreme * 34.0f, 1.2f, 65.0f);
+        float fast_hz = clampf(fast_base_hz * powf(2.0f, c->sm_rate_fx * 1.5f)
+                               + over_extreme * over_extreme * 34.0f, 0.4f, 68.0f);
         c->fast_phase += (double)(fast_hz * run_scale) / c->sample_rate;
         if (c->fast_phase >= 1.0) c->fast_phase -= floor(c->fast_phase);
 
-        /* Independent slow diffuser LFO so diffusion stays silky regardless of main LFO rate */
-        float diff_lfo_hz = clampf(0.42f + 0.18f * eff_rate_hz, 0.35f, 3.2f);
+        /* Independent slow diffuser LFO */
+        float diff_lfo_hz = clampf(0.42f + 0.16f * eff_rate_hz, 0.35f, 3.2f);
         c->diff_phase += (double)(diff_lfo_hz * run_scale) / c->sample_rate;
         if (c->diff_phase >= 1.0) c->diff_phase -= floor(c->diff_phase);
 
-        /* Smooth unidirectional Barberpole phase (direction follows feedback polarity) */
+        /* Organic tape / vinyl wow & flutter oscillator */
+        c->wow_phase += (double)(0.61f * run_scale) / c->sample_rate;
+        if (c->wow_phase >= 1.0) c->wow_phase -= floor(c->wow_phase);
+        float wow_ms = 0.0f;
+        if (character == MODLS_CHAR_TAPE) {
+            wow_ms = (0.04f + 0.10f * c->sm_drive) * sinf((float)(c->wow_phase * 2.0 * M_PI));
+        } else if (character == MODLS_CHAR_LOFI) {
+            wow_ms = (0.28f + 0.45f * c->sm_drive)
+                   * (0.7f * sinf((float)(c->wow_phase * 2.0 * M_PI))
+                    + 0.3f * sinf((float)(c->wow_phase * 5.31 * 2.0 * M_PI)));
+        }
+
+        /* Smooth unidirectional Barberpole phase */
         float barber_dir = clampf(fb_eff / 0.04f, -1.0f, 1.0f);
         if (fabsf(fb_eff) < 0.005f) barber_dir = 1.0f;
         double b_inc = (double)(eff_rate_hz * 0.45f * barber_dir * run_scale) / c->sample_rate;
@@ -697,7 +839,7 @@ void modls_core_process(ModlsCore *c,
             c->chaos_x_r = clampf(c->chaos_x_r + c_dt * c->chaos_y_r * 2.2f, -1.5f, 1.5f);
         }
 
-        /* Evaluate primary LFO L/R in [-1..+1] */
+        /* Evaluate primary Slow LFO L/R in [-1..+1] */
         float lfo_l = 0.0f;
         float lfo_r = 0.0f;
         if (shape == MODLS_SHAPE_SH) {
@@ -718,18 +860,15 @@ void modls_core_process(ModlsCore *c,
             lfo_r = eval_wave(shape, ph_r);
         }
 
-        /*
-         * Clean OverMod: 0..65% is pure lush depth expansion + subtle musical shimmer;
-         * 65..100% smoothly introduces audio-rate FM shimmer and chaotic drift.
-         */
+        /* Combine Slow LFO + independent Fast LFO + extreme OverMod chaos */
         float fast_l = sinf((float)(c->fast_phase * 2.0 * M_PI));
         float fast_r = sinf((float)((c->fast_phase + stereo_off * 0.73) * 2.0 * M_PI));
-        float shim_amt  = 0.10f * clampf(over, 0.0f, 0.65f) + 0.42f * over_extreme;
+        float fast_mix = clampf(c->sm_fast_depth * 0.65f + 0.35f * over_extreme, 0.0f, 0.90f);
         float chaos_amt = 0.28f * over_extreme;
-        float mod_l = clampf(lfo_l + shim_amt * fast_l + chaos_amt * c->chaos_x_l, -1.8f, 1.8f);
-        float mod_r = clampf(lfo_r + shim_amt * fast_r + chaos_amt * c->chaos_x_r, -1.8f, 1.8f);
+        float mod_l = clampf(lfo_l + fast_mix * fast_l + chaos_amt * c->chaos_x_l, -1.8f, 1.8f);
+        float mod_r = clampf(lfo_r + fast_mix * fast_r + chaos_amt * c->chaos_x_r, -1.8f, 1.8f);
 
-        /* Effective depth with Env Mod (-100..+100%) and clean UberMod depth multiplier (up to ~6x) */
+        /* Effective depth with Env Mod and clean UberMod depth multiplier (up to ~6x) */
         float env_scale = 1.0f + c->sm_env_mod * (env_norm * 1.4f - 0.25f);
         if (c->sm_env_mod < 0.0f) {
             env_scale = clampf(1.0f + c->sm_env_mod * env_norm * 1.15f, 0.05f, 1.2f);
@@ -744,7 +883,7 @@ void modls_core_process(ModlsCore *c,
         delay_write(&c->ref_l, xl);
         delay_write(&c->ref_r, xr);
 
-        /* Condition previous feedback sample: 12 dB/oct Low Cut -> High Cut -> DC Block -> Soft Ceiling */
+        /* Condition previous feedback sample: 12 dB/oct Low Cut -> High Cut -> DC Block -> Ceiling */
         float fb_cond_l = hp_wet_on ? svf_hp(&c->hp_fb_l, c->fb_l, fb_hp_c) : c->fb_l;
         float fb_cond_r = hp_wet_on ? svf_hp(&c->hp_fb_r, c->fb_r, fb_hp_c) : c->fb_r;
         fb_cond_l = lp_wet_on ? svf_lp(&c->lp_fb_l, fb_cond_l, fb_lp_c) : fb_cond_l;
@@ -752,20 +891,29 @@ void modls_core_process(ModlsCore *c,
         fb_cond_l = fb_ceiling(dc_block_process(&c->dc_l, fb_cond_l, dc_r));
         fb_cond_r = fb_ceiling(dc_block_process(&c->dc_r, fb_cond_r, dc_r));
 
-        /*
-         * Energy-preserving 2x2 orthogonal stereo rotation matrix in feedback loop.
-         * Preserves Side energy across infinite repeats (zero mono collapse!).
-         * Uber/Tri-Mod: 0 deg (parallel) -> 90 deg (45 deg Hadamard cloud) -> 180 deg (true ping-pong).
-         * Other modes: gentler rotation (up to 22 deg) to preserve symmetric L/R comb resonance.
-         */
+        /* Explicit Feedback Routing: Stereo / PingPong / Matrix / Invert */
         float stereo_norm = clampf(c->sm_stereo / 180.0f, 0.0f, 1.0f);
-        float rot_max = (mode == MODLS_MODE_UBER) ? (0.5f * (float)M_PI)
-                      : (mode == MODLS_MODE_TRIMOD ? (0.35f * (float)M_PI) : (0.12f * (float)M_PI));
-        float theta = stereo_norm * rot_max;
-        float c_rot = cosf(theta);
-        float s_rot = sinf(theta);
-        float fb_in_l = c_rot * fb_cond_l - s_rot * fb_cond_r;
-        float fb_in_r = s_rot * fb_cond_l + c_rot * fb_cond_r;
+        float fb_in_l, fb_in_r;
+        if (fb_mode == MODLS_FB_STEREO) {
+            fb_in_l = fb_cond_l;
+            fb_in_r = fb_cond_r;
+        } else if (fb_mode == MODLS_FB_PINGPONG) {
+            fb_in_l = fb_cond_r;
+            fb_in_r = fb_cond_l;
+        } else if (fb_mode == MODLS_FB_INVERT) {
+            /* Phase-alternating 90-deg cross matrix for ultra-wide resonant/reverb clouds */
+            fb_in_l = -fb_cond_r;
+            fb_in_r =  fb_cond_l;
+        } else {
+            /* MODLS_FB_MATRIX: energy-preserving 2x2 orthogonal stereo rotation */
+            float rot_max = (mode == MODLS_MODE_UBER) ? (0.5f * (float)M_PI)
+                          : (mode == MODLS_MODE_TRIMOD ? (0.35f * (float)M_PI) : (0.12f * (float)M_PI));
+            float theta = stereo_norm * rot_max;
+            float c_rot = cosf(theta);
+            float s_rot = sinf(theta);
+            fb_in_l = c_rot * fb_cond_l - s_rot * fb_cond_r;
+            fb_in_r = s_rot * fb_cond_l + c_rot * fb_cond_r;
+        }
 
         float fb_abs = fmaxf(fabsf(fb_in_l), fabsf(fb_in_r));
         c->meter_fb = fmaxf(fb_abs, c->meter_fb * meter_rel);
@@ -775,24 +923,25 @@ void modls_core_process(ModlsCore *c,
         float wet_l = 0.0f;
         float wet_r = 0.0f;
 
-        /* Diffuser adaptive size & modulation depth */
-        float diff_mod_samps = (0.18f + 0.45f * clampf(over, 0.0f, 1.0f)) * ms_to_samp;
-        float mode_diff_size = (mode == MODLS_MODE_UBER)
-            ? (0.65f + 0.85f * c->sm_spread + 0.55f * clampf((c->sm_delay_ms - 8.0f) / 112.0f, 0.0f, 1.0f))
-            : (0.55f + 0.65f * c->sm_spread);
+        /* User-controlled Diffuser Size (0.25x .. 3.0x) & modulation depth */
+        float diff_mod_samps = (0.16f + 0.48f * clampf(over + c->sm_fast_depth * 0.4f, 0.0f, 1.2f)) * ms_to_samp;
+        float user_diff_size = 0.25f + c->sm_diff_size * c->sm_diff_size * 2.75f;
 
         /* ==================== MODE DISPATCH ==================== */
         switch (mode) {
             case MODLS_MODE_CHORUS: {
-                /* Mode 0: Quad-Tap Analog BBD Stereo Chorus */
-                float in_d_l = tape_drive(xl + fb_eff * 0.85f * fb_in_l, c->sm_drive * 0.85f,
-                                          &c->pre_emph_l, &c->de_emph_l, emph_a);
-                float in_d_r = tape_drive(xr + fb_eff * 0.85f * fb_in_r, c->sm_drive * 0.85f,
-                                          &c->pre_emph_r, &c->de_emph_r, emph_a);
+                /* Mode 0: Quad-Tap Analog BBD/Tape Stereo Chorus */
+                float in_d_l = character_drive(xl + fb_eff * 0.85f * fb_in_l, c->sm_drive * 0.85f,
+                                               character, &c->pre_emph_l, &c->de_emph_l, &c->char_lp_l,
+                                               emph_a, char_lp_a);
+                float in_d_r = character_drive(xr + fb_eff * 0.85f * fb_in_r, c->sm_drive * 0.85f,
+                                               character, &c->pre_emph_r, &c->de_emph_r, &c->char_lp_r,
+                                               emph_a, char_lp_a);
                 delay_write(&c->main_l, in_d_l);
                 delay_write(&c->main_r, in_d_r);
 
-                float center_ms = clampf(c->sm_delay_ms, 2.0f, 60.0f) + c->sm_comb_fx * 10.0f;
+                float max_ch_ms = (delay_sync == MODLS_DSYNC_FREE) ? 60.0f : 2050.0f;
+                float center_ms = clampf(c->sm_delay_ms, 2.0f, max_ch_ms) + c->sm_comb_fx * 10.0f + wow_ms;
                 if (center_ms < 2.0f) center_ms = 2.0f;
                 float swing_ms = 5.2f * depth_uber;
                 float tap_off  = 1.8f + c->sm_spread * 16.0f;
@@ -808,24 +957,25 @@ void modls_core_process(ModlsCore *c,
                 float sw1 = fminf(swing_ms, fmaxf(0.3f, center_ms - 0.6f));
                 float sw2 = fminf(swing_ms * 0.9f, fmaxf(0.3f, center_ms + tap_off - 0.6f));
 
-                float d1_l = clampf(center_ms + mod_l * sw1, 0.5f, 920.0f);
-                float d2_l = clampf(center_ms + tap_off + q_l * sw2, 0.5f, 920.0f);
-                float d1_r = clampf(center_ms + mod_r * sw1, 0.5f, 920.0f);
-                float d2_r = clampf(center_ms + tap_off + q_r * sw2, 0.5f, 920.0f);
+                float d1_l = clampf(center_ms + mod_l * sw1, 0.5f, 2500.0f);
+                float d2_l = clampf(center_ms + tap_off + q_l * sw2, 0.5f, 2500.0f);
+                float d1_r = clampf(center_ms + mod_r * sw1, 0.5f, 2500.0f);
+                float d2_r = clampf(center_ms + tap_off + q_r * sw2, 0.5f, 2500.0f);
 
                 float t1_l = delay_read_hermite(&c->main_l, d1_l * ms_to_samp);
                 float t2_l = delay_read_hermite(&c->main_l, d2_l * ms_to_samp);
                 float t1_r = delay_read_hermite(&c->main_r, d1_r * ms_to_samp);
                 float t2_r = delay_read_hermite(&c->main_r, d2_r * ms_to_samp);
 
-                float sp_w = 0.35f + 0.55f * c->sm_spread;
+                /* Tap Slope shapes primary vs secondary chorus tap balance */
+                float sp_w = clampf((0.40f + 0.55f * c->sm_spread) * (1.0f - 0.45f * c->sm_tap_slope), 0.10f, 1.45f);
                 float norm = 1.0f / sqrtf(1.0f + sp_w * sp_w);
                 wet_l = (t1_l + sp_w * t2_l) * norm;
                 wet_r = (t1_r + sp_w * t2_r) * norm;
 
-                wet_l = process_diffuser(c->diff_l, c->diff_base_l, wet_l, diff_eff, mode_diff_size,
+                wet_l = process_diffuser(c->diff_l, c->diff_base_l, wet_l, diff_eff, user_diff_size,
                                          c->diff_phase, diff_mod_samps);
-                wet_r = process_diffuser(c->diff_r, c->diff_base_r, wet_r, diff_eff, mode_diff_size,
+                wet_r = process_diffuser(c->diff_r, c->diff_base_r, wet_r, diff_eff, user_diff_size,
                                          c->diff_phase + 0.125, diff_mod_samps);
                 c->fb_l = wet_l;
                 c->fb_r = wet_r;
@@ -834,24 +984,33 @@ void modls_core_process(ModlsCore *c,
 
             case MODLS_MODE_TRIMOD: {
                 /* Mode 1: Solina / Tri-Stereo 3-Phase Dual-LFO String Ensemble */
-                float in_d_l = tape_drive(xl + fb_eff * 0.84f * fb_in_l, c->sm_drive * 0.85f,
-                                          &c->pre_emph_l, &c->de_emph_l, emph_a);
-                float in_d_r = tape_drive(xr + fb_eff * 0.84f * fb_in_r, c->sm_drive * 0.85f,
-                                          &c->pre_emph_r, &c->de_emph_r, emph_a);
+                float in_d_l = character_drive(xl + fb_eff * 0.84f * fb_in_l, c->sm_drive * 0.85f,
+                                               character, &c->pre_emph_l, &c->de_emph_l, &c->char_lp_l,
+                                               emph_a, char_lp_a);
+                float in_d_r = character_drive(xr + fb_eff * 0.84f * fb_in_r, c->sm_drive * 0.85f,
+                                               character, &c->pre_emph_r, &c->de_emph_r, &c->char_lp_r,
+                                               emph_a, char_lp_a);
                 delay_write(&c->main_l, in_d_l);
                 delay_write(&c->main_r, in_d_r);
 
-                float center_ms = clampf(c->sm_delay_ms, 3.0f, 75.0f) + c->sm_comb_fx * 12.0f;
+                float max_tri_ms = (delay_sync == MODLS_DSYNC_FREE) ? 75.0f : 2050.0f;
+                float center_ms = clampf(c->sm_delay_ms, 3.0f, max_tri_ms) + c->sm_comb_fx * 12.0f + wow_ms;
                 if (center_ms < 2.5f) center_ms = 2.5f;
                 float swing_ms  = 4.2f * depth_uber;
                 float spread_ms = 2.0f + c->sm_spread * 24.0f;
 
-                /* Classic Solina dual-speed recipe: slow 3-phase sweep + fast 3-phase shimmer */
-                float fast_depth = (0.24f + 0.32f * c->sm_spread + 0.45f * clampf(over, 0.0f, 1.0f)) * depth_eff;
+                /* Independent Fast LFO depth drives the Solina 3-phase shimmer layer */
+                float fast_ms = (0.45f + 2.8f * c->sm_fast_depth + 1.2f * clampf(over, 0.0f, 1.0f)) * depth_eff;
                 float sum_l = 0.0f;
                 float sum_r = 0.0f;
                 static const float VOICE_POS[3] = { 0.0f, 0.48f, 1.0f };
                 static const float PAN_L[3]     = { 0.85f, 0.50f, 0.15f };
+
+                float w0 = 1.0f + 0.55f * c->sm_tap_slope;
+                float w1 = 1.0f;
+                float w2 = 1.0f - 0.55f * c->sm_tap_slope;
+                float inv_w = 1.0f / sqrtf(w0 * w0 + w1 * w1 + w2 * w2);
+                const float vw[3] = { w0 * inv_w, w1 * inv_w, w2 * inv_w };
 
                 for (int v = 0; v < 3; ++v) {
                     double voff = (double)v / 3.0;
@@ -863,32 +1022,30 @@ void modls_core_process(ModlsCore *c,
                         m_l = 0.65f * m_l + 0.35f * sgn * mod_l;
                         m_r = 0.65f * m_r + 0.35f * sgn * mod_r;
                     }
-                    float shim_l = sinf((float)((c->fast_phase + voff) * 2.0 * M_PI)) * fast_depth * 2.2f;
-                    float shim_r = sinf((float)((c->fast_phase + voff + stereo_off) * 2.0 * M_PI)) * fast_depth * 2.2f;
+                    float shim_l = sinf((float)((c->fast_phase + voff) * 2.0 * M_PI)) * fast_ms;
+                    float shim_r = sinf((float)((c->fast_phase + voff + stereo_off) * 2.0 * M_PI)) * fast_ms;
 
                     float tc_l = center_ms + VOICE_POS[v] * spread_ms;
                     float tc_r = center_ms + VOICE_POS[2 - v] * spread_ms * 0.94f;
                     float sw_l = fminf(swing_ms, fmaxf(0.3f, tc_l - 0.6f));
                     float sw_r = fminf(swing_ms, fmaxf(0.3f, tc_r - 0.6f));
 
-                    float dl_ms = clampf(tc_l + m_l * sw_l + shim_l, 0.5f, 920.0f);
-                    float dr_ms = clampf(tc_r + m_r * sw_r + shim_r, 0.5f, 920.0f);
+                    float dl_ms = clampf(tc_l + m_l * sw_l + shim_l, 0.5f, 2500.0f);
+                    float dr_ms = clampf(tc_r + m_r * sw_r + shim_r, 0.5f, 2500.0f);
 
                     float vl = delay_read_hermite(&c->main_l, dl_ms * ms_to_samp);
                     float vr = delay_read_hermite(&c->main_r, dr_ms * ms_to_samp);
 
-                    /* Stereo voice panning controlled by Stereo (0..180 deg) */
                     float pl = 0.5f + (PAN_L[v] - 0.5f) * stereo_norm;
-                    sum_l += pl * vl + (1.0f - pl) * vr;
-                    sum_r += (1.0f - pl) * vl + pl * vr;
+                    sum_l += vw[v] * (pl * vl + (1.0f - pl) * vr);
+                    sum_r += vw[v] * ((1.0f - pl) * vl + pl * vr);
                 }
-                const float inv_s3 = 0.57735027f;
-                wet_l = sum_l * inv_s3;
-                wet_r = sum_r * inv_s3;
+                wet_l = sum_l;
+                wet_r = sum_r;
 
-                wet_l = process_diffuser(c->diff_l, c->diff_base_l, wet_l, diff_eff, mode_diff_size,
+                wet_l = process_diffuser(c->diff_l, c->diff_base_l, wet_l, diff_eff, user_diff_size,
                                          c->diff_phase, diff_mod_samps);
-                wet_r = process_diffuser(c->diff_r, c->diff_base_r, wet_r, diff_eff, mode_diff_size,
+                wet_r = process_diffuser(c->diff_r, c->diff_base_r, wet_r, diff_eff, user_diff_size,
                                          c->diff_phase + 0.125, diff_mod_samps);
                 c->fb_l = wet_l;
                 c->fb_r = wet_r;
@@ -897,34 +1054,34 @@ void modls_core_process(ModlsCore *c,
 
             case MODLS_MODE_FLANGER: {
                 /* Mode 2: Click-Free True Through-Zero Tape Flanger (TZF) */
-                float ref_ms = clampf(c->sm_delay_ms, 1.5f, 32.0f);
+                float ref_ms = clampf(c->sm_delay_ms, 1.5f, 52.0f);
                 dry_l = delay_read_hermite(&c->ref_l, ref_ms * ms_to_samp);
                 dry_r = delay_read_hermite(&c->ref_r, ref_ms * ms_to_samp);
 
                 float fb_gain = clampf(fb_eff, -0.95f, 0.95f);
-                float in_d_l = tape_drive(xl + fb_gain * fb_in_l, c->sm_drive * 0.90f,
-                                          &c->pre_emph_l, &c->de_emph_l, emph_a);
-                float in_d_r = tape_drive(xr + fb_gain * fb_in_r, c->sm_drive * 0.90f,
-                                          &c->pre_emph_r, &c->de_emph_r, emph_a);
+                float in_d_l = character_drive(xl + fb_gain * fb_in_l, c->sm_drive * 0.90f,
+                                               character, &c->pre_emph_l, &c->de_emph_l, &c->char_lp_l,
+                                               emph_a, char_lp_a);
+                float in_d_r = character_drive(xr + fb_gain * fb_in_r, c->sm_drive * 0.90f,
+                                               character, &c->pre_emph_r, &c->de_emph_r, &c->char_lp_r,
+                                               emph_a, char_lp_a);
                 delay_write(&c->main_l, in_d_l);
                 delay_write(&c->main_r, in_d_r);
 
-                /* Softly bounded symmetric sweep across ref_ms so OverMod never hard-clips at 0.2 ms */
                 float max_safe = fminf(ref_ms * 0.92f, 14.0f);
                 float raw_swing = max_safe * depth_uber;
                 float swing_ms = max_safe * tanhf(raw_swing / (max_safe + 1e-4f));
                 float comb_ms = c->sm_comb_fx * fminf(ref_ms * 0.80f, 10.0f);
 
-                float dl_ms = clampf(ref_ms + mod_l * swing_ms + comb_ms, 0.25f, 920.0f);
-                float dr_ms = clampf(ref_ms + mod_r * swing_ms + comb_ms, 0.25f, 920.0f);
+                float dl_ms = clampf(ref_ms + mod_l * swing_ms + comb_ms + wow_ms * 0.4f, 0.25f, 2500.0f);
+                float dr_ms = clampf(ref_ms + mod_r * swing_ms + comb_ms + wow_ms * 0.4f, 0.25f, 2500.0f);
 
                 float w1_l = delay_read_hermite(&c->main_l, dl_ms * ms_to_samp);
                 float w1_r = delay_read_hermite(&c->main_r, dr_ms * ms_to_samp);
 
-                /* Spread adds a counter-sweeping second flange voice */
                 if (c->sm_spread > 0.02f) {
-                    float d2_l = clampf(ref_ms - mod_l * swing_ms * 0.55f + comb_ms * 0.5f, 0.25f, 920.0f);
-                    float d2_r = clampf(ref_ms - mod_r * swing_ms * 0.55f + comb_ms * 0.5f, 0.25f, 920.0f);
+                    float d2_l = clampf(ref_ms - mod_l * swing_ms * 0.55f + comb_ms * 0.5f, 0.25f, 2500.0f);
+                    float d2_r = clampf(ref_ms - mod_r * swing_ms * 0.55f + comb_ms * 0.5f, 0.25f, 2500.0f);
                     float w2_l = delay_read_hermite(&c->main_l, d2_l * ms_to_samp);
                     float w2_r = delay_read_hermite(&c->main_r, d2_r * ms_to_samp);
                     float g2 = 0.45f * c->sm_spread;
@@ -933,14 +1090,13 @@ void modls_core_process(ModlsCore *c,
                     w1_r = (w1_r + g2 * w2_r) * n2;
                 }
 
-                /* Smooth polarity crossfade across fb_eff in [-0.06 .. +0.02] (exact -1 at <= -0.06) */
                 float pol = clampf((fb_eff + 0.02f) / 0.04f, -1.0f, 1.0f);
                 wet_l = pol * w1_l;
                 wet_r = pol * w1_r;
 
-                wet_l = process_diffuser(c->diff_l, c->diff_base_l, wet_l, diff_eff, mode_diff_size,
+                wet_l = process_diffuser(c->diff_l, c->diff_base_l, wet_l, diff_eff, user_diff_size,
                                          c->diff_phase, diff_mod_samps);
-                wet_r = process_diffuser(c->diff_r, c->diff_base_r, wet_r, diff_eff, mode_diff_size,
+                wet_r = process_diffuser(c->diff_r, c->diff_base_r, wet_r, diff_eff, user_diff_size,
                                          c->diff_phase + 0.125, diff_mod_samps);
                 c->fb_l = w1_l;
                 c->fb_r = w1_r;
@@ -949,7 +1105,7 @@ void modls_core_process(ModlsCore *c,
 
             case MODLS_MODE_PHASER: {
                 /* Mode 3: 4..12-Stage Bilinear Stereo All-Pass Phaser */
-                float log_del = logf(clampf(c->sm_delay_ms, 0.3f, 120.0f) / 0.3f) / logf(120.0f / 0.3f);
+                float log_del = logf(raw_del_ms / 0.3f) / logf(120.0f / 0.3f);
                 float base_fc = 2600.0f * powf(180.0f / 2600.0f, log_del);
 
                 float oct_span = 3.2f * clampf(depth_uber, 0.0f, 2.0f);
@@ -957,15 +1113,16 @@ void modls_core_process(ModlsCore *c,
                 float fc_r = clampf(base_fc * powf(2.0f, (mod_r * oct_span) + c->sm_comb_fx * 2.2f), 45.0f, sr * 0.41f);
 
                 float ph_fb = clampf(fb_eff, -0.93f, 0.93f);
-                float sig_l = tape_drive(xl + ph_fb * fb_in_l, c->sm_drive * 0.85f,
-                                         &c->pre_emph_l, &c->de_emph_l, emph_a);
-                float sig_r = tape_drive(xr + ph_fb * fb_in_r, c->sm_drive * 0.85f,
-                                         &c->pre_emph_r, &c->de_emph_r, emph_a);
+                float sig_l = character_drive(xl + ph_fb * fb_in_l, c->sm_drive * 0.85f,
+                                              character, &c->pre_emph_l, &c->de_emph_l, &c->char_lp_l,
+                                              emph_a, char_lp_a);
+                float sig_r = character_drive(xr + ph_fb * fb_in_r, c->sm_drive * 0.85f,
+                                              character, &c->pre_emph_r, &c->de_emph_r, &c->char_lp_r,
+                                              emph_a, char_lp_a);
 
                 float tap4_l = 0.0f, tap6_l = 0.0f, tap8_l = 0.0f, tap12_l = 0.0f;
                 float tap4_r = 0.0f, tap6_r = 0.0f, tap8_r = 0.0f, tap12_r = 0.0f;
 
-                /* Subtle analog component stagger + wider vocal formant stagger with OverMod */
                 float stag_amt = 0.014f + 0.045f * clampf(over, 0.0f, 1.2f);
                 for (int s = 0; s < MODLS_PHASER_STAGES; ++s) {
                     float stag = 1.0f + (float)(s - 5) * stag_amt;
@@ -993,9 +1150,9 @@ void modls_core_process(ModlsCore *c,
                     wet_r = tap8_r + t * (tap12_r - tap8_r);
                 }
 
-                wet_l = process_diffuser(c->diff_l, c->diff_base_l, wet_l, diff_eff, mode_diff_size,
+                wet_l = process_diffuser(c->diff_l, c->diff_base_l, wet_l, diff_eff, user_diff_size,
                                          c->diff_phase, diff_mod_samps);
-                wet_r = process_diffuser(c->diff_r, c->diff_base_r, wet_r, diff_eff, mode_diff_size,
+                wet_r = process_diffuser(c->diff_r, c->diff_base_r, wet_r, diff_eff, user_diff_size,
                                          c->diff_phase + 0.125, diff_mod_samps);
                 c->fb_l = wet_l;
                 c->fb_r = wet_r;
@@ -1004,19 +1161,21 @@ void modls_core_process(ModlsCore *c,
 
             case MODLS_MODE_BARBER: {
                 /* Mode 4: Infinite Shepard / Barberpole 4-Voice x 6-Stage All-Pass */
-                float log_del = logf(clampf(c->sm_delay_ms, 0.3f, 120.0f) / 0.3f) / logf(120.0f / 0.3f);
+                float log_del = logf(raw_del_ms / 0.3f) / logf(120.0f / 0.3f);
                 float f_lo = 65.0f + 175.0f * (1.0f - log_del);
                 float span_oct = 4.4f + 1.8f * clampf(depth_uber, 0.0f, 1.5f);
                 float f_hi = fminf(f_lo * powf(2.0f, span_oct), sr * 0.40f);
                 float log_ratio = logf(f_hi / f_lo);
 
                 float ph_fb = clampf(fabsf(fb_eff), 0.0f, 0.90f);
-                float sig_in_l = tape_drive(xl + ph_fb * fb_in_l, c->sm_drive * 0.85f,
-                                            &c->pre_emph_l, &c->de_emph_l, emph_a);
-                float sig_in_r = tape_drive(xr + ph_fb * fb_in_r, c->sm_drive * 0.85f,
-                                            &c->pre_emph_r, &c->de_emph_r, emph_a);
+                float sig_in_l = character_drive(xl + ph_fb * fb_in_l, c->sm_drive * 0.85f,
+                                                 character, &c->pre_emph_l, &c->de_emph_l, &c->char_lp_l,
+                                                 emph_a, char_lp_a);
+                float sig_in_r = character_drive(xr + ph_fb * fb_in_r, c->sm_drive * 0.85f,
+                                                 character, &c->pre_emph_r, &c->de_emph_r, &c->char_lp_r,
+                                                 emph_a, char_lp_a);
 
-                double fm_off = (double)(c->sm_comb_fx * 0.5f + over_extreme * 0.07f * fast_l);
+                double fm_off = (double)(c->sm_comb_fx * 0.5f + (c->sm_fast_depth * 0.03f + over_extreme * 0.07f) * fast_l);
                 double base_l = c->barber_phase + fm_off;
                 double base_r = c->barber_phase + stereo_off + fm_off;
 
@@ -1028,7 +1187,6 @@ void modls_core_process(ModlsCore *c,
                     pl -= floor(pl);
                     pr -= floor(pr);
 
-                    /* Constant-sum Hann window: sum(sin^2(pi * p_v)) == 2.0 identically */
                     float sl_w = sinf((float)(M_PI * pl));
                     float sr_w = sinf((float)(M_PI * pr));
                     float wl = sl_w * sl_w;
@@ -1052,9 +1210,9 @@ void modls_core_process(ModlsCore *c,
                 wet_l = 0.5f * sum_l;
                 wet_r = 0.5f * sum_r;
 
-                wet_l = process_diffuser(c->diff_l, c->diff_base_l, wet_l, diff_eff, mode_diff_size,
+                wet_l = process_diffuser(c->diff_l, c->diff_base_l, wet_l, diff_eff, user_diff_size,
                                          c->diff_phase, diff_mod_samps);
-                wet_r = process_diffuser(c->diff_r, c->diff_base_r, wet_r, diff_eff, mode_diff_size,
+                wet_r = process_diffuser(c->diff_r, c->diff_base_r, wet_r, diff_eff, user_diff_size,
                                          c->diff_phase + 0.125, diff_mod_samps);
                 c->fb_l = wet_l;
                 c->fb_r = wet_r;
@@ -1063,62 +1221,81 @@ void modls_core_process(ModlsCore *c,
 
             case MODLS_MODE_UBER:
             default: {
-                /* Mode 5: 16-Tap Decorrelated Diffused Uber-Mod Cloud Engine */
-                float in_fb_l = tape_drive(xl + fb_eff * 0.90f * fb_in_l, c->sm_drive * 0.90f,
-                                           &c->pre_emph_l, &c->de_emph_l, emph_a);
-                float in_fb_r = tape_drive(xr + fb_eff * 0.90f * fb_in_r, c->sm_drive * 0.90f,
-                                           &c->pre_emph_r, &c->de_emph_r, emph_a);
+                /* Mode 5: 2/8/16/32-Tap Diffused Uber-Mod Cloud / Multitap / NonLin Engine */
+                float in_fb_l = character_drive(xl + fb_eff * 0.90f * fb_in_l, c->sm_drive * 0.90f,
+                                                character, &c->pre_emph_l, &c->de_emph_l, &c->char_lp_l,
+                                                emph_a, char_lp_a);
+                float in_fb_r = character_drive(xr + fb_eff * 0.90f * fb_in_r, c->sm_drive * 0.90f,
+                                                character, &c->pre_emph_r, &c->de_emph_r, &c->char_lp_r,
+                                                emph_a, char_lp_a);
 
-                /* Pre-delay stereo 4-stage Hermite all-pass diffusion turns 16 taps into silk clouds */
                 float w_in_l = process_diffuser(c->diff_l, c->diff_base_l, in_fb_l, diff_eff,
-                                                mode_diff_size, c->diff_phase, diff_mod_samps);
+                                                user_diff_size, c->diff_phase, diff_mod_samps);
                 float w_in_r = process_diffuser(c->diff_r, c->diff_base_r, in_fb_r, diff_eff,
-                                                mode_diff_size, c->diff_phase + 0.125, diff_mod_samps);
+                                                user_diff_size, c->diff_phase + 0.125, diff_mod_samps);
 
                 delay_write(&c->main_l, w_in_l);
                 delay_write(&c->main_r, w_in_r);
 
-                float base_ms = clampf(c->sm_delay_ms, 2.0f, 120.0f) + c->sm_comb_fx * 28.0f;
+                float base_ms = clampf(c->sm_delay_ms, 2.0f, 2050.0f) + c->sm_comb_fx * 28.0f + wow_ms;
                 if (base_ms < 2.0f) base_ms = 2.0f;
-                float spread_ms = 2.5f + c->sm_spread * c->sm_spread * 320.0f;
+                /* Spread scales up to 440 ms (capped so base_ms + spread_ms fits inside 2.5 s) */
+                float max_spread = fminf(440.0f, 2480.0f - base_ms);
+                if (max_spread < 2.5f) max_spread = 2.5f;
+                float spread_ms = 2.5f + c->sm_spread * c->sm_spread * (max_spread - 2.5f);
                 float swing_ms  = 5.4f * depth_uber;
+                float fast_tap_ms = (c->sm_fast_depth * 3.2f + 1.4f * clampf(over, 0.0f, 1.0f)) * depth_eff;
 
-                /* Subtle independent fast shimmer layer across the 16 taps */
-                float fast_tap_ms = (0.35f + 1.8f * clampf(over, 0.0f, 1.0f)) * depth_eff;
-                int per_shape = (shape <= MODLS_SHAPE_EXP) ? shape : MODLS_SHAPE_SINE;
+                /* Precompute base phasors ONCE per sample (avoids 64 sinf() calls per sample on ARM!) */
+                const float sin_l = sinf((float)(ph_l * 2.0 * M_PI));
+                const float cos_l = cosf((float)(ph_l * 2.0 * M_PI));
+                const float sin_r = sinf((float)(ph_r * 2.0 * M_PI));
+                const float cos_r = cosf((float)(ph_r * 2.0 * M_PI));
+                const float sin_f = sinf((float)(c->fast_phase * 2.0 * M_PI));
+                const float cos_f = cosf((float)(c->fast_phase * 2.0 * M_PI));
+
+                const int use_phasor = (shape == MODLS_SHAPE_SINE || shape >= MODLS_SHAPE_SH);
+                const int stride = (num_taps == 2) ? 31 : (MODLS_UBER_MAX_TAPS / num_taps);
 
                 float sum_l = 0.0f;
                 float sum_r = 0.0f;
-                for (int t = 0; t < MODLS_UBER_TAPS; ++t) {
-                    double toff = UBER_PH[t];
-                    float ml = eval_wave(per_shape, ph_l + toff);
-                    float mr = eval_wave(per_shape, ph_r + toff);
-                    if (shape >= MODLS_SHAPE_SH) {
-                        /* Alternating sign prevents taps from moving in unison (no seasick pitch wobble) */
-                        float alt = (t & 1) ? -1.0f : 1.0f;
-                        ml = 0.65f * ml + 0.35f * alt * mod_l;
-                        mr = 0.65f * mr + 0.35f * alt * mod_r;
-                    }
-                    float flt_l = sinf((float)((c->fast_phase + UBER_FAST_PH[t]) * 2.0 * M_PI)) * fast_tap_ms;
-                    float flt_r = sinf((float)((c->fast_phase + UBER_FAST_PH[t] + 0.25) * 2.0 * M_PI)) * fast_tap_ms;
+                for (int t = 0; t < num_taps; ++t) {
+                    int idx = (num_taps == 2) ? (t * 31) : (t * stride);
+                    if (idx >= MODLS_UBER_MAX_TAPS) idx = MODLS_UBER_MAX_TAPS - 1;
 
-                    float tc_l = base_ms + UBER_TAPS_L[t] * spread_ms;
-                    float tc_r = base_ms + UBER_TAPS_R[t] * spread_ms;
-                    /* Safe per-tap swing guarantees zero floor-clamping even at max OverMod */
+                    float ml, mr;
+                    if (use_phasor) {
+                        ml = sin_l * g_uber_cos_ph[idx] + cos_l * g_uber_sin_ph[idx];
+                        mr = sin_r * g_uber_cos_ph[idx] + cos_r * g_uber_sin_ph[idx];
+                        if (shape >= MODLS_SHAPE_SH) {
+                            float alt = (t & 1) ? -1.0f : 1.0f;
+                            ml = 0.65f * ml + 0.35f * alt * mod_l;
+                            mr = 0.65f * mr + 0.35f * alt * mod_r;
+                        }
+                    } else {
+                        ml = eval_wave(shape, ph_l + g_uber_ph[idx]);
+                        mr = eval_wave(shape, ph_r + g_uber_ph[idx]);
+                    }
+
+                    /* Quadrature fast shimmer via phasor identity */
+                    float flt_l = (sin_f * g_uber_cos_fph[idx] + cos_f * g_uber_sin_fph[idx]) * fast_tap_ms;
+                    float flt_r = (cos_f * g_uber_cos_fph[idx] - sin_f * g_uber_sin_fph[idx]) * fast_tap_ms;
+
+                    float tc_l = base_ms + g_uber_pos_l[idx] * spread_ms;
+                    float tc_r = base_ms + g_uber_pos_r[idx] * spread_ms;
                     float sw_l = fminf(swing_ms, fmaxf(0.25f, tc_l - 0.65f));
                     float sw_r = fminf(swing_ms, fmaxf(0.25f, tc_r - 0.65f));
 
-                    float dl_ms = clampf(tc_l + ml * sw_l + flt_l, 0.5f, 940.0f);
-                    float dr_ms = clampf(tc_r + mr * sw_r - flt_r, 0.5f, 940.0f);
+                    float dl_ms = clampf(tc_l + ml * sw_l + flt_l, 0.5f, 2520.0f);
+                    float dr_ms = clampf(tc_r + mr * sw_r - flt_r, 0.5f, 2520.0f);
 
                     float sl = delay_read_hermite(&c->main_l, dl_ms * ms_to_samp);
                     float sr_v = delay_read_hermite(&c->main_r, dr_ms * ms_to_samp);
 
-                    /* Alternating polarity on upper taps + stereo cross-panning (16Phase / Valhalla trick) */
-                    float tap_w = UBER_W[t] * ((t & 2) ? -1.0f : 1.0f);
+                    float w = tap_w[t];
                     float pan_x = (t & 1) ? (0.35f * stereo_norm) : 0.0f;
-                    sum_l += tap_w * ((1.0f - pan_x) * sl + pan_x * sr_v);
-                    sum_r += tap_w * ((1.0f - pan_x) * sr_v + pan_x * sl);
+                    sum_l += w * ((1.0f - pan_x) * sl + pan_x * sr_v);
+                    sum_r += w * ((1.0f - pan_x) * sr_v + pan_x * sl);
                 }
                 wet_l = sum_l;
                 wet_r = sum_r;
@@ -1129,7 +1306,7 @@ void modls_core_process(ModlsCore *c,
             }
         }
 
-        /* Shape wet signal with 12 dB/oct Low Cut + High Cut (clean wet path, no dry bass leak) */
+        /* Shape wet signal with 12 dB/oct Low Cut + High Cut */
         float w_hp_l = hp_wet_on ? svf_hp(&c->wet_hp_l, wet_l, wet_hp_c) : wet_l;
         float w_hp_r = hp_wet_on ? svf_hp(&c->wet_hp_r, wet_r, wet_hp_c) : wet_r;
         float wet_shaped_l = lp_wet_on ? svf_lp(&c->wet_lp_l, w_hp_l, wet_lp_c) : w_hp_l;
@@ -1145,7 +1322,7 @@ void modls_core_process(ModlsCore *c,
         wet_shaped_l = wm + ws;
         wet_shaped_r = wm - ws;
 
-        /* Mode-aware Dry/Wet mix: linear for phase-coherent comb/notch, equal-power for decorrelated clouds */
+        /* Mode-aware Dry/Wet mix */
         float m = c->sm_mix;
         float dry_g, wet_g;
         if (mode == MODLS_MODE_FLANGER || mode == MODLS_MODE_PHASER || mode == MODLS_MODE_BARBER) {

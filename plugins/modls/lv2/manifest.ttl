@@ -96,3 +96,39 @@
     lv2:appliesTo <http://dmtry3.github.io/zynthian-eka/modls> ;
     rdfs:label "14 Cosmic Self-Osc Wash" ;
     rdfs:seeAlso <presets.ttl> .
+
+<http://dmtry3.github.io/zynthian-eka/modls#preset_symphonic_32tap_cloud>
+    a pset:Preset ;
+    lv2:appliesTo <http://dmtry3.github.io/zynthian-eka/modls> ;
+    rdfs:label "15 Symphonic 32-Tap Cloud" ;
+    rdfs:seeAlso <presets.ttl> .
+
+<http://dmtry3.github.io/zynthian-eka/modls#preset_reverse_swell_pad>
+    a pset:Preset ;
+    lv2:appliesTo <http://dmtry3.github.io/zynthian-eka/modls> ;
+    rdfs:label "16 Reverse Swell Pad" ;
+    rdfs:seeAlso <presets.ttl> .
+
+<http://dmtry3.github.io/zynthian-eka/modls#preset_nonlinear_gated_hall>
+    a pset:Preset ;
+    lv2:appliesTo <http://dmtry3.github.io/zynthian-eka/modls> ;
+    rdfs:label "17 Non-Linear Gated Hall" ;
+    rdfs:seeAlso <presets.ttl> .
+
+<http://dmtry3.github.io/zynthian-eka/modls#preset_synced_pingpong_dub>
+    a pset:Preset ;
+    lv2:appliesTo <http://dmtry3.github.io/zynthian-eka/modls> ;
+    rdfs:label "18 Synced Ping-Pong Dub" ;
+    rdfs:seeAlso <presets.ttl> .
+
+<http://dmtry3.github.io/zynthian-eka/modls#preset_solina_dual_lfo_strings>
+    a pset:Preset ;
+    lv2:appliesTo <http://dmtry3.github.io/zynthian-eka/modls> ;
+    rdfs:label "19 Solina Dual-LFO Strings" ;
+    rdfs:seeAlso <presets.ttl> .
+
+<http://dmtry3.github.io/zynthian-eka/modls#preset_lofi_cassette_dream>
+    a pset:Preset ;
+    lv2:appliesTo <http://dmtry3.github.io/zynthian-eka/modls> ;
+    rdfs:label "20 Lo-Fi Cassette Dream" ;
+    rdfs:seeAlso <presets.ttl> .

@@ -29,11 +29,43 @@ enum {
     MODLS_SHAPE_COUNT = 6
 };
 
+enum {
+    MODLS_FB_STEREO   = 0,
+    MODLS_FB_PINGPONG = 1,
+    MODLS_FB_MATRIX   = 2,
+    MODLS_FB_INVERT   = 3,
+    MODLS_FB_COUNT    = 4
+};
+
+enum {
+    MODLS_DSYNC_FREE    = 0,
+    MODLS_DSYNC_FREE_X4 = 1,
+    MODLS_DSYNC_FREE_X16 = 2,
+    MODLS_DSYNC_SYNC    = 3,
+    MODLS_DSYNC_COUNT   = 4
+};
+
+enum {
+    MODLS_TAPS_2  = 0,
+    MODLS_TAPS_8  = 1,
+    MODLS_TAPS_16 = 2,
+    MODLS_TAPS_32 = 3,
+    MODLS_TAPS_COUNT = 4
+};
+
+enum {
+    MODLS_CHAR_CLEAN = 0,
+    MODLS_CHAR_TAPE  = 1,
+    MODLS_CHAR_BBD   = 2,
+    MODLS_CHAR_LOFI  = 3,
+    MODLS_CHAR_COUNT = 4
+};
+
 #define MODLS_DIFF_STAGES    4
 #define MODLS_PHASER_STAGES 12
 #define MODLS_BARBER_VOICES  4
 #define MODLS_BARBER_STAGES  6
-#define MODLS_UBER_TAPS     16
+#define MODLS_UBER_MAX_TAPS 32
 
 typedef struct {
     /* Page 1: Engine */
@@ -71,6 +103,18 @@ typedef struct {
     int   lfo_freeze;    /* 0 Run, 1 Freeze */
     float output_db;     /* -18..+12 */
     int   bypass;        /* 0 Off, 1 On */
+
+    /* Page 7: Space (additive Stage 2) */
+    float tap_slope_pct; /* -100 (Reverse) .. 0 (Flat) .. +100 (Decay) */
+    float diff_size_pct; /* 0..100 */
+    int   fb_mode;       /* 0 Stereo, 1 PingPong, 2 Matrix, 3 Invert */
+    int   delay_sync;    /* 0 Free, 1 Free x4, 2 Free x16, 3 Sync */
+
+    /* Page 8: Mod 2 (additive Stage 2) */
+    float fast_rate_hz;  /* 0.5..20.0 */
+    float fast_depth_pct;/* 0..100 */
+    int   tap_mode;      /* 0: 2-Tap, 1: 8-Tap, 2: 16-Tap, 3: 32-Tap */
+    int   character;     /* 0 Clean, 1 Tape, 2 BBD, 3 Lo-Fi */
 
     /* Host tempo */
     float host_bpm;      /* 20..400 */
@@ -155,11 +199,14 @@ typedef struct {
     ModlsOnePole pre_emph_r;
     ModlsOnePole de_emph_l;
     ModlsOnePole de_emph_r;
+    ModlsOnePole char_lp_l;
+    ModlsOnePole char_lp_r;
 
-    /* LFO, secondary fast LFO, diffuser LFO, Barberpole phase, S&H, Chaos */
+    /* LFO, secondary fast LFO, diffuser LFO, tape wow/flutter, Barberpole phase, S&H, Chaos */
     double   lfo_phase;
     double   fast_phase;
     double   diff_phase;
+    double   wow_phase;
     double   barber_phase;
     uint32_t rng_state;
     float    sh_target_l;
@@ -196,6 +243,9 @@ typedef struct {
     float sm_out_gain;
     float sm_bypass;
     float sm_freeze;
+    float sm_tap_slope;
+    float sm_diff_size;
+    float sm_fast_depth;
 
     /* Click-free mode transition ramp */
     int   last_mode;

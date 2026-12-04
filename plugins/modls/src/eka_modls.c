@@ -58,7 +58,7 @@ enum {
     PORT_OUTPUT_DB,
     PORT_BYPASS,
 
-    /* Telemetry outputs (indices 29..36) */
+    /* Telemetry outputs (indices 29..36 — fixed for backward compatibility) */
     PORT_IN_PEAK,
     PORT_OUT_PEAK,
     PORT_LFO_L,
@@ -67,6 +67,18 @@ enum {
     PORT_EFF_MOD,
     PORT_FB_ENERGY,
     PORT_HOST_BPM,
+
+    /* Page 7: Space (additive Stage 2, indices 37..40) */
+    PORT_TAP_SLOPE,
+    PORT_DIFF_SIZE,
+    PORT_FB_MODE,
+    PORT_DELAY_SYNC,
+
+    /* Page 8: Mod 2 (additive Stage 2, indices 41..44) */
+    PORT_FAST_RATE,
+    PORT_FAST_DEPTH,
+    PORT_TAP_MODE,
+    PORT_CHARACTER,
 
     PORT_COUNT
 };
@@ -88,7 +100,7 @@ typedef struct {
     float                   *out_r;
     const LV2_Atom_Sequence *control;
 
-    const float             *ctrl[PORT_IN_PEAK];
+    const float             *ctrl[PORT_COUNT];
     float                   *out_ctrl[8];
 
     ModlsURIDs               urids;
@@ -196,11 +208,11 @@ static void connect_port(LV2_Handle instance, uint32_t port, void *data) {
         self->out_r = (float *)data;
     } else if (port == PORT_CONTROL) {
         self->control = (const LV2_Atom_Sequence *)data;
-    } else if (port < PORT_IN_PEAK) {
-        self->ctrl[port] = (const float *)data;
-    } else {
+    } else if (port >= PORT_IN_PEAK && port <= PORT_HOST_BPM) {
         uint32_t oi = port - PORT_IN_PEAK;
         if (oi < 8) self->out_ctrl[oi] = (float *)data;
+    } else {
+        self->ctrl[port] = (const float *)data;
     }
 }
 
@@ -245,6 +257,17 @@ static void run(LV2_Handle instance, uint32_t nframes) {
     p->lfo_freeze   = read_port(self->ctrl[PORT_LFO_FREEZE],    0.0f) >= 0.5f ? 1 : 0;
     p->output_db    = read_port(self->ctrl[PORT_OUTPUT_DB],     0.0f);
     p->bypass       = read_port(self->ctrl[PORT_BYPASS],        0.0f) >= 0.5f ? 1 : 0;
+
+    p->tap_slope_pct  = read_port(self->ctrl[PORT_TAP_SLOPE],   0.0f);
+    p->diff_size_pct  = read_port(self->ctrl[PORT_DIFF_SIZE],  40.0f);
+    p->fb_mode        = (int)lroundf(read_port(self->ctrl[PORT_FB_MODE],    2.0f));
+    p->delay_sync     = (int)lroundf(read_port(self->ctrl[PORT_DELAY_SYNC], 0.0f));
+
+    p->fast_rate_hz   = read_port(self->ctrl[PORT_FAST_RATE],   5.2f);
+    p->fast_depth_pct = read_port(self->ctrl[PORT_FAST_DEPTH], 15.0f);
+    p->tap_mode       = (int)lroundf(read_port(self->ctrl[PORT_TAP_MODE],   2.0f));
+    p->character      = (int)lroundf(read_port(self->ctrl[PORT_CHARACTER],  1.0f));
+
     p->host_bpm     = (float)self->host_bpm;
 
     modls_core_process(&self->core, p, self->in_l, self->in_r, self->out_l, self->out_r, nframes);

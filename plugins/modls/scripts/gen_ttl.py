@@ -14,6 +14,8 @@ GROUPS = [
     ("g_tone",   "Tone",    3, 30),
     ("g_fx",     "Live FX", 4, 20),
     ("g_master", "Master",  5, 10),
+    ("g_space",  "Space",   6,  8),
+    ("g_mod2",   "Mod 2",   7,  6),
 ]
 
 # Input control ports matching enum in src/eka_modls.c (indices 5..28)
@@ -67,7 +69,7 @@ CONTROL_PORTS = [
          points=[("Off", 0), ("On", 1)]),
 ]
 
-# Output telemetry ports (indices 29..36)
+# Output telemetry ports (indices 29..36 — fixed for backward compatibility)
 OUTPUT_PORTS = [
     (29, "in_peak",   "Input Peak",  -60.0, 12.0,  "units:db"),
     (30, "out_peak",  "Output Peak", -60.0, 12.0,  "units:db"),
@@ -79,7 +81,31 @@ OUTPUT_PORTS = [
     (36, "host_bpm",  "Host BPM",     20.0, 400.0, "units:bpm"),
 ]
 
-DEFAULTS = {p["sym"]: p["default"] for p in CONTROL_PORTS}
+# Additive Stage 2 input control ports (indices 37..44)
+EXTRA_CONTROL_PORTS = [
+    # Page 7: Space
+    dict(idx=37, sym="tap_slope",  name="Tap Slope",  grp="g_space", default=0.0,   min=-100.0, max=100.0, unit="units:pc"),
+    dict(idx=38, sym="diff_size",  name="Diff Size",  grp="g_space", default=40.0,  min=0.0,    max=100.0, unit="units:pc"),
+    dict(idx=39, sym="fb_mode",    name="FB Mode",    grp="g_space", default=2,     min=0,      max=3,
+         props=["lv2:integer", "lv2:enumeration"],
+         points=[("Stereo", 0), ("PingPong", 1), ("Matrix", 2), ("Invert", 3)]),
+    dict(idx=40, sym="delay_sync", name="Delay Sync", grp="g_space", default=0,     min=0,      max=3,
+         props=["lv2:integer", "lv2:enumeration"],
+         points=[("Free", 0), ("Free x4", 1), ("Free x16", 2), ("Sync", 3)]),
+
+    # Page 8: Mod 2
+    dict(idx=41, sym="fast_rate",  name="Fast Rate",  grp="g_mod2",  default=5.2,   min=0.5,    max=20.0,  unit="units:hz", props=["pprops:logarithmic"]),
+    dict(idx=42, sym="fast_depth", name="Fast Depth", grp="g_mod2",  default=15.0,  min=0.0,    max=100.0, unit="units:pc"),
+    dict(idx=43, sym="tap_mode",   name="Tap Mode",   grp="g_mod2",  default=2,     min=0,      max=3,
+         props=["lv2:integer", "lv2:enumeration"],
+         points=[("2-Tap", 0), ("8-Tap", 1), ("16-Tap", 2), ("32-Tap", 3)]),
+    dict(idx=44, sym="character",  name="Character",  grp="g_mod2",  default=1,     min=0,      max=3,
+         props=["lv2:integer", "lv2:enumeration"],
+         points=[("Clean", 0), ("Tape", 1), ("BBD", 2), ("Lo-Fi", 3)]),
+]
+
+ALL_CONTROL_PORTS = CONTROL_PORTS + EXTRA_CONTROL_PORTS
+DEFAULTS = {p["sym"]: p["default"] for p in ALL_CONTROL_PORTS}
 
 PRESETS = [
     # Musical Classics (01..07)
@@ -155,6 +181,50 @@ PRESETS = [
         shape=4, rate=0.48, sync=0, stereo=160.0,
         delay_ms=64.0, spread=95.0, diffuse=92.0, overmod=78.0,
         low_cut=150.0, high_cut=6800.0, drive=44.0, env_mod=-45.0, width=185.0)),
+
+    # Stage 2 UberMod Showcase (15..20)
+    ("symphonic_32tap_cloud", "15 Symphonic 32-Tap Cloud", dict(
+        mode=5, depth=52.0, feedback=62.0, mix=58.0,
+        shape=0, rate=0.35, sync=0, stereo=135.0,
+        delay_ms=28.0, spread=82.0, diffuse=84.0, overmod=18.0,
+        low_cut=110.0, high_cut=9200.0, drive=18.0, width=165.0,
+        tap_slope=10.0, diff_size=82.0, fb_mode=2, delay_sync=0,
+        fast_rate=4.8, fast_depth=32.0, tap_mode=3, character=1)),
+    ("reverse_swell_pad", "16 Reverse Swell Pad", dict(
+        mode=5, depth=46.0, feedback=44.0, mix=68.0,
+        shape=0, rate=0.28, sync=0, stereo=150.0,
+        delay_ms=35.0, spread=92.0, diffuse=76.0, overmod=12.0,
+        low_cut=120.0, high_cut=8500.0, drive=16.0, width=170.0,
+        tap_slope=-100.0, diff_size=72.0, fb_mode=3, delay_sync=1,
+        fast_rate=3.6, fast_depth=24.0, tap_mode=3, character=1)),
+    ("nonlinear_gated_hall", "17 Non-Linear Gated Hall", dict(
+        mode=5, depth=38.0, feedback=8.0, mix=54.0,
+        shape=1, rate=0.50, sync=0, stereo=120.0,
+        delay_ms=18.0, spread=95.0, diffuse=88.0, overmod=8.0,
+        low_cut=130.0, high_cut=10500.0, drive=14.0, width=155.0,
+        tap_slope=0.0, diff_size=78.0, fb_mode=2, delay_sync=1,
+        fast_rate=5.5, fast_depth=20.0, tap_mode=3, character=0)),
+    ("synced_pingpong_dub", "18 Synced Ping-Pong Dub", dict(
+        mode=5, depth=32.0, feedback=64.0, mix=46.0,
+        shape=0, rate=0.45, sync=0, stereo=120.0,
+        delay_ms=18.0, spread=18.0, diffuse=34.0, overmod=10.0,
+        low_cut=160.0, high_cut=5400.0, drive=42.0, width=140.0,
+        tap_slope=65.0, diff_size=48.0, fb_mode=1, delay_sync=3,
+        fast_rate=3.2, fast_depth=12.0, tap_mode=0, character=1)),
+    ("solina_dual_lfo_strings", "19 Solina Dual-LFO Strings", dict(
+        mode=1, depth=56.0, feedback=16.0, mix=62.0,
+        shape=0, rate=0.58, sync=0, stereo=145.0,
+        delay_ms=9.5, spread=66.0, diffuse=24.0, overmod=8.0,
+        low_cut=100.0, high_cut=9500.0, drive=22.0, width=150.0,
+        tap_slope=0.0, diff_size=30.0, fb_mode=2, delay_sync=0,
+        fast_rate=6.2, fast_depth=68.0, tap_mode=2, character=2)),
+    ("lofi_cassette_dream", "20 Lo-Fi Cassette Dream", dict(
+        mode=5, depth=64.0, feedback=58.0, mix=64.0,
+        shape=4, rate=0.42, sync=0, stereo=110.0,
+        delay_ms=42.0, spread=70.0, diffuse=68.0, overmod=28.0,
+        low_cut=145.0, high_cut=4600.0, drive=48.0, width=135.0,
+        tap_slope=48.0, diff_size=65.0, fb_mode=2, delay_sync=1,
+        fast_rate=4.1, fast_depth=28.0, tap_mode=2, character=3)),
 ]
 
 
@@ -234,7 +304,7 @@ def gen_plugin_ttl():
         'lv2:portProperty lv2:connectionOptional ; resize:minimumSize 4096 ] ,',
     ]
 
-    for p in CONTROL_PORTS:
+    def fmt_ctrl_port(p, end):
         parts = [
             f'a lv2:InputPort, lv2:ControlPort ; lv2:index {p["idx"]} ; '
             f'lv2:symbol "{p["sym"]}" ; lv2:name "{p["name"]}"',
@@ -248,15 +318,21 @@ def gen_plugin_ttl():
         if "points" in p:
             pts = ", ".join(f'[ rdfs:label "{lbl}" ; rdf:value {val} ]' for lbl, val in p["points"])
             parts.append("lv2:scalePoint " + pts)
-        lines.append("    [ " + " ; ".join(parts) + " ] ,")
+        return "    [ " + " ; ".join(parts) + f" ]{end}"
 
-    for i, (idx, sym, name, mn, mx, unit) in enumerate(OUTPUT_PORTS):
-        end = " ." if i == len(OUTPUT_PORTS) - 1 else " ,"
+    for p in CONTROL_PORTS:
+        lines.append(fmt_ctrl_port(p, " ,"))
+
+    for idx, sym, name, mn, mx, unit in OUTPUT_PORTS:
         lines.append(
             f'    [ a lv2:OutputPort, lv2:ControlPort ; lv2:index {idx} ; '
             f'lv2:symbol "{sym}" ; lv2:name "{name}" ; '
-            f"lv2:minimum {fmt_num(mn)} ; lv2:maximum {fmt_num(mx)} ; units:unit {unit} ]{end}"
+            f"lv2:minimum {fmt_num(mn)} ; lv2:maximum {fmt_num(mx)} ; units:unit {unit} ] ,"
         )
+
+    for i, p in enumerate(EXTRA_CONTROL_PORTS):
+        end = " ." if i == len(EXTRA_CONTROL_PORTS) - 1 else " ,"
+        lines.append(fmt_ctrl_port(p, end))
     lines.append("")
     return "\n".join(lines)
 
