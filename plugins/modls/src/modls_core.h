@@ -32,7 +32,8 @@ enum {
 #define MODLS_DIFF_STAGES    4
 #define MODLS_PHASER_STAGES 12
 #define MODLS_BARBER_VOICES  4
-#define MODLS_BARBER_STAGES  4
+#define MODLS_BARBER_STAGES  6
+#define MODLS_UBER_TAPS     16
 
 typedef struct {
     /* Page 1: Engine */
@@ -95,6 +96,11 @@ typedef struct {
 } ModlsOnePole;
 
 typedef struct {
+    float ic1eq;
+    float ic2eq;
+} ModlsSVF;
+
+typedef struct {
     float x1;
     float y1;
 } ModlsDCBlock;
@@ -132,25 +138,28 @@ typedef struct {
     ModlsAP1 barber_l[MODLS_BARBER_VOICES][MODLS_BARBER_STAGES];
     ModlsAP1 barber_r[MODLS_BARBER_VOICES][MODLS_BARBER_STAGES];
 
-    /* Feedback / tone loop filters and states */
+    /* Feedback / tone loop filters (12 dB/oct TPT SVF) and tape emphasis states */
     float        fb_l;
     float        fb_r;
-    ModlsOnePole lp_fb_l;
-    ModlsOnePole lp_fb_r;
-    ModlsOnePole hp_fb_l;
-    ModlsOnePole hp_fb_r;
+    ModlsSVF     lp_fb_l;
+    ModlsSVF     lp_fb_r;
+    ModlsSVF     hp_fb_l;
+    ModlsSVF     hp_fb_r;
     ModlsDCBlock dc_l;
     ModlsDCBlock dc_r;
-    ModlsOnePole wet_lp_l;
-    ModlsOnePole wet_lp_r;
-    ModlsOnePole wet_hp_l;
-    ModlsOnePole wet_hp_r;
-    ModlsOnePole sub_lp_l;
-    ModlsOnePole sub_lp_r;
+    ModlsSVF     wet_lp_l;
+    ModlsSVF     wet_lp_r;
+    ModlsSVF     wet_hp_l;
+    ModlsSVF     wet_hp_r;
+    ModlsOnePole pre_emph_l;
+    ModlsOnePole pre_emph_r;
+    ModlsOnePole de_emph_l;
+    ModlsOnePole de_emph_r;
 
-    /* LFO, secondary fast LFO, Barberpole phase, S&H, Chaos */
+    /* LFO, secondary fast LFO, diffuser LFO, Barberpole phase, S&H, Chaos */
     double   lfo_phase;
     double   fast_phase;
+    double   diff_phase;
     double   barber_phase;
     uint32_t rng_state;
     float    sh_target_l;
