@@ -4,8 +4,8 @@
 # (lower case, spaces to _); the file and the class must both have that name.
 # Eka Grain Flow widget. One screen:
 # - Left column: tall stream buttons 1 / 2 / 3. Top line: Freeze, Mod, page title and grain count.
-#   A tap on a tab selects that stream (the Stream knob) and shows the Grain page; a long press turns the
-#   stream on or off (LV2 parameter sN_on). A stream that is off has a dim, outlined tab.
+#   A tap on an unselected tab selects that stream (the Stream knob) and shows the Grain page; a tap on the
+#   already-selected tab turns that stream on or off (LV2 parameter sN_on). A stream that is off has a dim, outlined tab.
 # - The buffer: the input level of the last Buffer seconds, the newest at the right (the write head).
 #   It is drawn from the plugin's "peak" output, sampled here; it stands still and turns blue while frozen.
 #   Over it the sounding grains (outputs grain1..16: stream + seconds behind the head / 20), one colour per
@@ -41,7 +41,7 @@ STREAMS = 3
 POOL = 48                       # GX_POOL in grain_fx.h
 NGRAINS = 16                    # grain output ports
 NCOLS = 96                      # columns of the level profile
-LONG_PRESS = 0.6                # s: a long press on a tab turns the stream on / off
+LONG_PRESS = 0.6                # s: a long press on Freeze resets Amount
 STREAM_COLORS = ["#4dabf7", "#ffd43b", "#ff8787"]
 DIM = "#505050"
 FREEZE_COLOR = "#74c0fc"
@@ -926,7 +926,7 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
             return
         name, i = what
         if name == "tab":
-            if time.monotonic() - t0 >= LONG_PRESS:
+            if i + 1 == self._stream():
                 on = bool(self._on_mask() & (1 << i))
                 self._zset("s%d_on" % (i + 1), 0 if on else 1)
             else:

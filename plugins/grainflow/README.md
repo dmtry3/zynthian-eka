@@ -113,7 +113,7 @@ Each LFO has a `−+` / `+` mode button for bipolar (−1…+1) or positive (0�
 
 | Where | What it does |
 |---|---|
-| Left-side buttons **1 / 2 / 3** | A tap selects the stream and keeps Grain, Flow or Out open; from Main it opens Grain. A **long press** (over half a second) turns the stream on or off; a stream that is off says "off" |
+| Left-side buttons **1 / 2 / 3** | A tap on an unselected button selects the stream (without changing its on/off state) and keeps Grain, Flow or Out open; from Main it opens Grain. **Tapping the already-selected button** turns that stream on or off; a stream that is off says "off" |
 | **Freeze** | Tap for full capture / return to Amount; slide left / right for Amount |
 | Level strip | Level profile, newest at the right. Full Freeze stops it and turns it blue; intermediate Amount shows the recorded level |
 | Coloured marks | Sounding grains: across, where they read; up and down, the stream's Pitch |

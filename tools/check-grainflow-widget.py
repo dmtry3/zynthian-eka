@@ -272,12 +272,32 @@ proc.plugin.face = None
 tick(2)
 check(ctl["length"].value == 1234, "after a preset load the knobs show the loaded values")
 
-# long press on tab 3 turns stream 3 on; Freeze; Buffer +; Sharp
+# stream tabs: tapping an unselected tab selects it without changing on/off; tapping the selected tab toggles on/off
 x0, y0, x1, y1 = w.tab_boxes[2]
-tap((x0 + x1) / 2, (y0 + y1) / 2, hold=1.0)
-check(ctl["s3_on"].value == 1 and ctl["stream"].value == 1, "long press turns stream 3 on, selection stays")
+tap((x0 + x1) / 2, (y0 + y1) / 2)
+check(ctl["stream"].value == 3 and ctl["s3_on"].value == 0, "first tap on unselected off tab 3 selects it, stays off")
+tick(2)
+tap((x0 + x1) / 2, (y0 + y1) / 2)
+check(ctl["stream"].value == 3 and ctl["s3_on"].value == 1, "second tap on selected tab 3 turns stream 3 on")
 tick()
 check(proc.plugin.on[2] == 1, "plugin sees stream 3 on")
+tap((x0 + x1) / 2, (y0 + y1) / 2)
+check(ctl["stream"].value == 3 and ctl["s3_on"].value == 0, "tap on active selected tab 3 turns stream 3 off")
+tick()
+check(proc.plugin.on[2] == 0, "plugin sees stream 3 off")
+# long press on an unselected tab behaves like a normal tap (selects, does not toggle on/off)
+x0, y0, x1, y1 = w.tab_boxes[0]
+tap((x0 + x1) / 2, (y0 + y1) / 2, hold=1.0)
+check(ctl["stream"].value == 1 and ctl["s1_on"].value == 1, "long press on unselected tab 1 selects it without toggling")
+tick(2)
+# tap on active selected tab 1 turns it off, then back on
+tap((x0 + x1) / 2, (y0 + y1) / 2)
+check(ctl["stream"].value == 1 and ctl["s1_on"].value == 0, "tap on active tab 1 turns stream 1 off")
+tick()
+tap((x0 + x1) / 2, (y0 + y1) / 2)
+check(ctl["stream"].value == 1 and ctl["s1_on"].value == 1, "next tap on selected off tab 1 turns stream 1 back on")
+tick()
+# Freeze; Buffer +; Sharp
 fx0, fx1 = w.freeze_box
 tap((fx0 + fx1) / 2, lh / 2)
 check(ctl["freeze"].value == 1, "Freeze button")
