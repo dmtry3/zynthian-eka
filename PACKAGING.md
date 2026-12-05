@@ -12,6 +12,7 @@ GitHub releases of this repository.
 | `.github/workflows/build.yml` | GitHub CI: on every push and pull request, builds all the plugins for x86_64 and arm64 inside Debian trixie (the zynthian OS base), checks each bundle with lilv and keeps the archives as workflow artifacts. A push to `main` publishes them in the rolling `latest` prerelease; a pushed version tag (`0.1`, `v0.2`…) publishes them in a release with that name. |
 | `tools/package.sh` | Builds plugins and packages each one as a self-contained bundle: `dist/lv2/eka-<plugin>.lv2` (with its zynthian widget declared as a `zyngui:widget` UI, its licenses and, for Mist and Pads, its factory samples) and `dist/eka-<plugin>-lv2-<arch>.tar.gz`. The CI runs it; it works the same on any Linux with the build dependencies. |
 | `tools/package_version.py` | Writes the store entries for a release into `package/Plugins/<Package>/` (`info.yml`, `<Package>.sh`, `Art/`), with descriptions taken from the plugins' sections of `README.md`. |
+| `tools/package_pr.py` | Checks the GitHub release archives, forks `zynthian/zynthian-packages` if needed, copies `package/Plugins/*` into `Plugins/` on branch `eka-<version>`, and opens (or updates) the catalog PR via `gh`. |
 | `package/Plugins/` | The store entries, ready to copy into zynthian-packages: one package per plugin (`Eka Bloom`, `Eka Tape`…). |
 
 arm64 binaries are built with `-mcpu=cortex-a72` (variable `EKA_AARCH64_CPU` of the build scripts), so they run on
@@ -67,7 +68,14 @@ with `sudo LV2_DIR=/usr/local/lib/lv2 make uninstall-<plugin>`.
    (`eka-<plugin>-lv2-x86_64.tar.gz` and `eka-<plugin>-lv2-arm64.tar.gz`). Wait for it to finish
    (Actions tab) and check that the release has all of them before going on: the packages download from it.
 
-3. **Send the pull request to zynthian-packages.** Fork
+3. **Send the pull request to zynthian-packages.** With the GitHub CLI (`gh auth login` once), run:
+
+   ```bash
+   tools/package_pr.py --dry-run                             # check the release and preview the catalog diff
+   tools/package_pr.py --tested-on "Zynthian V5 (Tomita)"    # fork, push eka-<version>, and open the PR
+   ```
+
+   Or manually: fork
    [zynthian/zynthian-packages](https://github.com/zynthian/zynthian-packages) on GitHub (once), then:
 
    ```bash
