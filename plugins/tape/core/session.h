@@ -22,6 +22,7 @@ enum SessStatus : int {
   SS_SAVED = 3,
   SS_LOADING = 4,
   SS_LOADED = 5,
+  SS_PENDING = 6,  // пришёл пресет (preload), пока есть несохранённые лупы — ждём подтверждения
   SS_E_MEMORY = 10,   // сессия не помещается в пул
   SS_E_RATE = 11,     // другая частота дискретизации
   SS_E_MISSING = 12,  // нет файла звука

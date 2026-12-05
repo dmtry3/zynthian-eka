@@ -175,6 +175,7 @@ enum Param {
   PR_FBPQ0 = PR_FBPF0 + kTracks,  // fbpq1..fbpq36: BP Q (0.5..10)
   PR_FBPM0 = PR_FBPQ0 + kTracks,  // fbpm1..fbpm36: BP mix (0..100 %)
   PR_FRESET = PR_FBPM0 + kTracks, // команда виджета: сброс фильтров дорожки 1..6 текущего парта
+  PR_PLOAD,                       // команда виджета: 1 = загрузить отложенный пресет, 2 = оставить текущие лупы
   PR_ENABLED,
   PR_COUNT
 };
@@ -263,6 +264,7 @@ void init_params() {
     std::snprintf(kParams[PR_FBPM0 + t].sym, 16, "fbpm%d", t + 1);
   }
   kParams[PR_FRESET] = ParamDef{"freset", 0.0f, 0.0f, 6.0f, false};
+  kParams[PR_PLOAD] = ParamDef{"pload", 0.0f, 0.0f, 2.0f, false};
   kParams[PR_ENABLED] = ParamDef{"lv2_enabled", 1.0f, 0.0f, 1.0f, false};
 }
 constexpr uint32_t kReportPerRun = 4;  // ответов на patch:Get за один run()
@@ -304,6 +306,21 @@ struct Saver {
   std::thread th;
 };
 
+// Отложенный пресет: restore() пришёл, когда в лупере есть несохранённые лупы (Preset Preload в Zynthian).
+// Лупы и настройки не трогаем, ждём подтверждения LOAD (pload=1) или отмены KEEP (pload=2) из виджета.
+struct PendingPresetData {
+  bool valid = false;
+  bool has_session = false;
+  float val[PR_COUNT] = {};
+  bool has[PR_COUNT] = {};
+  SessionDesc desc;
+  std::string dir;
+};
+struct PendingPreset {
+  std::mutex mx;
+  PendingPresetData d;
+};
+
 struct Plugin {
   void* ports[P_COUNT] = {};
   double sr = 48000.0;
@@ -332,6 +349,8 @@ struct Plugin {
   bool dirty[PR_COUNT] = {};  // ядро изменило значение само: сообщить хосту
   int report_next = -1;  // следующий параметр для ответа на patch:Get, -1 = нечего
   PendingParams pend;
+  PendingPreset pending_preset;
+  int pending_preset_cmd = 0;  // 1 = load, 2 = cancel (RT -> worker)
   Saver saver;
   // ручки страницы 5 (Level, Pan, Master) с захватом (catch): ведут значение,
   // только когда прошли через его текущую величину
@@ -679,6 +698,13 @@ void on_param(Plugin* pl, int i) {
     pl->dirty[i] = true;
     return;
   }
+  if (i == PR_PLOAD) {
+    const int v = (int)pl->vals[i];
+    if (v == 1 || v == 2) pl->pending_preset_cmd = v;
+    pl->vals[i] = 0.0f;
+    pl->dirty[i] = true;
+    return;
+  }
   if (i == PR_GRID && grid_n(pl->vals[i]) != pl->looper->grid()) pl->reset_track_params();
   if (Plugin::is_setting(i)) pl->apply_settings();
   else pl->apply_mix_param(i);
@@ -962,6 +988,13 @@ void run(LV2_Handle h, uint32_t n) {
       break;
     }
   }
+  if (pl->pending_preset_cmd != 0 && pl->schedule) {
+    WorkMsg pm{};
+    pm.op = 9;
+    pm.track = pl->pending_preset_cmd;
+    if (pl->schedule->schedule_work(pl->schedule->handle, sizeof pm, &pm) == LV2_WORKER_SUCCESS)
+      pl->pending_preset_cmd = 0;
+  }
 
   pl->pull_mix();
   report_params(pl);
@@ -1046,11 +1079,17 @@ void cleanup(LV2_Handle h) {
 }
 
 // ---- рабочий поток ----
+void handle_pending_preset(Plugin* pl, int cmd);  // ниже, в разделе state
+
 LV2_Worker_Status work(LV2_Handle h, LV2_Worker_Respond_Function respond, LV2_Worker_Respond_Handle rh,
                        uint32_t size, const void* data) {
   if (size != sizeof(WorkMsg)) return LV2_WORKER_ERR_UNKNOWN;
   WorkMsg m;
   std::memcpy(&m, data, sizeof m);
+  if (m.op == 9) {
+    handle_pending_preset(static_cast<Plugin*>(h), m.track);
+    return LV2_WORKER_SUCCESS;
+  }
   WorkResp r;
   static_cast<Plugin*>(h)->looper->do_work(m, r);
   return respond(rh, sizeof r, &r);
@@ -1366,9 +1405,53 @@ void save_session(Plugin* pl, LV2_State_Store_Function store, LV2_State_Handle s
   pl->saver.cv.notify_one();
 }
 
+void clear_pending_preset(Plugin* pl) {
+  std::lock_guard<std::mutex> lk(pl->pending_preset.mx);
+  pl->pending_preset.d.valid = false;
+  pl->pending_preset.d.dir.clear();
+}
+
+void handle_pending_preset(Plugin* pl, int cmd) {
+  Looper* lp = pl->looper;
+  PendingPresetData copy;
+  {
+    std::lock_guard<std::mutex> lk(pl->pending_preset.mx);
+    if (!pl->pending_preset.d.valid) {
+      if (lp->session_status() == SS_PENDING) lp->session_set_status(SS_IDLE);
+      return;
+    }
+    if (cmd == 2) {
+      pl->pending_preset.d.valid = false;
+      pl->pending_preset.d.dir.clear();
+      if (lp->session_status() == SS_PENDING) lp->session_set_status(SS_IDLE);
+      return;
+    }
+    copy = pl->pending_preset.d;
+    pl->pending_preset.d.valid = false;
+    pl->pending_preset.d.dir.clear();
+  }
+  if (cmd != 1) return;
+  if (copy.has_session) {
+    if (!copy.dir.empty()) {
+      const int st = session_check(copy.desc, copy.dir.c_str(), pl->sr, lp->pool_chunks());
+      if (st != SS_IDLE) {
+        lp->session_set_status(st);
+        return;
+      }
+    }
+    post_params(pl, copy.val, copy.has);
+    lp->session_load(copy.desc, copy.dir.c_str());
+  } else {
+    post_params(pl, copy.val, copy.has);
+    if (lp->session_status() == SS_PENDING) lp->session_set_status(SS_IDLE);
+  }
+}
+
 LV2_State_Status save(LV2_Handle h, LV2_State_Store_Function store, LV2_State_Handle sh, uint32_t,
                       const LV2_Feature* const* features) {
   Plugin* pl = static_cast<Plugin*>(h);
+  clear_pending_preset(pl);
+  if (pl->looper->session_status() == SS_PENDING) pl->looper->session_set_status(SS_IDLE);
   save_session(pl, store, sh, features);
   store_params(pl, store, sh);
   return LV2_STATE_SUCCESS;
@@ -1377,6 +1460,8 @@ LV2_State_Status save(LV2_Handle h, LV2_State_Store_Function store, LV2_State_Ha
 // Пресет или снапшот. Настройки — через почтовый ящик в run(); сессия — проверка и загрузка в фоне.
 // Сессию нельзя загрузить (нет файлов, не помещается, другая частота) — не меняем ничего: ни лупы,
 // ни настройки; причина — в статусе для виджета.
+// Если в лупере есть несохранённые лупы или овердабы — не перезаписываем их (защита от Preset Preload):
+// откладываем пресет и выставляем SS_PENDING, чтобы пользователь мог подтвердить LOAD или оставить KEEP.
 LV2_State_Status restore(LV2_Handle h, LV2_State_Retrieve_Function retrieve, LV2_State_Handle sh, uint32_t,
                          const LV2_Feature* const* features) {
   Plugin* pl = static_cast<Plugin*>(h);
@@ -1419,6 +1504,7 @@ LV2_State_Status restore(LV2_Handle h, LV2_State_Retrieve_Function retrieve, LV2
     }
   }
   SessionDesc d;
+  bool has_session = false;
   const void* txt = retrieve(sh, pl->u.sess_text, &size, &type, &flags);
   if (txt && type == pl->u.atom_String && size > 0) {
     // первая версия 7а: описание прямо в пресете
@@ -1426,6 +1512,7 @@ LV2_State_Status restore(LV2_Handle h, LV2_State_Retrieve_Function retrieve, LV2
       lp->session_set_status(SS_E_FORMAT);
       return LV2_STATE_SUCCESS;
     }
+    has_session = true;
   } else {
     const void* iv = retrieve(sh, pl->u.sess_id, &size, &type, &flags);
     int64_t sid = -1;
@@ -1439,45 +1526,58 @@ LV2_State_Status restore(LV2_Handle h, LV2_State_Retrieve_Function retrieve, LV2
     }
     if (has_sid && sid == 0) {
       // Пустая сессия (заводской пресет Init): сбросить настройки и очистить все лупы.
-      post_params(pl, val, has);
-      SessionDesc empty;
-      empty.id = 0;
-      empty.sr = pl->sr;
-      empty.grid = grid_n(has[PR_GRID] ? val[PR_GRID] : kParams[PR_GRID].def);
-      empty.part = 0;
-      empty.active = 0;
-      for (int p = 0; p < empty.grid; ++p) empty.t[p * empty.grid].locked = true;
-      lp->session_load(empty, "");
-      return LV2_STATE_SUCCESS;
+      d.id = 0;
+      d.sr = pl->sr;
+      d.grid = grid_n(has[PR_GRID] ? val[PR_GRID] : kParams[PR_GRID].def);
+      d.part = 0;
+      d.active = 0;
+      for (int p = 0; p < d.grid; ++p) d.t[p * d.grid].locked = true;
+      dir.clear();
+      has_session = true;
+    } else if (has_sid && !dir.empty()) {
+      const uint64_t id = (uint64_t)sid;
+      if (saving_id(pl, id)) {
+        // Zynthian загружает пресет сразу после сохранения: звук ещё пишется, и это он и есть
+        post_params(pl, val, has);
+        return LV2_STATE_SUCCESS;
+      }
+      const std::string text = read_file(dir + "/" + kSessFile, 1u << 20);
+      if (text.empty()) {
+        lp->session_set_status(SS_E_MISSING);
+        return LV2_STATE_SUCCESS;
+      }
+      if (!session_from_text(text.data(), text.size(), d) || d.id != id) {
+        lp->session_set_status(SS_E_FORMAT);
+        return LV2_STATE_SUCCESS;
+      }
+      has_session = true;
     }
-    if (!has_sid || dir.empty()) {
-      post_params(pl, val, has);  // только настройки: лупы не трогаем
-      return LV2_STATE_SUCCESS;
-    }
-    const uint64_t id = (uint64_t)sid;
-    if (saving_id(pl, id)) {
-      // Zynthian загружает пресет сразу после сохранения: звук ещё пишется, и это он и есть
-      post_params(pl, val, has);
-      return LV2_STATE_SUCCESS;
-    }
-    const std::string text = read_file(dir + "/" + kSessFile, 1u << 20);
-    if (text.empty()) {
-      lp->session_set_status(SS_E_MISSING);
-      return LV2_STATE_SUCCESS;
-    }
-    if (!session_from_text(text.data(), text.size(), d) || d.id != id) {
-      lp->session_set_status(SS_E_FORMAT);
+  }
+  if (has_session && !dir.empty()) {
+    // та же сессия, что играет, без изменений звука — ядро само ничего не загрузит; проверка всё равно дешёвая
+    const int st = session_check(d, dir.c_str(), pl->sr, lp->pool_chunks());
+    if (st != SS_IDLE) {
+      lp->session_set_status(st);
       return LV2_STATE_SUCCESS;
     }
   }
-  // та же сессия, что играет, без изменений звука — ядро само ничего не загрузит; проверка всё равно дешёвая
-  const int st = session_check(d, dir.c_str(), pl->sr, lp->pool_chunks());
-  if (st != SS_IDLE) {
-    lp->session_set_status(st);
+  if (lp->has_unsaved_loops()) {
+    {
+      std::lock_guard<std::mutex> lk(pl->pending_preset.mx);
+      pl->pending_preset.d.valid = true;
+      pl->pending_preset.d.has_session = has_session;
+      std::memcpy(pl->pending_preset.d.val, val, sizeof val);
+      std::memcpy(pl->pending_preset.d.has, has, sizeof has);
+      pl->pending_preset.d.desc = d;
+      pl->pending_preset.d.dir = dir;
+    }
+    lp->session_set_status(SS_PENDING);
     return LV2_STATE_SUCCESS;
   }
+  clear_pending_preset(pl);
   post_params(pl, val, has);
-  lp->session_load(d, dir.c_str());
+  if (has_session) lp->session_load(d, dir.c_str());
+  else if (lp->session_status() == SS_PENDING) lp->session_set_status(SS_IDLE);
   return LV2_STATE_SUCCESS;
 }
 

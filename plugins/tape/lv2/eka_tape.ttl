@@ -681,7 +681,8 @@
         <http://dmtry3.github.io/zynthian-eka/tape#fbpm34> ,
         <http://dmtry3.github.io/zynthian-eka/tape#fbpm35> ,
         <http://dmtry3.github.io/zynthian-eka/tape#fbpm36> ,
-        <http://dmtry3.github.io/zynthian-eka/tape#freset> ;
+        <http://dmtry3.github.io/zynthian-eka/tape#freset> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#pload> ;
     lv2:port
     [
         a lv2:InputPort , lv2:AudioPort ; lv2:index 20 ; lv2:symbol "in_l" ; lv2:name "In L" ;
@@ -6933,6 +6934,15 @@
     rdfs:label "Filter Reset" ;
     rdfs:range atom:Int ;
     lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 6 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#pload>
+    a lv2:Parameter ;
+    lv2:symbol "pload" ;
+    rdfs:label "Preset Load" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 2 ;
     pprops:notOnGUI true ;
     lv2:portProperty pprops:notOnGUI .
 

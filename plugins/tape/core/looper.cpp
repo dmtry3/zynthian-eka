@@ -2817,6 +2817,15 @@ void Looper::process(const float* in_l, const float* in_r, float* out_l, float* 
         __atomic_add_fetch(&peaks_->t[k % ns_].live, 1u, __ATOMIC_RELEASE);
         tr_[k].plive = false;
       }
+  update_unsaved();
+}
+
+void Looper::update_unsaved() {
+  const bool hc = has_content();
+  const uint64_t cid = cur_id_.load(std::memory_order_relaxed);
+  const uint64_t ep = edit_epoch_.load(std::memory_order_relaxed);
+  const uint64_t sep = saved_epoch_.load(std::memory_order_relaxed);
+  unsaved_.store(hc && (cid == 0 || ep != sep), std::memory_order_release);
 }
 
 // ---------------------------------------------------------------- сессии
@@ -2872,7 +2881,7 @@ void Looper::session_step() {
         s.trim_fi = t.trim_fi;
         s.trim_fo = t.trim_fo;
       }
-      frozen_epoch_ = edit_epoch_;
+      frozen_epoch_ = edit_epoch_.load(std::memory_order_relaxed);
       sess_status_.store(SS_SAVING, std::memory_order_relaxed);
       frozen_.store(true, std::memory_order_release);
     }
@@ -2891,7 +2900,7 @@ void Looper::session_step() {
       const uint64_t lid = load_id_.load(std::memory_order_relaxed);
       const uint64_t cid = cur_id_.load(std::memory_order_relaxed);
       if ((lid == 0 && cid == 0 && !has_content()) ||
-          (lid == cid && edit_epoch_ == saved_epoch_.load(std::memory_order_relaxed)))
+          (lid == cid && edit_epoch_.load(std::memory_order_relaxed) == saved_epoch_.load(std::memory_order_relaxed)))
         return;
       sess_status_.store(SS_LOADING, std::memory_order_relaxed);
       sess_done_.store(0, std::memory_order_relaxed);
@@ -2958,7 +2967,8 @@ void Looper::install_session(const SessionDesc& d) {
     rebase_pending_ = true;
   }
   cur_id_.store(d.id, std::memory_order_relaxed);
-  saved_epoch_.store(edit_epoch_, std::memory_order_relaxed);
+  saved_epoch_.store(edit_epoch_.load(std::memory_order_relaxed), std::memory_order_relaxed);
+  unsaved_.store(false, std::memory_order_release);
   ++mix_epoch_;
 }
 
@@ -3019,6 +3029,8 @@ void Looper::session_unfreeze(bool saved, uint64_t id) {
   if (saved) {
     saved_epoch_.store(frozen_epoch_, std::memory_order_relaxed);
     cur_id_.store(id, std::memory_order_relaxed);
+    if (edit_epoch_.load(std::memory_order_acquire) == frozen_epoch_)
+      unsaved_.store(false, std::memory_order_release);
     sess_status_.store(SS_SAVED, std::memory_order_relaxed);
   }
   freeze_req_.store(false, std::memory_order_release);

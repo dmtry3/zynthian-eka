@@ -252,6 +252,8 @@ class Looper {
   uint64_t session_id() const { return cur_id_.load(std::memory_order_relaxed); }
   // Есть записанные лупы (или идёт запись). Из потока save(): решить, сохранять ли звук.
   bool has_loops() const { return has_content(); }
+  // Есть несохранённые лупы или изменения с последнего сохранения/загрузки (потокобезопасно, из restore()).
+  bool has_unsaved_loops() const { return unsaved_.load(std::memory_order_acquire); }
   // Для тестов: что играет дорожка k (все дорожки, не только текущий парт).
   const Pool& pool() const { return pool_; }
   int32_t track_sum(int k) const { return tr_[k].sum; }
@@ -536,7 +538,9 @@ class Looper {
   void session_enter(double e);   // загруженная сессия вступает: на такте или при пуске транспорта
   void session_rebase(double e);
   bool silent_for_swap() const;   // всё затихло и рабочий поток пул не читает
-  uint64_t edit_epoch_ = 0;       // растёт при каждом изменении записанного звука (RT)
+  void update_unsaved();          // обновить unsaved_ (RT)
+  std::atomic<uint64_t> edit_epoch_{0};  // растёт при каждом изменении записанного звука (RT)
+  std::atomic<bool> unsaved_{false};     // есть несохранённые лупы (читает restore())
   // заморозка: запрос от потока save(), ответ аудиопотока
   std::atomic<bool> freeze_req_{false};
   std::atomic<bool> frozen_{false};

@@ -215,6 +215,7 @@ SESS_MSG = {
     3: ("SESSION SAVED", GREEN),
     4: ("LOADING %d%%", BLUE),
     5: ("SESSION LOADED", GREEN),
+    6: ("PENDING", ORANGE),
     10: ("NOT ENOUGH MEMORY", RED),
     11: ("WRONG SAMPLE RATE", RED),
     12: ("SESSION FILES MISSING", RED),
@@ -223,7 +224,7 @@ SESS_MSG = {
     15: ("SESSION READ ERROR", RED),
     16: ("NOT SAVED: REC STILL ON", RED),
 }
-SESS_BUSY = (1, 2, 4)
+SESS_BUSY = (1, 2, 4, 6)
 SESS_DONE_S = 3.0
 SESS_ERR_S = 8.0
 SETTING_DEFAULTS = {"rec_order": 0, "mode": 1, "mute_q": 2, "part_q": 3, "tempo_glide": 500, "spd_snap": 0,
@@ -531,7 +532,7 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
                     th["after_id"] = self.after(hold_ms, lambda th=th: self._on_track_hold(th))
                     self.track_hold = th
                     return
-                if what in ("tsel", "psel"):  # касание строки дорожки / точки парта (этап 7б)
+                if what in ("tsel", "psel", "pload"):  # касание строки дорожки / точки парта / подтверждение пресета
                     self._zcmd(what, arg)
                     self.refresh_gui()
                     return
@@ -1258,8 +1259,21 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
         dx0, dx1 = x0 + w * 0.47, x1 - gear_w - w * 0.01
         if sess:  # сохранение или загрузка сессии: строка вместо точек долей (темп и такт видны)
             text, color = sess
-            c.create_rectangle(dx0, y0 + hh * 0.12, dx1, y1 - hh * 0.12, fill=TAB, outline=color, width=2)
-            self._text((dx0 + dx1) / 2, cy, text, (dx1 - dx0) * 0.92, hh * 0.6, color)
+            if text == "PENDING":
+                gap = max(4, (dx1 - dx0) * 0.03)
+                split = dx0 + (dx1 - dx0) * 0.68
+                by0, by1 = y0 + hh * 0.12, y1 - hh * 0.12
+                c.create_rectangle(dx0, by0, split - gap / 2, by1, fill=TAB, outline=ORANGE, width=2)
+                self._text((dx0 + split - gap / 2) / 2, cy, "LOAD PRESET",
+                           (split - gap / 2 - dx0) * 0.9, hh * 0.56, ORANGE)
+                self.hits.append((dx0, y0, split - gap / 2, y1, "pload", 1))
+                c.create_rectangle(split + gap / 2, by0, dx1, by1, fill=TAB, outline="#707070", width=2)
+                self._text((split + gap / 2 + dx1) / 2, cy, "KEEP",
+                           (dx1 - split - gap / 2) * 0.88, hh * 0.56, TEXT)
+                self.hits.append((split + gap / 2, y0, dx1, y1, "pload", 2))
+            else:
+                c.create_rectangle(dx0, y0 + hh * 0.12, dx1, y1 - hh * 0.12, fill=TAB, outline=color, width=2)
+                self._text((dx0 + dx1) / 2, cy, text, (dx1 - dx0) * 0.92, hh * 0.6, color)
             self._gear(x1 - gear_w / 2, cy, hh * 0.32, GREEN if self.settings_open else "#9a9a9a")
             self.hits.append((x1 - gear_w, y0, x1, y1, "gear", None))
             return
