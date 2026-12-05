@@ -217,6 +217,7 @@ class _RetainedCanvas:
         self.groups = {}
         self.pending = {}
         self.stacks = []
+        self._last_stacks = []
 
     def __getattr__(self, name):
         if name.startswith("create_"):
@@ -245,11 +246,13 @@ class _RetainedCanvas:
         self.stacks.append(("tag_raise", args))
 
     def commit(self):
-        changed_order = False
+        roll_changed = False
+        dyn_changed = False
         for group in ("roll", "dyn"):
             if group not in self.pending: continue
             old = self.groups.get(group, [])
             fresh = []
+            group_changed = False
             for i, (kind, coords, options) in enumerate(self.pending[group]):
                 prev = old[i] if i < len(old) else None
                 if prev and prev[1] == kind and not (set(prev[3]) - set(options)):
@@ -257,19 +260,29 @@ class _RetainedCanvas:
                     if prev[2] != coords: self.canvas.coords(iid, *coords)
                     delta = {k: v for k, v in options.items() if prev[3].get(k) != v}
                     if delta: self.canvas.itemconfigure(iid, **delta)
-                    if prev[3].get("tags") != options.get("tags"): changed_order = True
+                    if prev[3].get("tags") != options.get("tags"): group_changed = True
                 else:
                     if prev: self.canvas.delete(prev[0])
                     iid = getattr(self.canvas, "create_" + kind)(*coords, **options)
-                    changed_order = True
+                    group_changed = True
                 fresh.append((iid, kind, coords, options))
             for prev in old[len(fresh):]:
-                self.canvas.delete(prev[0]); changed_order = True
+                self.canvas.delete(prev[0]); group_changed = True
             self.groups[group] = fresh
-        if changed_order:
-            self.canvas.tag_raise("dyn")
+            if group == "roll" and group_changed: roll_changed = True
+            elif group == "dyn" and group_changed: dyn_changed = True
+        if roll_changed:
+            for iid, _, _, _ in self.groups.get("roll", ()):
+                self.canvas.tag_raise(iid)
+            for iid, _, _, _ in self.groups.get("dyn", ()):
+                self.canvas.tag_raise(iid)
+        elif dyn_changed:
+            for iid, _, _, _ in self.groups.get("dyn", ()):
+                self.canvas.tag_raise(iid)
+        if roll_changed or dyn_changed or self.stacks != self._last_stacks:
             for method, args in self.stacks:
                 getattr(self.canvas, method)(*args)
+            self._last_stacks = list(self.stacks)
         self.pending.clear(); self.stacks.clear()
 
 
@@ -1059,9 +1072,9 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
                 else:
                     self._snapshot_next = page + 1
         self._snapshot_ticks += 1
-        if self._snapshot_next is not None and self._snapshot_ticks % 4:
+        if self._snapshot_next is not None and self._snapshot_ticks % 16:
             self._send_view(self._snapshot_next)
-        elif self._thumb_next is not None and self._snapshot_ticks % 4:
+        elif self._thumb_next is not None and self._snapshot_ticks % 16:
             self._send_view(self._thumb_next)
         elif self._snapshot_next is None and (self.data is None or self._snapshot_source != self._source_version):
             self._new_capture()

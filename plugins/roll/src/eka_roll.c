@@ -203,6 +203,8 @@ typedef struct {
   int shift_step, previous_shift, have_shift, shift_return;
   uint32_t ui_version, ui_fields;
   float* view_out[53];
+  float view_last[51];
+  uint8_t view_published, view_last_invalid;
   UiIn ui;
   int view_request;
   uint32_t view_capture, view_sequence, source_version;
@@ -1980,8 +1982,8 @@ static void reconcile_notes(Looper* L) {
 
 static void publish_view(Looper* L) {
   float v[53] = {0};
-  const uint32_t token = ++L->view_sequence & 16777215u;
-  v[0] = v[52] = (float)token; v[1] = (float)L->view_request;
+  uint8_t invalid = 0;
+  v[1] = (float)L->view_request;
   v[2] = (float)L->view_capture; v[3] = (float)L->source_version; v[4] = (float)L->view_size;
   if (L->view_request == -2) {
     const VizCc* cc = L->ccout; uint32_t used = 0;
@@ -2010,7 +2012,7 @@ static void publish_view(Looper* L) {
     }
   } else {
     const unsigned page = L->view_request < 0 ? 0u : (unsigned)L->view_request;
-    if (!L->view_capture || (size_t)page * 141 >= L->view_size) v[0] = v[52] = -1;
+    if (!L->view_capture || (size_t)page * 141 >= L->view_size) invalid = 1;
     for (unsigned i = 0; i < 47; ++i) {
       uint32_t packed = 0;
       for (unsigned j = 0; j < 3; ++j) {
@@ -2020,6 +2022,12 @@ static void publish_view(Looper* L) {
       v[5+i] = (float)packed;
     }
   }
+  if (L->view_published && invalid == L->view_last_invalid && !memcmp(L->view_last, v + 1, sizeof L->view_last))
+    return;
+  memcpy(L->view_last, v + 1, sizeof L->view_last);
+  L->view_last_invalid = invalid;
+  L->view_published = 1;
+  v[0] = v[52] = invalid ? -1.0f : (float)(++L->view_sequence & 16777215u);
   if (L->view_out[0]) *L->view_out[0] = -1;
   if (L->view_out[52]) *L->view_out[52] = -1;
   atomic_thread_fence(memory_order_release);
@@ -2121,7 +2129,7 @@ static void connect_port(LV2_Handle h, uint32_t port, void* data) {
   else if (port >= OUT_BASE && port < OUT_BASE + N_OUT) L->outp[port - OUT_BASE] = (float*)data;
   else if (port == P_SHIFT) L->shift_p = (const float*)data;
   else if (port == P_LVEL) L->lvel_p = (const float*)data;
-  else if (port >= 48 && port < 101) L->view_out[port - 48] = (float*)data;
+  else if (port >= 48 && port < 101) { L->view_out[port - 48] = (float*)data; L->view_published = 0; }
 }
 
 static void activate(LV2_Handle h) { (void)h; }
