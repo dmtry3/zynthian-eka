@@ -117,6 +117,7 @@ struct WorkMsg {
   uint32_t gen;
   int32_t lay[kPeakLayers];
   uint32_t lno[kPeakLayers];
+  MuteZone mzones[kMuteZones];  // op 6, 7: мьют-области для запекания
 };
 struct WorkResp {
   uint8_t op;
@@ -201,6 +202,13 @@ class Looper {
   float trim_end(int k) const { return tr_[k].trim_b; }
   float trim_fi(int k) const { return tr_[k].trim_fi; }
   float trim_fo(int k) const { return tr_[k].trim_fo; }
+  // Неразрушающие мьют-области дорожки k (до kMuteZones интервалов [a, b] в долях 0..1).
+  void set_mute_zone(int k, int z, float a, float b);
+  void clear_mute_zones(int k);
+  MuteZone mute_zone(int k, int z) const {
+    return (k >= 0 && k < kTracks && z >= 0 && z < kMuteZones) ? tr_[k].mzones[z] : MuteZone{};
+  }
+  bool has_mute_zones(int k) const { return k >= 0 && k < kTracks && tr_[k].has_mzones; }
   // Операции в рабочем потоке (все откатываются Undo): запечь trim+fades, удвоить длину ×2, запечь pitch.
   bool crop_track(int k);
   bool multiply_track(int k);
@@ -361,6 +369,9 @@ class Looper {
     float trim_b = 1.0f;
     float trim_fi = 0.0f;
     float trim_fo = 0.0f;
+    MuteZone mzones[kMuteZones];
+    bool has_mzones = false;
+    float mz_gain = 1.0f;     // плавный коэффициент мьют-областей (5 мс кроссфейд, без щелчков)
   };
 
   // команды

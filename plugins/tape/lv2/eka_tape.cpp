@@ -176,7 +176,8 @@ enum Param {
   PR_FBPM0 = PR_FBPQ0 + kTracks,  // fbpm1..fbpm36: BP mix (0..100 %)
   PR_FRESET = PR_FBPM0 + kTracks, // команда виджета: сброс фильтров дорожки 1..6 текущего парта
   PR_PLOAD,                       // команда виджета: 1 = загрузить отложенный пресет, 2 = оставить текущие лупы
-  PR_ENABLED,
+  PR_MZ0,                         // mz1_1..mz6_8: мьют-области дорожек текущего парта (упакованы a<<12|b)
+  PR_ENABLED = PR_MZ0 + kMaxSlots * kMuteZones,
   PR_COUNT
 };
 struct ParamDef {
@@ -265,6 +266,13 @@ void init_params() {
   }
   kParams[PR_FRESET] = ParamDef{"freset", 0.0f, 0.0f, 6.0f, false};
   kParams[PR_PLOAD] = ParamDef{"pload", 0.0f, 0.0f, 2.0f, false};
+  for (int s = 0; s < kMaxSlots; ++s) {
+    for (int z = 0; z < kMuteZones; ++z) {
+      const int idx = PR_MZ0 + s * kMuteZones + z;
+      kParams[idx] = ParamDef{{}, 0.0f, 0.0f, 16777215.0f, false};
+      std::snprintf(kParams[idx].sym, 16, "mz%d_%d", s + 1, z + 1);
+    }
+  }
   kParams[PR_ENABLED] = ParamDef{"lv2_enabled", 1.0f, 0.0f, 1.0f, false};
 }
 constexpr uint32_t kReportPerRun = 4;  // ответов на patch:Get за один run()
@@ -497,6 +505,22 @@ struct Plugin {
       upd(PR_FBPQ0 + t, f.bp_q);
       upd(PR_FBPM0 + t, std::round(f.bp_mix * 100.0f));
     }
+    const int g = looper->grid();
+    const int p = looper->part();
+    for (int s = 0; s < kMaxSlots; ++s) {
+      for (int z = 0; z < kMuteZones; ++z) {
+        int32_t pk = 0;
+        if (s < g) {
+          const MuteZone mz = looper->mute_zone(p * g + s, z);
+          if (mz.active()) {
+            const int ia = std::max(0, std::min(4095, (int)std::lround(mz.a * 4095.0f)));
+            const int ib = std::max(0, std::min(4095, (int)std::lround(mz.b * 4095.0f)));
+            if (ib > ia) pk = (ia << 12) | ib;
+          }
+        }
+        upd(PR_MZ0 + s * kMuteZones + z, (float)pk);
+      }
+    }
   }
 };
 
@@ -552,7 +576,7 @@ void apply_pending(Plugin* pl) {
   if (p.seq.load(std::memory_order_relaxed) != s1) return;
   p.applied = s1;
   for (int i = 0; i < PR_COUNT; ++i)
-    if (has[i]) set_param(pl, i, val[i]);
+    if (has[i] && !(i >= PR_MZ0 && i < PR_MZ0 + kMaxSlots * kMuteZones)) set_param(pl, i, val[i]);
   pl->apply_all();
   pl->report_next = 0;  // сообщить хосту и виджету новые значения
 }
@@ -703,6 +727,26 @@ void on_param(Plugin* pl, int i) {
     if (v == 1 || v == 2) pl->pending_preset_cmd = v;
     pl->vals[i] = 0.0f;
     pl->dirty[i] = true;
+    return;
+  }
+  if (i >= PR_MZ0 && i < PR_MZ0 + kMaxSlots * kMuteZones) {
+    const int rel = i - PR_MZ0;
+    const int s = rel / kMuteZones;
+    const int z = rel % kMuteZones;
+    if (s < pl->looper->grid()) {
+      const int k = pl->looper->part() * pl->looper->grid() + s;
+      const int32_t v = (int32_t)std::lround(pl->vals[i]);
+      float a = 0.0f, b = 0.0f;
+      if (v > 0) {
+        const int ia = (v >> 12) & 4095;
+        const int ib = v & 4095;
+        if (ib > ia) {
+          a = (float)ia / 4095.0f;
+          b = (float)ib / 4095.0f;
+        }
+      }
+      pl->looper->set_mute_zone(k, z, a, b);
+    }
     return;
   }
   if (i == PR_GRID && grid_n(pl->vals[i]) != pl->looper->grid()) pl->reset_track_params();

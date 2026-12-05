@@ -13,6 +13,13 @@
 namespace alp {
 
 constexpr int kSessionTracks = 36;  // = kTracks (сетка до 6×6)
+constexpr int kMuteZones = 8;       // максимум мьют-областей на дорожку
+
+struct MuteZone {
+  float a = 0.0f;  // начало [0..1]
+  float b = 0.0f;  // конец [0..1]; активна, если b > a + 1e-4f
+  bool active() const { return b > a + 1e-4f; }
+};
 
 // Состояние сохранения и загрузки для виджета. Ошибки — от 10.
 enum SessStatus : int {
@@ -47,6 +54,7 @@ struct SessionTrack {
   float trim_b = 1.0f;    // конец лупа (0..1)
   float trim_fi = 0.0f;   // fade-in лупа (0..0.5 от обрезанной длины)
   float trim_fo = 0.0f;   // fade-out лупа (0..0.5 от обрезанной длины)
+  MuteZone mzones[kMuteZones];  // неразрушающие мьют-области
   int32_t buf = -1;       // во время работы: буфер в пуле (в описание не пишется)
   char file[64] = {};     // имя файла в папке сессии
 };

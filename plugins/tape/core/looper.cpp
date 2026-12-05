@@ -429,11 +429,14 @@ void Looper::close_loop(int ti, uint64_t L) {
   clear_redo(t);
   t.sum = base;
   t.len = L;
-  if (t.trim_a != 0.0f || t.trim_b != 1.0f || t.trim_fi != 0.0f || t.trim_fo != 0.0f) {
+  if (t.trim_a != 0.0f || t.trim_b != 1.0f || t.trim_fi != 0.0f || t.trim_fo != 0.0f || t.has_mzones) {
     t.trim_a = 0.0f;
     t.trim_b = 1.0f;
     t.trim_fi = 0.0f;
     t.trim_fo = 0.0f;
+    for (auto& z : t.mzones) z = MuteZone{};
+    t.has_mzones = false;
+    t.mz_gain = 1.0f;
     ++mix_epoch_;
   }
   push_undo(t, Entry{U_SNAP, -1});
@@ -742,11 +745,14 @@ void Looper::reset_all_now(bool full) {
     t.pw = 0.0f;
     if (full) t.pit = 0.0f;
     t.pcur = t.pit;
-    if (t.trim_a != 0.0f || t.trim_b != 1.0f || t.trim_fi != 0.0f || t.trim_fo != 0.0f) {
+    if (t.trim_a != 0.0f || t.trim_b != 1.0f || t.trim_fi != 0.0f || t.trim_fo != 0.0f || t.has_mzones) {
       t.trim_a = 0.0f;
       t.trim_b = 1.0f;
       t.trim_fi = 0.0f;
       t.trim_fo = 0.0f;
+      for (auto& z : t.mzones) z = MuteZone{};
+      t.has_mzones = false;
+      t.mz_gain = 1.0f;
       ++mix_epoch_;
     }
     t.phase_reset = t.phase_wait = false;
@@ -1051,7 +1057,7 @@ bool Looper::crop_track(int k) {
   if (t.busy || t.sum < 0 || t.len == 0 || t.st != TState::Play) return false;
   uint64_t lo, hi;
   trim_bounds(t, lo, hi);
-  if (lo == 0 && hi == t.len && t.trim_fi <= 0.0f && t.trim_fo <= 0.0f) return false;
+  if (lo == 0 && hi == t.len && t.trim_fi <= 0.0f && t.trim_fo <= 0.0f && !t.has_mzones) return false;
   const uint64_t span = hi - lo;
   if (span < 2ull * xf_ + 2) return false;
   const uint32_t need = chunks_for(span) + 1;
@@ -1073,6 +1079,7 @@ bool Looper::crop_track(int k) {
   job_.src_len = t.len;
   job_.fi = t.trim_fi;
   job_.fo = t.trim_fo;
+  for (int z = 0; z < kMuteZones; ++z) job_.mzones[z] = t.mzones[z];
   job_pending_ = true;
   t.busy = true;
   return true;
@@ -1107,6 +1114,7 @@ bool Looper::multiply_track(int k) {
   job_.src_len = t.len;
   job_.fi = t.trim_fi;
   job_.fo = t.trim_fo;
+  for (int z = 0; z < kMuteZones; ++z) job_.mzones[z] = t.mzones[z];
   job_pending_ = true;
   t.busy = true;
   return true;
@@ -1319,9 +1327,30 @@ void Looper::do_work(const WorkMsg& m, WorkResp& r) {
     const Buf& dst = pool_.buf(m.dst);
     const uint64_t span = m.hi - m.lo;
     const uint64_t reps = m.op == 7 ? 2 : 1;
+    const double xfade = (double)(xf_ / 2 > 2 ? xf_ / 2 : 2);
     for (uint64_t f = 0; f < span; ++f) {
       float l = 0.0f, r = 0.0f;
-      read_loop_ex(m.src, m.src_len, m.lo, m.hi, m.fi, m.fo, (double)(m.lo + f), l, r);
+      const double pos = (double)(m.lo + f);
+      read_loop_ex(m.src, m.src_len, m.lo, m.hi, m.fi, m.fo, pos, l, r);
+      float mg = 1.0f;
+      if (m.src_len > 0) {
+        for (int z = 0; z < kMuteZones; ++z) {
+          if (!m.mzones[z].active()) continue;
+          const double fa = (double)m.mzones[z].a * (double)m.src_len;
+          const double fb = (double)m.mzones[z].b * (double)m.src_len;
+          if (pos < fa || pos > fb) continue;
+          const double edge = std::fmin(xfade, 0.5 * (fb - fa));
+          float g = 0.0f;
+          if (edge > 1.0 && pos < fa + edge) {
+            g = 0.5f + 0.5f * std::cos(3.14159265f * (float)((pos - fa) / edge));
+          } else if (edge > 1.0 && pos > fb - edge) {
+            g = 0.5f + 0.5f * std::cos(3.14159265f * (float)((fb - pos) / edge));
+          }
+          if (g < mg) mg = g;
+        }
+      }
+      l *= mg;
+      r *= mg;
       for (uint64_t rep = 0; rep < reps; ++rep) {
         const uint64_t df = rep * span + f;
         Chunk* d = pool_.chunk(pool_.entry(dst, (uint32_t)(df >> kChunkShift)));
@@ -1449,6 +1478,9 @@ void Looper::work_done(const WorkResp& r) {
       t.trim_b = 1.0f;
       t.trim_fi = 0.0f;
       t.trim_fo = 0.0f;
+      for (auto& z : t.mzones) z = MuteZone{};
+      t.has_mzones = false;
+      t.mz_gain = 1.0f;
       ++mix_epoch_;
     } else if (r.op == 8) {
       t.pit = 0.0f;
@@ -1592,6 +1624,36 @@ void Looper::set_trim_fade(int k, float fi, float fo) {
   t.trim_fi = fi;
   t.trim_fo = fo;
   ++edit_epoch_;
+}
+
+void Looper::set_mute_zone(int k, int z, float a, float b) {
+  if (k < 0 || k >= kTracks || z < 0 || z >= kMuteZones) return;
+  a = std::fmax(0.0f, std::fmin(1.0f, a));
+  b = std::fmax(0.0f, std::fmin(1.0f, b));
+  if (b <= a + 1e-4f) {
+    a = 0.0f;
+    b = 0.0f;
+  }
+  Track& t = tr_[k];
+  if (std::fabs(a - t.mzones[z].a) < 1e-6f && std::fabs(b - t.mzones[z].b) < 1e-6f) return;
+  t.mzones[z].a = a;
+  t.mzones[z].b = b;
+  bool any = false;
+  for (int i = 0; i < kMuteZones; ++i)
+    if (t.mzones[i].active()) any = true;
+  t.has_mzones = any;
+  ++edit_epoch_;
+  ++mix_epoch_;
+}
+
+void Looper::clear_mute_zones(int k) {
+  if (k < 0 || k >= kTracks) return;
+  Track& t = tr_[k];
+  if (!t.has_mzones) return;
+  for (auto& z : t.mzones) z = MuteZone{};
+  t.has_mzones = false;
+  ++edit_epoch_;
+  ++mix_epoch_;
 }
 
 // Чтение с мягким кроссфейдом стыка и/или пользовательскими fade-in / fade-out.
@@ -1922,7 +1984,22 @@ void Looper::track_sample(int ti, uint32_t i, float il, float ir, float& ol, flo
     const float step = 1000.0f / ((ms > 1.0f ? ms : 1.0f) * (float)sr_);
     t.sgain = t.sgain < starget ? std::fmin(starget, t.sgain + step) : std::fmax(starget, t.sgain - step);
   }
-  const float g = t.gain * t.sgain;
+  float mz_target = 1.0f;
+  if (playing && t.has_mzones && t.len > 0) {
+    const float frac = (float)(t.pos / (double)t.len);
+    for (int z = 0; z < kMuteZones; ++z) {
+      if (t.mzones[z].active() && frac >= t.mzones[z].a && frac < t.mzones[z].b) {
+        mz_target = 0.0f;
+        break;
+      }
+    }
+  }
+  if (t.mz_gain != mz_target) {
+    const float step = 1.0f / std::fmax(1.0f, 0.005f * (float)sr_);  // 5 мс плавный кроссфейд
+    t.mz_gain = t.mz_gain < mz_target ? std::fmin(mz_target, t.mz_gain + step)
+                                      : std::fmax(mz_target, t.mz_gain - step);
+  }
+  const float g = t.gain * t.sgain * t.mz_gain;
   const float* c = mcur_[ti];
   const float* d = mstep_[ti];
   const float fi = (float)i;
@@ -2509,6 +2586,9 @@ void Looper::clone_into(int from, int to) {
   n.trim_b = o.trim_b;
   n.trim_fi = o.trim_fi;
   n.trim_fo = o.trim_fo;
+  for (int z = 0; z < kMuteZones; ++z) n.mzones[z] = o.mzones[z];
+  n.has_mzones = o.has_mzones;
+  n.mz_gain = o.mz_gain;
   // Stretch переходит к копии вместе с позицией: сдвинутый звук без шва
   n.pit = o.pit;
   n.pcur = o.pcur;
@@ -2880,6 +2960,7 @@ void Looper::session_step() {
         s.trim_b = t.trim_b;
         s.trim_fi = t.trim_fi;
         s.trim_fo = t.trim_fo;
+        for (int z = 0; z < kMuteZones; ++z) s.mzones[z] = t.mzones[z];
       }
       frozen_epoch_ = edit_epoch_.load(std::memory_order_relaxed);
       sess_status_.store(SS_SAVING, std::memory_order_relaxed);
@@ -2937,6 +3018,13 @@ void Looper::install_session(const SessionDesc& d) {
     t.trim_b = s.trim_b;
     t.trim_fi = s.trim_fi;
     t.trim_fo = s.trim_fo;
+    bool any_mz = false;
+    for (int z = 0; z < kMuteZones; ++z) {
+      t.mzones[z] = s.mzones[z];
+      if (t.mzones[z].active()) any_mz = true;
+    }
+    t.has_mzones = any_mz;
+    t.mz_gain = 1.0f;
     t.st = TState::Play;
     t.dir = s.reversed ? -1 : 1;
     t.rate = (double)t.dir;

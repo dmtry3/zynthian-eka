@@ -87,6 +87,11 @@ std::string session_to_text(const SessionDesc& d) {
                   t.loop_beats, t.rec_bpm, t.b0, (double)t.trim_a, (double)t.trim_b, (double)t.trim_fi,
                   (double)t.trim_fo, t.used ? t.file : "");
     s += line;
+    for (int z = 0; z < kMuteZones; ++z) {
+      if (!t.mzones[z].active()) continue;
+      std::snprintf(line, sizeof line, "mz %d %d %.9g %.9g\n", k, z, (double)t.mzones[z].a, (double)t.mzones[z].b);
+      s += line;
+    }
   }
   return s;
 }
@@ -117,6 +122,20 @@ bool session_from_text(const char* txt, size_t n, SessionDesc& d) {
     if (std::sscanf(ln.c_str(), "grid %d", &i) == 1) { d.grid = i; have_grid = true; continue; }
     if (std::sscanf(ln.c_str(), "part %d", &i) == 1) { d.part = i; continue; }
     if (std::sscanf(ln.c_str(), "active %d", &i) == 1) { d.active = i; continue; }
+    if (ln[0] == 'm' && ln[1] == 'z' && ln[2] == ' ') {
+      int k = -1, z = -1;
+      double za = 0.0, zb = 0.0;
+      if (std::sscanf(ln.c_str(), "mz %d %d %lf %lf", &k, &z, &za, &zb) == 4 &&
+          k >= 0 && k < kSessionTracks && z >= 0 && z < kMuteZones) {
+        za = std::fmax(0.0, std::fmin(1.0, za));
+        zb = std::fmax(0.0, std::fmin(1.0, zb));
+        if (zb > za + 1e-4) {
+          d.t[k].mzones[z].a = (float)za;
+          d.t[k].mzones[z].b = (float)zb;
+        }
+      }
+      continue;
+    }
     if (ln[0] == 't') {
       int k, used, locked, muted, rev, synced;
       unsigned long long len;

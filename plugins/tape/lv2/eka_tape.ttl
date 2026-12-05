@@ -682,7 +682,55 @@
         <http://dmtry3.github.io/zynthian-eka/tape#fbpm35> ,
         <http://dmtry3.github.io/zynthian-eka/tape#fbpm36> ,
         <http://dmtry3.github.io/zynthian-eka/tape#freset> ,
-        <http://dmtry3.github.io/zynthian-eka/tape#pload> ;
+        <http://dmtry3.github.io/zynthian-eka/tape#pload> ,
+        <http://dmtry3.github.io/zynthian-eka/tape#mz1_1>,
+        <http://dmtry3.github.io/zynthian-eka/tape#mz1_2>,
+        <http://dmtry3.github.io/zynthian-eka/tape#mz1_3>,
+        <http://dmtry3.github.io/zynthian-eka/tape#mz1_4>,
+        <http://dmtry3.github.io/zynthian-eka/tape#mz1_5>,
+        <http://dmtry3.github.io/zynthian-eka/tape#mz1_6>,
+        <http://dmtry3.github.io/zynthian-eka/tape#mz1_7>,
+        <http://dmtry3.github.io/zynthian-eka/tape#mz1_8>,
+        <http://dmtry3.github.io/zynthian-eka/tape#mz2_1>,
+        <http://dmtry3.github.io/zynthian-eka/tape#mz2_2>,
+        <http://dmtry3.github.io/zynthian-eka/tape#mz2_3>,
+        <http://dmtry3.github.io/zynthian-eka/tape#mz2_4>,
+        <http://dmtry3.github.io/zynthian-eka/tape#mz2_5>,
+        <http://dmtry3.github.io/zynthian-eka/tape#mz2_6>,
+        <http://dmtry3.github.io/zynthian-eka/tape#mz2_7>,
+        <http://dmtry3.github.io/zynthian-eka/tape#mz2_8>,
+        <http://dmtry3.github.io/zynthian-eka/tape#mz3_1>,
+        <http://dmtry3.github.io/zynthian-eka/tape#mz3_2>,
+        <http://dmtry3.github.io/zynthian-eka/tape#mz3_3>,
+        <http://dmtry3.github.io/zynthian-eka/tape#mz3_4>,
+        <http://dmtry3.github.io/zynthian-eka/tape#mz3_5>,
+        <http://dmtry3.github.io/zynthian-eka/tape#mz3_6>,
+        <http://dmtry3.github.io/zynthian-eka/tape#mz3_7>,
+        <http://dmtry3.github.io/zynthian-eka/tape#mz3_8>,
+        <http://dmtry3.github.io/zynthian-eka/tape#mz4_1>,
+        <http://dmtry3.github.io/zynthian-eka/tape#mz4_2>,
+        <http://dmtry3.github.io/zynthian-eka/tape#mz4_3>,
+        <http://dmtry3.github.io/zynthian-eka/tape#mz4_4>,
+        <http://dmtry3.github.io/zynthian-eka/tape#mz4_5>,
+        <http://dmtry3.github.io/zynthian-eka/tape#mz4_6>,
+        <http://dmtry3.github.io/zynthian-eka/tape#mz4_7>,
+        <http://dmtry3.github.io/zynthian-eka/tape#mz4_8>,
+        <http://dmtry3.github.io/zynthian-eka/tape#mz5_1>,
+        <http://dmtry3.github.io/zynthian-eka/tape#mz5_2>,
+        <http://dmtry3.github.io/zynthian-eka/tape#mz5_3>,
+        <http://dmtry3.github.io/zynthian-eka/tape#mz5_4>,
+        <http://dmtry3.github.io/zynthian-eka/tape#mz5_5>,
+        <http://dmtry3.github.io/zynthian-eka/tape#mz5_6>,
+        <http://dmtry3.github.io/zynthian-eka/tape#mz5_7>,
+        <http://dmtry3.github.io/zynthian-eka/tape#mz5_8>,
+        <http://dmtry3.github.io/zynthian-eka/tape#mz6_1>,
+        <http://dmtry3.github.io/zynthian-eka/tape#mz6_2>,
+        <http://dmtry3.github.io/zynthian-eka/tape#mz6_3>,
+        <http://dmtry3.github.io/zynthian-eka/tape#mz6_4>,
+        <http://dmtry3.github.io/zynthian-eka/tape#mz6_5>,
+        <http://dmtry3.github.io/zynthian-eka/tape#mz6_6>,
+        <http://dmtry3.github.io/zynthian-eka/tape#mz6_7>,
+        <http://dmtry3.github.io/zynthian-eka/tape#mz6_8> ;
     lv2:port
     [
         a lv2:InputPort , lv2:AudioPort ; lv2:index 20 ; lv2:symbol "in_l" ; lv2:name "In L" ;
@@ -7092,3 +7140,435 @@
     a lv2:Parameter ; lv2:symbol "peak_page" ; rdfs:label "Waveform page" ; rdfs:range atom:Int ;
     lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 767 ;
     pprops:notOnGUI true ; lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#mz1_1>
+    a lv2:Parameter ;
+    lv2:symbol "mz1_1" ;
+    rdfs:label "Mute Zone 1.1" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#mz1_2>
+    a lv2:Parameter ;
+    lv2:symbol "mz1_2" ;
+    rdfs:label "Mute Zone 1.2" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#mz1_3>
+    a lv2:Parameter ;
+    lv2:symbol "mz1_3" ;
+    rdfs:label "Mute Zone 1.3" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#mz1_4>
+    a lv2:Parameter ;
+    lv2:symbol "mz1_4" ;
+    rdfs:label "Mute Zone 1.4" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#mz1_5>
+    a lv2:Parameter ;
+    lv2:symbol "mz1_5" ;
+    rdfs:label "Mute Zone 1.5" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#mz1_6>
+    a lv2:Parameter ;
+    lv2:symbol "mz1_6" ;
+    rdfs:label "Mute Zone 1.6" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#mz1_7>
+    a lv2:Parameter ;
+    lv2:symbol "mz1_7" ;
+    rdfs:label "Mute Zone 1.7" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#mz1_8>
+    a lv2:Parameter ;
+    lv2:symbol "mz1_8" ;
+    rdfs:label "Mute Zone 1.8" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#mz2_1>
+    a lv2:Parameter ;
+    lv2:symbol "mz2_1" ;
+    rdfs:label "Mute Zone 2.1" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#mz2_2>
+    a lv2:Parameter ;
+    lv2:symbol "mz2_2" ;
+    rdfs:label "Mute Zone 2.2" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#mz2_3>
+    a lv2:Parameter ;
+    lv2:symbol "mz2_3" ;
+    rdfs:label "Mute Zone 2.3" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#mz2_4>
+    a lv2:Parameter ;
+    lv2:symbol "mz2_4" ;
+    rdfs:label "Mute Zone 2.4" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#mz2_5>
+    a lv2:Parameter ;
+    lv2:symbol "mz2_5" ;
+    rdfs:label "Mute Zone 2.5" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#mz2_6>
+    a lv2:Parameter ;
+    lv2:symbol "mz2_6" ;
+    rdfs:label "Mute Zone 2.6" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#mz2_7>
+    a lv2:Parameter ;
+    lv2:symbol "mz2_7" ;
+    rdfs:label "Mute Zone 2.7" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#mz2_8>
+    a lv2:Parameter ;
+    lv2:symbol "mz2_8" ;
+    rdfs:label "Mute Zone 2.8" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#mz3_1>
+    a lv2:Parameter ;
+    lv2:symbol "mz3_1" ;
+    rdfs:label "Mute Zone 3.1" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#mz3_2>
+    a lv2:Parameter ;
+    lv2:symbol "mz3_2" ;
+    rdfs:label "Mute Zone 3.2" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#mz3_3>
+    a lv2:Parameter ;
+    lv2:symbol "mz3_3" ;
+    rdfs:label "Mute Zone 3.3" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#mz3_4>
+    a lv2:Parameter ;
+    lv2:symbol "mz3_4" ;
+    rdfs:label "Mute Zone 3.4" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#mz3_5>
+    a lv2:Parameter ;
+    lv2:symbol "mz3_5" ;
+    rdfs:label "Mute Zone 3.5" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#mz3_6>
+    a lv2:Parameter ;
+    lv2:symbol "mz3_6" ;
+    rdfs:label "Mute Zone 3.6" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#mz3_7>
+    a lv2:Parameter ;
+    lv2:symbol "mz3_7" ;
+    rdfs:label "Mute Zone 3.7" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#mz3_8>
+    a lv2:Parameter ;
+    lv2:symbol "mz3_8" ;
+    rdfs:label "Mute Zone 3.8" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#mz4_1>
+    a lv2:Parameter ;
+    lv2:symbol "mz4_1" ;
+    rdfs:label "Mute Zone 4.1" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#mz4_2>
+    a lv2:Parameter ;
+    lv2:symbol "mz4_2" ;
+    rdfs:label "Mute Zone 4.2" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#mz4_3>
+    a lv2:Parameter ;
+    lv2:symbol "mz4_3" ;
+    rdfs:label "Mute Zone 4.3" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#mz4_4>
+    a lv2:Parameter ;
+    lv2:symbol "mz4_4" ;
+    rdfs:label "Mute Zone 4.4" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#mz4_5>
+    a lv2:Parameter ;
+    lv2:symbol "mz4_5" ;
+    rdfs:label "Mute Zone 4.5" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#mz4_6>
+    a lv2:Parameter ;
+    lv2:symbol "mz4_6" ;
+    rdfs:label "Mute Zone 4.6" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#mz4_7>
+    a lv2:Parameter ;
+    lv2:symbol "mz4_7" ;
+    rdfs:label "Mute Zone 4.7" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#mz4_8>
+    a lv2:Parameter ;
+    lv2:symbol "mz4_8" ;
+    rdfs:label "Mute Zone 4.8" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#mz5_1>
+    a lv2:Parameter ;
+    lv2:symbol "mz5_1" ;
+    rdfs:label "Mute Zone 5.1" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#mz5_2>
+    a lv2:Parameter ;
+    lv2:symbol "mz5_2" ;
+    rdfs:label "Mute Zone 5.2" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#mz5_3>
+    a lv2:Parameter ;
+    lv2:symbol "mz5_3" ;
+    rdfs:label "Mute Zone 5.3" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#mz5_4>
+    a lv2:Parameter ;
+    lv2:symbol "mz5_4" ;
+    rdfs:label "Mute Zone 5.4" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#mz5_5>
+    a lv2:Parameter ;
+    lv2:symbol "mz5_5" ;
+    rdfs:label "Mute Zone 5.5" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#mz5_6>
+    a lv2:Parameter ;
+    lv2:symbol "mz5_6" ;
+    rdfs:label "Mute Zone 5.6" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#mz5_7>
+    a lv2:Parameter ;
+    lv2:symbol "mz5_7" ;
+    rdfs:label "Mute Zone 5.7" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#mz5_8>
+    a lv2:Parameter ;
+    lv2:symbol "mz5_8" ;
+    rdfs:label "Mute Zone 5.8" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#mz6_1>
+    a lv2:Parameter ;
+    lv2:symbol "mz6_1" ;
+    rdfs:label "Mute Zone 6.1" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#mz6_2>
+    a lv2:Parameter ;
+    lv2:symbol "mz6_2" ;
+    rdfs:label "Mute Zone 6.2" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#mz6_3>
+    a lv2:Parameter ;
+    lv2:symbol "mz6_3" ;
+    rdfs:label "Mute Zone 6.3" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#mz6_4>
+    a lv2:Parameter ;
+    lv2:symbol "mz6_4" ;
+    rdfs:label "Mute Zone 6.4" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#mz6_5>
+    a lv2:Parameter ;
+    lv2:symbol "mz6_5" ;
+    rdfs:label "Mute Zone 6.5" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#mz6_6>
+    a lv2:Parameter ;
+    lv2:symbol "mz6_6" ;
+    rdfs:label "Mute Zone 6.6" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#mz6_7>
+    a lv2:Parameter ;
+    lv2:symbol "mz6_7" ;
+    rdfs:label "Mute Zone 6.7" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .
+
+<http://dmtry3.github.io/zynthian-eka/tape#mz6_8>
+    a lv2:Parameter ;
+    lv2:symbol "mz6_8" ;
+    rdfs:label "Mute Zone 6.8" ;
+    rdfs:range atom:Int ;
+    lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 16777215 ;
+    pprops:notOnGUI true ;
+    lv2:portProperty pprops:notOnGUI .

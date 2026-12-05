@@ -386,6 +386,7 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
         self.filter_slot = None   # открыт экран Filter (HP/LP/BP) этой дорожки (0..5)
         self.trim_snap = 0        # привязка маркеров Trim: 0 FREE, 1 BEAT, 2 BAR
         self.trim_zoom = False    # увеличение на обрезанный участок в окне Trim
+        self.trim_mute_mode = False  # режим мьют-областей (кнопка M в окне Trim)
         self.trim_geo = None      # картинка большой волны в окне Trim
         self.track_hold = None    # долгий тап на дорожке (экран Loop) -> окно Trim
         self.last_tap = (None, 0.0)
@@ -461,6 +462,47 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
             return float(self.processor.controllers_dict[sym].value)
         except Exception:
             return default
+
+    def _read_mzones(self, slot):
+        """Мьют-области слота 0..5 текущего парта: кортеж из 8 элементов (None или (a, b))."""
+        out = []
+        for z in range(8):
+            v = self._zval("mz%d_%d" % (slot + 1, z + 1))
+            if v > 0:
+                ia = (v >> 12) & 4095
+                ib = v & 4095
+                if ib > ia:
+                    out.append((round(ia / 4095.0, 4), round(ib / 4095.0, 4)))
+                    continue
+            out.append(None)
+        return tuple(out)
+
+    def _write_mzone(self, slot, z_idx, a, b):
+        """Записать мьют-область [a, b] (или 0 для удаления) в слот 0..5, индекс 0..7."""
+        if b <= a + 1e-4:
+            packed = 0
+        else:
+            ia = max(0, min(4095, int(round(a * 4095.0))))
+            ib = max(0, min(4095, int(round(b * 4095.0))))
+            packed = ((ia << 12) | ib) if ib > ia else 0
+        self._zset("mz%d_%d" % (slot + 1, z_idx + 1), packed)
+
+    def _clear_mzones(self, slot):
+        for z in range(8):
+            if self._zval("mz%d_%d" % (slot + 1, z + 1)) != 0:
+                self._zset("mz%d_%d" % (slot + 1, z + 1), 0)
+
+    def _snap_trim_frac(self, f, beats, bpb, quant):
+        f = max(0.0, min(1.0, f))
+        if quant and self.trim_snap > 0 and beats > 0.5:
+            step_b = float(bpb) if self.trim_snap == 2 else 1.0
+            snapped = round(f * beats / step_b) * step_b / beats
+            if abs(f - 0.0) < 0.015:
+                return 0.0
+            if abs(f - 1.0) < 0.015:
+                return 1.0
+            return max(0.0, min(1.0, snapped))
+        return f
 
     # ---------- касания ----------
     def _cancel_track_hold(self):
@@ -539,6 +581,15 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
                 if what == "tclose":
                     self.trim_slot = None
                     self.trim_zoom = False
+                    self.trim_mute_mode = False
+                    self.refresh_gui()
+                    return
+                if what == "tmute_mode":
+                    self.trim_mute_mode = not self.trim_mute_mode
+                    self.refresh_gui()
+                    return
+                if what == "mclear":
+                    self._clear_mzones(arg)
                     self.refresh_gui()
                     return
                 if what == "tnext":  # вкладка TRACK N в окне Trim: следующая записанная дорожка (или по кругу)
@@ -602,8 +653,63 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
                     self.refresh_gui()
                     return "break"
                 if what == "trimwave":
-                    trk_num, wx0, wx1, wy0, wy1, ta, tb, beats, bpb, quant, ln, v0, v1 = arg
+                    slot, trk_num, wx0, wx1, wy0, wy1, ta, tb, beats, bpb, quant, ln, v0, v1 = arg
                     vspan = max(1e-4, v1 - v0)
+                    if self.trim_mute_mode:
+                        u = max(0.0, min(1.0, (event.x - wx0) / max(1.0, wx1 - wx0)))
+                        f = max(0.0, min(1.0, v0 + u * vspan))
+                        mzones = self._read_mzones(slot)
+                        # 1) проверяем захват края существующей мьют-области (±14 px)
+                        best_edge = None
+                        best_dist = 15.0
+                        for zi, mz in enumerate(mzones):
+                            if not mz:
+                                continue
+                            za, zb = mz
+                            xza = wx0 + (wx1 - wx0) * (za - v0) / vspan
+                            xzb = wx0 + (wx1 - wx0) * (zb - v0) / vspan
+                            da, db = abs(event.x - xza), abs(event.x - xzb)
+                            if da < best_dist:
+                                best_dist = da
+                                best_edge = (zi, "a")
+                            if db < best_dist:
+                                best_dist = db
+                                best_edge = (zi, "b")
+                        if best_edge is not None:
+                            zi, edge = best_edge
+                            self.drag = ("mz_edge", (slot, zi, edge, beats, bpb, quant, ln, v0, v1),
+                                         (wx0, wy0, wx1, wy1))
+                            self._drag_to(event)
+                            self._block_release = True
+                            self.refresh_gui()
+                            return "break"
+                        # 2) проверяем попадание внутрь существующей зоны -> двойной тап удаляет
+                        hit_z = None
+                        for zi, mz in enumerate(mzones):
+                            if mz and mz[0] <= f <= mz[1]:
+                                hit_z = zi
+                                break
+                        if hit_z is not None:
+                            now = time.monotonic()
+                            key = ("mz_del", slot, hit_z)
+                            if self.last_tap[0] == key and now - self.last_tap[1] < DOUBLE_TAP_S:
+                                self._write_mzone(slot, hit_z, 0.0, 0.0)
+                                self.last_tap = (None, 0.0)
+                            else:
+                                self.last_tap = (key, now)
+                            self._block_release = True
+                            self.refresh_gui()
+                            return "break"
+                        # 3) пустое место -> создать новую мьют-область проведением пальца
+                        free_z = next((zi for zi, mz in enumerate(mzones) if mz is None), None)
+                        if free_z is not None:
+                            f0 = self._snap_trim_frac(f, beats, bpb, quant)
+                            self.drag = ("mz_new", (slot, free_z, f0, beats, bpb, quant, ln, v0, v1),
+                                         (wx0, wy0, wx1, wy1))
+                            self._block_release = True
+                            self.refresh_gui()
+                            return "break"
+                        return "break"
                     xa = wx0 + (wx1 - wx0) * (ta - v0) / vspan
                     xb = wx0 + (wx1 - wx0) * (tb - v0) / vspan
                     # сверху флажок START (вправо от xa), снизу флажок END (влево от xb)
@@ -793,19 +899,35 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
             val = 0.0 if f < 0.02 else round(f * 0.5, 4)
             self._zset(sym, val)
             return
+        if what == "mz_edge":
+            slot, zi, edge, beats, bpb, quant, ln, v0, v1 = sym
+            u = max(0.0, min(1.0, (event.x - x0) / max(1.0, x1 - x0)))
+            f = self._snap_trim_frac(v0 + u * (v1 - v0), beats, bpb, quant)
+            mz = self._read_mzones(slot)[zi]
+            if not mz:
+                return
+            za, zb = mz
+            min_gap = max(0.005, min(0.15, 0.02 / max(0.1, ln)))
+            if edge == "a":
+                za = min(f, zb - min_gap)
+            else:
+                zb = max(f, za + min_gap)
+            self._write_mzone(slot, zi, max(0.0, za), min(1.0, zb))
+            return
+        if what == "mz_new":
+            slot, zi, f0, beats, bpb, quant, ln, v0, v1 = sym
+            u = max(0.0, min(1.0, (event.x - x0) / max(1.0, x1 - x0)))
+            f1 = self._snap_trim_frac(v0 + u * (v1 - v0), beats, bpb, quant)
+            min_gap = max(0.005, min(0.15, 0.02 / max(0.1, ln)))
+            if abs(f1 - f0) >= min_gap:
+                self._write_mzone(slot, zi, min(f0, f1), max(f0, f1))
+            else:
+                self._write_mzone(slot, zi, 0.0, 0.0)
+            return
         if what == "trim":
             which, trk_num, beats, bpb, quant, ln, v0, v1 = sym
             u = max(0.0, min(1.0, (event.x - x0) / max(1.0, x1 - x0)))
-            f = max(0.0, min(1.0, v0 + u * (v1 - v0)))
-            if quant and self.trim_snap > 0 and beats > 0.5:
-                step_b = float(bpb) if self.trim_snap == 2 else 1.0
-                snapped = round(f * beats / step_b) * step_b / beats
-                if abs(f - 0.0) < 0.015:
-                    f = 0.0
-                elif abs(f - 1.0) < 0.015:
-                    f = 1.0
-                else:
-                    f = max(0.0, min(1.0, snapped))
+            f = self._snap_trim_frac(v0 + u * (v1 - v0), beats, bpb, quant)
             min_gap = max(0.01, min(0.2, 0.03 / max(0.1, ln)))
             if which == "a":
                 tb = self._zfloat("trmb%d" % trk_num, 1.0)
@@ -1131,6 +1253,7 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
                 "trim_b": tb,
                 "trim_fi": max(0.0, min(0.5, self._zfloat("tfi%d" % trk_num, 0.0))),
                 "trim_fo": max(0.0, min(0.5, self._zfloat("tfo%d" % trk_num, 0.0))),
+                "mzones": self._read_mzones(i),
             })
         if not 0 <= st["act"] < len(ACTIONS):
             st["act"] = 0
@@ -1331,7 +1454,7 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
             key = (x0, y0, x1, y1, n, active, state, color, has_loop, recorded, current, pending,
                    blink if pending else None, round(tr["speed"], 2), round(tr["pitch"], 2), round(ratio, 3),
                    round(tr["trim_a"], 4), round(tr["trim_b"], 4),
-                   round(tr["trim_fi"], 3), round(tr["trim_fo"], 3),
+                   round(tr["trim_fi"], 3), round(tr["trim_fo"], 3), tr["mzones"],
                    st["quantize"], st["bpm"], st["bpb"],
                    round(tr["len"], 2) if state == ST_REC else tr["len"],
                    (d["seq"], d["live"], d.get("rec") and d["rec"][0]) if d else None,
@@ -1372,7 +1495,7 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
                 if has_loop:
                     ta, tb = tr["trim_a"], tr["trim_b"]
                     tfi, tfo = tr["trim_fi"], tr["trim_fo"]
-                    self._waves(i, wx0, wx1, cy, row_h * 0.42, color, ta, tb)
+                    self._waves(i, wx0, wx1, cy, row_h * 0.42, color, ta, tb, mzones=tr["mzones"])
                     if st["quantize"]:
                         # тонкие линии долей, толстые — тактов (по исходному темпу записи: speed/espeed)
                         beats = tr["len"] * beats_per_s * ratio
@@ -1640,7 +1763,7 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
         txt = bars_txt or "REC %.1f s" % tr["len"]
         self._text(x1 - 6, cy - hh * 0.62, txt, bw * 0.3, u * 0.26, TEXT, "e")
 
-    def _waves(self, i, x0, x1, cy, hh, color, trim_a=0.0, trim_b=1.0, cache_key=None, v0=0.0, v1=1.0):
+    def _waves(self, i, x0, x1, cy, hh, color, trim_a=0.0, trim_b=1.0, cache_key=None, v0=0.0, v1=1.0, mzones=()):
         """Волна дорожки — картинкой: столбцы пикселей считаются только при изменении пиков (во время
         овердаба — только изменившиеся столбцы), а на кадре Tk лишь копирует готовую картинку.
         Многоугольники волн перерисовывались бы целиком при каждом сдвиге линии позиции.
@@ -1657,11 +1780,15 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
         vspan = max(1e-4, v1 - v0)
         xa = int(round((trim_a - v0) / vspan * W))
         xb = int(round((trim_b - v0) / vspan * W))
-        key = (d["seq"], d["live"], color, xa, xb, round(v0, 4), round(v1, 4))
+        mz_px = tuple(
+            (int(round((mz[0] - v0) / vspan * W)), int(round((mz[1] - v0) / vspan * W)))
+            for mz in mzones if mz
+        )
+        key = (d["seq"], d["live"], color, xa, xb, mz_px, round(v0, 4), round(v1, 4))
         if g["key"] != key:
-            cols = self._wave_columns(d, W, H, color, xa, xb, v0, v1)
+            cols = self._wave_columns(d, W, H, color, xa, xb, v0, v1, mz_px)
             old = g["cols"]
-            if old is None or len(old) != W or g["key"][2] != color or g["key"][5:] != key[5:]:
+            if old is None or len(old) != W or g["key"][2] != color or g["key"][6:] != key[6:]:
                 rows = zip(*cols)
                 g["img"].put(" ".join("{" + " ".join(r) + "}" for r in rows))
             else:  # дорос овердаб или сдвинулись границы: только изменившиеся столбцы, подряд идущие — одним куском
@@ -1679,7 +1806,7 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
             g["cols"], g["key"] = cols, key
         self.cv.create_image(int(x0), int(cy) - H // 2, image=g["img"], anchor="nw")
 
-    def _wave_columns(self, d, W, H, color, xa=0, xb=None, v0=0.0, v1=1.0):
+    def _wave_columns(self, d, W, H, color, xa=0, xb=None, v0=0.0, v1=1.0, mz_px=()):
         """Цвета пикселей по столбцам: для каждого столбца список из H цветов сверху вниз."""
         if xb is None:
             xb = W
@@ -1712,13 +1839,24 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
             no = (d["layers"][0][0] + 1) if d["layers"] else 1
             c = LAYER_COLORS[no % len(LAYER_COLORS)]
             over.append((mix(c, color, 0.5), mix(c, BG, 0.5), spans(d["dub"][0], d["dub"][1])))
+        mute_bg = "#1b0c0c"
+        mute_wave = mix(color, mute_bg, 0.78)
         cols = []
         for x in range(W):
             yt, yb = base[x]
-            col = [BG] * H
-            if x < xa or x >= xb:
+            in_mz = False
+            for m0, m1 in mz_px:
+                if m0 <= x < m1:
+                    in_mz = True
+                    break
+            if in_mz:
+                col = [mute_bg] * H
+                col[yt:yb] = [mute_wave] * (yb - yt)
+            elif x < xa or x >= xb:
+                col = [BG] * H
                 col[yt:yb] = [dim_col] * (yb - yt)
             else:
+                col = [BG] * H
                 col[yt:yb] = [color] * (yb - yt)
                 for on_wave, on_bg, sp in over:
                     lt, lb = sp[x]
@@ -2105,25 +2243,40 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
 
         snap_names = ("FREE", "BEAT", "BAR")
         snap_idx = self.trim_snap if st["quantize"] else 0
+        mzones = tr["mzones"]
+        has_mutes = any(mz is not None for mz in mzones)
         key = (x0, y0, x1, y1, slot, trk_num, color, round(ta, 4), round(tb, 4),
-               round(tfi, 4), round(tfo, 4), round(ln, 3), self.trim_zoom,
+               round(tfi, 4), round(tfo, 4), round(ln, 3), self.trim_zoom, self.trim_mute_mode, mzones,
                st["quantize"], st["bpm"], st["bpb"], round(ratio, 3), snap_idx,
                (d["seq"], d["live"]) if d else None)
         if not c.section("trim", key):
-            # верхняя строка: START | LEN | END
+            # верхняя строка: START | LEN | END | кнопка M (режим мьют-областей)
+            mw = max(38, vh * 1.15)
+            mx0, mx1 = wx1 - mw, wx1
+            my0, my1 = y0 + 2, y0 + vh - 2
+            end_x = mx0 - 10
             ty_lab = y0 + vh * 0.25
             ty_val = y0 + vh * 0.72
-            self._text(wx0, ty_lab, "START", bw * 0.25, vh * 0.36, DIM, "w", bold=False)
-            self._text(wx0, ty_val, fmt_t(ta), bw * 0.28, vh * 0.56, GREEN if ta > 0.001 else TEXT, "w")
-            self._text(x0 + w / 2, ty_lab, "LOOP LEN", bw * 0.3, vh * 0.36, DIM, bold=False)
-            self._text(x0 + w / 2, ty_val, fmt_t(tb - ta), bw * 0.32, vh * 0.56, ORANGE if trimmed else TEXT)
-            self._text(wx1, ty_lab, "END", bw * 0.25, vh * 0.36, DIM, "e", bold=False)
-            self._text(wx1, ty_val, fmt_t(tb), bw * 0.28, vh * 0.56, RED if tb < 0.999 else TEXT, "e")
+            self._text(wx0, ty_lab, "START", bw * 0.22, vh * 0.36, DIM, "w", bold=False)
+            self._text(wx0, ty_val, fmt_t(ta), bw * 0.24, vh * 0.56, GREEN if ta > 0.001 else TEXT, "w")
+            mid_x = (wx0 + end_x) / 2.0
+            self._text(mid_x, ty_lab, "LOOP LEN", bw * 0.28, vh * 0.36, DIM, bold=False)
+            self._text(mid_x, ty_val, fmt_t(tb - ta), bw * 0.30, vh * 0.56, ORANGE if trimmed else TEXT)
+            self._text(end_x, ty_lab, "END", bw * 0.22, vh * 0.36, DIM, "e", bold=False)
+            self._text(end_x, ty_val, fmt_t(tb), bw * 0.24, vh * 0.56, RED if tb < 0.999 else TEXT, "e")
+            m_fill = ORANGE if self.trim_mute_mode else TAB
+            m_out = ORANGE if (self.trim_mute_mode or has_mutes) else "#4a4a4a"
+            m_txt = BG if self.trim_mute_mode else (ORANGE if has_mutes else TEXT)
+            c.create_rectangle(mx0, my0, mx1, my1, fill=m_fill, outline=m_out, width=2)
+            self._text((mx0 + mx1) / 2, (my0 + my1) / 2, "M", mw * 0.7, (my1 - my0) * 0.65, m_txt)
+            self.hits.append((mx0 - 4, y0, wx1 + pad, y0 + vh, "tmute_mode", None))
 
-            # рамка и волна (с учётом зума [v0, v1])
-            c.create_rectangle(wx0, wy0, wx1, wy1, fill="#0c0c0c", outline="#2a2a2a", width=1)
+            # рамка и волна (с учётом зума [v0, v1] и мьют-областей)
+            c.create_rectangle(wx0, wy0, wx1, wy1, fill="#0c0c0c",
+                               outline=ORANGE if self.trim_mute_mode else "#2a2a2a",
+                               width=2 if self.trim_mute_mode else 1)
             self._waves(slot, wx0, wx1, cy, (wy1 - wy0) * 0.48, color, ta, tb,
-                        cache_key=("trim", slot), v0=v0, v1=v1)
+                        cache_key=("trim", slot), v0=v0, v1=v1, mzones=mzones)
             if st["quantize"] and beats > 0:
                 nb = int(round(beats))
                 if 0 < nb <= 64:
@@ -2166,8 +2319,28 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
             c.create_rectangle(ex0, wy1 - fh, ex1, wy1, fill=RED, width=0)
             self._text((ex0 + ex1) / 2, wy1 - fh / 2, "E", fw * 0.7, fh * 0.75, TEXT)
 
+            # границы мьют-областей поверх волны
+            mz_col = ORANGE if self.trim_mute_mode else "#9a5020"
+            mz_w = 3 if self.trim_mute_mode else 2
+            for mz in mzones:
+                if not mz:
+                    continue
+                za, zb = mz
+                if zb < v0 or za > v1:
+                    continue
+                xza = max(wx0, min(wx1, to_x(za)))
+                xzb = max(wx0, min(wx1, to_x(zb)))
+                if xzb - xza < 2:
+                    continue
+                c.create_line(xza, wy0 + 1, xza, wy1 - 1, fill=mz_col, width=mz_w)
+                c.create_line(xzb, wy0 + 1, xzb, wy1 - 1, fill=mz_col, width=mz_w)
+                c.create_line(xza, wy0 + 2, xzb, wy0 + 2, fill=mz_col, width=2)
+                c.create_line(xza, wy1 - 2, xzb, wy1 - 2, fill=mz_col, width=2)
+                if xzb - xza >= 20:
+                    self._text((xza + xzb) / 2, cy, "M", min(24, (xzb - xza) * 0.6), (wy1 - wy0) * 0.24, mz_col)
+
             self.hits.append((wx0 - 16, wy0 - 10, wx1 + 16, wy1 + 10, "trimwave",
-                              (trk_num, wx0, wx1, wy0, wy1, ta, tb, beats, st["bpb"], st["quantize"], ln, v0, v1)))
+                              (slot, trk_num, wx0, wx1, wy0, wy1, ta, tb, beats, st["bpb"], st["quantize"], ln, v0, v1)))
 
             # полоса ползунков FADE IN и FADE OUT под волной (двойной тап — сброс в 0)
             fy0 = wy1 + 6
@@ -2194,13 +2367,16 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
                            fcol if fval > 0.001 else DIM, "e")
                 self.hits.append((fx0, fy0, fx1, fy1, fkind, fsym))
 
-            # нижние кнопки: RESET, SNAP, ZOOM, ×2, CROP
+            # нижние кнопки: RESET (или CLR MUTE в режиме M), SNAP, ZOOM, ×2, CROP
             by0 = y1 - bh - 2
             gap = max(5, w * 0.014)
-            can_crop = (trimmed or faded) and tr["state"] == ST_PLAY
+            can_crop = (trimmed or faded or has_mutes) and tr["state"] == ST_PLAY
             can_mul = tr["state"] == ST_PLAY
+            first_btn = (("CLR MUTE", "mclear", slot, ORANGE if has_mutes else DIM)
+                         if self.trim_mute_mode else
+                         ("RESET", "treset", trk_num, GREEN if (trimmed or faded) else DIM))
             buttons = [
-                ("RESET", "treset", trk_num, GREEN if (trimmed or faded) else DIM),
+                first_btn,
                 ("SNAP: " + snap_names[snap_idx], "tsnap", None, TEXT if st["quantize"] else DIM),
                 ("ZOOM", "tzoom", None, GREEN if (self.trim_zoom and trimmed) else (TEXT if trimmed else DIM)),
                 ("×2", "tmul", slot + 1, TEXT if can_mul else DIM),
