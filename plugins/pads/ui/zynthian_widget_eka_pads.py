@@ -262,6 +262,8 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         self._scene_pages = [{} for _ in range(EP_SCENES)]
         self._scene_meta = [0] * EP_SCENES
         self._scene_synced_seq = [0] * EP_SCENES
+        self._scene_edit_seq = [-1] * EP_SCENES
+        self._scene_edit_until = [0.0] * EP_SCENES
         self._scenes_buf = bytearray(EP_SCENES * EP_SCENE_SIZE)
         for _sc in range(EP_SCENES):
             _base = _sc * EP_SCENE_SIZE + EP_PADS * EP_STEPS * 5
@@ -391,6 +393,8 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             self._scene_pages[sc].clear()
             self._scene_meta[sc] = 0
             self._scene_synced_seq[sc] = 0
+            self._scene_edit_seq[sc] = -1
+            self._scene_edit_until[sc] = 0.0
         self.peak_cache.clear()
         self._wave_poly_cache = None
         self._has_steps_cache = None
@@ -574,11 +578,14 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                 self._scene_pages[sc].clear()
                 self._scene_meta[sc] = meta
             self._scene_pages[sc][sub] = chunk
+            if not (meta == self._scene_edit_seq[sc] and time.monotonic() < self._scene_edit_until[sc]):
+                off = sc * EP_SCENE_SIZE + sub * EP_VIEW_BYTES
+                rem = EP_SCENE_SIZE - sub * EP_VIEW_BYTES
+                if rem > 0:
+                    n = EP_VIEW_BYTES if rem > EP_VIEW_BYTES else rem
+                    self._scenes_buf[off:off + n] = chunk[:n]
+                    self.scenes_data = bytes(self._scenes_buf)
             if len(self._scene_pages[sc]) == EP_SCENE_PAGES:
-                sbuf = b"".join(self._scene_pages[sc][k] for k in range(EP_SCENE_PAGES))[:EP_SCENE_SIZE]
-                off = sc * EP_SCENE_SIZE
-                self._scenes_buf[off:off + EP_SCENE_SIZE] = sbuf
-                self.scenes_data = bytes(self._scenes_buf)
                 self._scene_synced_seq[sc] = meta
         elif EP_VIEW_PAGE_WAVE <= req < EP_VIEW_PAGE_WAVE + EP_PADS * EP_WAVE_PAGES:
             pad = (req - EP_VIEW_PAGE_WAVE) // EP_WAVE_PAGES
@@ -640,9 +647,19 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                 if sub not in self._wave_pages[wp]:
                     return EP_VIEW_PAGE_WAVE + wp * EP_WAVE_PAGES + sub
 
-        # 5. Active scene (27 pages)
+        # 5. Active scene (27 pages): prioritize selected pad's lane & pad ranges first
         cur_sc = (self.shm_hdr[7] if self.shm_hdr else 0) & 7
         if self._scene_synced_seq[cur_sc] != dseq:
+            p_b0 = sp * EP_STEPS * 5
+            p_b1 = p_b0 + EP_STEPS * 5 - 1
+            sub0 = p_b0 // EP_VIEW_BYTES
+            sub1 = min(EP_SCENE_PAGES - 1, p_b1 // EP_VIEW_BYTES)
+            prio = list(range(sub0, sub1 + 1))
+            if (EP_SCENE_PAGES - 1) not in prio:
+                prio.append(EP_SCENE_PAGES - 1)
+            for sub in prio:
+                if self._scene_meta[cur_sc] != dseq or sub not in self._scene_pages[cur_sc]:
+                    return EP_VIEW_PAGE_SCENE + cur_sc * EP_SCENE_PAGES + sub
             for sub in range(EP_SCENE_PAGES):
                 if self._scene_meta[cur_sc] != dseq or sub not in self._scene_pages[cur_sc]:
                     return EP_VIEW_PAGE_SCENE + cur_sc * EP_SCENE_PAGES + sub
@@ -653,13 +670,6 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                 for sub in range(2):
                     if self._pad_meta[p] != dseq or sub not in self._pad_pages[p]:
                         return EP_VIEW_PAGE_PAD + p * 2 + sub
-
-        # 7. Remaining scenes in background
-        for sc in range(EP_SCENES):
-            if self._scene_synced_seq[sc] != dseq:
-                for sub in range(EP_SCENE_PAGES):
-                    if self._scene_meta[sc] != dseq or sub not in self._scene_pages[sc]:
-                        return EP_VIEW_PAGE_SCENE + sc * EP_SCENE_PAGES + sub
 
         return None
 
@@ -712,6 +722,56 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         if pe <= ps:
             pe = min(EP_STEPS, ps + 1)
         return ps, pe
+
+    def _local_mark_scene_edit(self, scene):
+        sc = int(scene) & 7
+        self._scene_edit_seq[sc] = self._live_data_seq
+        self._scene_edit_until[sc] = time.monotonic() + 0.50
+        self.scenes_data = bytes(self._scenes_buf)
+
+    def _local_set_step(self, scene, pad, step, vel=None, roll=None, chance=None, micro=None, pitch=None, filt=None):
+        sc = int(scene) & 7
+        p = int(pad) & 15
+        st = int(step) & 31
+        idx = sc * EP_SCENE_SIZE + (p * EP_STEPS + st) * 5
+        cur_vel, cur_rb, cur_ch, cur_po, cur_fo = struct.unpack_from("<BBBbb", self._scenes_buf, idx)
+        if cur_ch == 0 or cur_ch > 100:
+            cur_ch = 100
+        if vel is not None:
+            cur_vel = max(0, min(127, int(vel)))
+        cur_roll = cur_rb & 3
+        cur_m6 = (cur_rb >> 2) & 0x3F
+        if roll is not None:
+            cur_roll = int(roll) & 3
+        if micro is not None:
+            m = max(-30, min(30, int(micro)))
+            cur_m6 = (m + 64) & 0x3F if m < 0 else (m & 0x3F)
+        cur_rb = ((cur_m6 & 0x3F) << 2) | (cur_roll & 3)
+        if chance is not None:
+            cur_ch = max(1, min(100, int(chance)))
+        if pitch is not None:
+            cur_po = max(-24, min(24, int(pitch)))
+        if filt is not None:
+            cur_fo = max(-100, min(100, int(filt)))
+        struct.pack_into("<BBBbb", self._scenes_buf, idx, cur_vel, cur_rb, cur_ch, cur_po, cur_fo)
+        self._local_mark_scene_edit(sc)
+
+    def _local_clear_pad(self, scene, pad):
+        sc = int(scene) & 7
+        p = int(pad) & 15
+        idx = sc * EP_SCENE_SIZE + p * EP_STEPS * 5
+        self._scenes_buf[idx:idx + EP_STEPS * 5] = b"\x00" * (EP_STEPS * 5)
+        self._local_mark_scene_edit(sc)
+
+    def _local_set_pad_range(self, scene, pad, which, val):
+        sc = int(scene) & 7
+        p = int(pad) & 15
+        base = sc * EP_SCENE_SIZE + EP_PADS * EP_STEPS * 5
+        if which == "beg":
+            self._scenes_buf[base + p] = max(0, min(EP_STEPS - 1, int(val)))
+        else:
+            self._scenes_buf[base + EP_PADS + p] = max(1, min(EP_STEPS, int(val)))
+        self._local_mark_scene_edit(sc)
 
     def _zval(self, sym, default=0.0):
         try:
@@ -4774,6 +4834,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         else:
             self._send_cmd(CMD_SET_END, a=sc, b=p, val=val)
             self._zset("pad_steps", val)
+        self._local_set_pad_range(sc, p, which, val)
 
     def _apply_wave_trim(self, which, wx0, wx1, x):
         pct = max(0.0, min(100.0, ((x - wx0) / max(1.0, wx1 - wx0)) * 100.0))
@@ -4887,6 +4948,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         if vel == 0:
             vel = 100
             self._send_cmd(CMD_SET_VEL, a=sc, b=p, c=st, val=vel)
+            self._local_set_step(sc, p, st, vel=vel)
         self.step_popup = (sc, p, st)
         self.step_popup_vals = [vel, chance, roll, micro, po, fo]
         self.step_drag_override = None
@@ -4910,6 +4972,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         self._send_cmd(CMD_SET_VEL, a=sc, b=p, c=st, val=v)
         if v == 0:
             self._send_cmd(CMD_SET_ROLL, a=sc, b=p, c=st, val=0)
+        self._local_set_step(sc, p, st, vel=v, roll=0 if v == 0 else None)
         if self.step_popup_vals is not None:
             self.step_popup_vals[0] = v
             if v == 0:
@@ -4923,10 +4986,13 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
 
     def _apply_step_chance_slider(self, sc, p, st, cx0, cx1, x):
         ch = self._calc_step_chance(cx0, cx1, x)
+        set_v = None
         if self.step_popup_vals is not None and self.step_popup_vals[0] == 0:
             self.step_popup_vals[0] = 100
+            set_v = 100
             self._send_cmd(CMD_SET_VEL, a=sc, b=p, c=st, val=100)
         self._send_cmd(CMD_SET_ROLL, a=sc, b=p, c=st, val=0x80 | ch)
+        self._local_set_step(sc, p, st, vel=set_v, chance=ch)
         if self.step_popup_vals is not None:
             self.step_popup_vals[1] = ch
         return ch
@@ -4938,11 +5004,14 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
     def _apply_seq_roll_slider(self, sc, p, st, rx0, rx1, x):
         r = self._calc_seq_roll(rx0, rx1, x)
         vel = self.step_popup_vals[0] if self.step_popup_vals is not None else self._step_get(sc, p, st)[0]
+        set_v = None
         if vel == 0:
+            set_v = 100
             self._send_cmd(CMD_SET_VEL, a=sc, b=p, c=st, val=100)
             if self.step_popup_vals is not None:
                 self.step_popup_vals[0] = 100
         self._send_cmd(CMD_SET_ROLL, a=sc, b=p, c=st, val=r)
+        self._local_set_step(sc, p, st, vel=set_v, roll=r)
         if self.step_popup_vals is not None:
             self.step_popup_vals[2] = r
         return r
@@ -4950,6 +5019,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
     def _commit_step_pitch(self, sc, p, st, po):
         po = max(-24, min(24, int(round(po))))
         self._send_cmd(CMD_SET_VEL, a=sc, b=p, c=st, val=0x80 | ((po + 24) & 0x3F))
+        self._local_set_step(sc, p, st, pitch=po)
         if self.step_popup_vals is not None and len(self.step_popup_vals) >= 6:
             self.step_popup_vals[4] = po
         return po
@@ -4962,6 +5032,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
     def _commit_step_filt(self, sc, p, st, fo):
         fo = max(-100, min(100, int(round(fo / 2.0)) * 2))
         self._send_cmd(CMD_SET_ROLL, a=sc, b=p, c=st, val=60 + (fo // 2))
+        self._local_set_step(sc, p, st, filt=fo)
         if self.step_popup_vals is not None and len(self.step_popup_vals) >= 6:
             self.step_popup_vals[5] = fo
         return fo
@@ -4974,6 +5045,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
     def _commit_step_micro(self, sc, p, st, m):
         m = max(-30, min(30, int(round(m))))
         self._send_cmd(CMD_SET_VEL, a=sc, b=p, c=st, val=0xC0 | ((m + 30) & 0x3F))
+        self._local_set_step(sc, p, st, micro=m)
         if self.step_popup_vals is not None and len(self.step_popup_vals) >= 6:
             self.step_popup_vals[3] = m
         return m
@@ -5033,6 +5105,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                 self._send_cmd(CMD_SET_VEL, a=sc, b=p, c=st, val=nv)
                 if nv == 0:
                     self._send_cmd(CMD_SET_ROLL, a=sc, b=p, c=st, val=0)
+                self._local_set_step(sc, p, st, vel=nv, roll=0 if nv == 0 else None)
                 self._refresh_drag()
             return
         if kind == "step_vel_slider":
@@ -5322,15 +5395,23 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                 if (time.monotonic() - t0) >= 0.38:
                     self._open_step_popup(sc, p, st)
                 else:
-                    vel, _roll, _ch = self._step_get(sc, p, st)
+                    vel, roll, ch, micro, po, fo = self._step_get_plock(sc, p, st)
                     new_vel = 100 if vel == 0 else 0
                     self._send_cmd(CMD_SET_VEL, a=sc, b=p, c=st, val=new_vel)
                     if new_vel == 0:
-                        self._send_cmd(CMD_SET_ROLL, a=sc, b=p, c=st, val=0)
-                        self._send_cmd(CMD_SET_ROLL, a=sc, b=p, c=st, val=0x80 | 100)
-                        self._send_cmd(CMD_SET_VEL, a=sc, b=p, c=st, val=0x80 | 24)  # pitch 0
-                        self._send_cmd(CMD_SET_ROLL, a=sc, b=p, c=st, val=60)        # filter 0
-                        self._send_cmd(CMD_SET_VEL, a=sc, b=p, c=st, val=0xC0 | 30)  # micro 0
+                        if roll != 0:
+                            self._send_cmd(CMD_SET_ROLL, a=sc, b=p, c=st, val=0)
+                        if ch != 100:
+                            self._send_cmd(CMD_SET_ROLL, a=sc, b=p, c=st, val=0x80 | 100)
+                        if po != 0:
+                            self._send_cmd(CMD_SET_VEL, a=sc, b=p, c=st, val=0x80 | 24)  # pitch 0
+                        if fo != 0:
+                            self._send_cmd(CMD_SET_ROLL, a=sc, b=p, c=st, val=60)        # filter 0
+                        if micro != 0:
+                            self._send_cmd(CMD_SET_VEL, a=sc, b=p, c=st, val=0xC0 | 30)  # micro 0
+                        self._local_set_step(sc, p, st, vel=0, roll=0, chance=100, micro=0, pitch=0, filt=0)
+                    else:
+                        self._local_set_step(sc, p, st, vel=new_vel)
                     self.refresh_gui()
                 return
             if kind == "pad_16lvl_hold":
@@ -5358,6 +5439,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                     self._toast("Undo last dub", secs=1.8)
                 else:
                     self._send_cmd(CMD_CLEAR_PAD, a=sc, b=p)
+                    self._local_clear_pad(sc, p)
                 self.refresh_gui()
                 return
             if kind == "pad_hold":

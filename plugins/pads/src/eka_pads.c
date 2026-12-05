@@ -278,6 +278,9 @@ typedef struct {
   /* Private per-instance view state published via LV2 monitor ports */
   EpViewHdr view_hdr;
   int view_req;
+  int last_pub_req;
+  uint32_t last_pub_meta;
+  int last_pub_valid;
   uint32_t view_pub_seq;
   uint32_t data_seq;
   uint32_t wave_seq;
@@ -387,13 +390,22 @@ static void view_publish(EkaPads* P) {
   }
   if (!any_paged) return;
 
+  int req = P->view_req;
+  uint32_t meta = P->data_seq & 0xFFFFFFu;
+  if (req >= EP_VIEW_PAGE_WAVE && req < EP_VIEW_PAGE_WAVE + EP_PADS * 6) {
+    int pad = (req - EP_VIEW_PAGE_WAVE) / 6;
+    const EpSample* smp = P->samples[pad];
+    meta = smp ? (P->pad_wave_gen[pad] & 0xFFFFFFu) : 0u;
+  }
+  if (P->last_pub_valid && req == P->last_pub_req && meta == P->last_pub_meta) {
+    return;
+  }
+
   if (P->out_view_a) *P->out_view_a = -1.0f;
   atomic_thread_fence(memory_order_release);
 
   uint8_t page[EP_VIEW_BYTES];
   memset(page, 0, sizeof page);
-  int req = P->view_req;
-  uint32_t meta = P->data_seq & 0xFFFFFFu;
 
   if (req >= EP_VIEW_PAGE_HDR && req < EP_VIEW_PAGE_HDR + 2) {
     size_t off = (size_t)(req - EP_VIEW_PAGE_HDR) * EP_VIEW_BYTES;
@@ -448,6 +460,9 @@ static void view_publish(EkaPads* P) {
   if (P->out_view_req)  *P->out_view_req  = (float)req;
   if (P->out_view_meta) *P->out_view_meta = (float)meta;
 
+  P->last_pub_req   = req;
+  P->last_pub_meta  = meta;
+  P->last_pub_valid = 1;
   P->view_pub_seq = next_seq24(P->view_pub_seq);
   atomic_thread_fence(memory_order_release);
   if (P->out_view_b) *P->out_view_b = (float)P->view_pub_seq;
