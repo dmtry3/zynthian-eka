@@ -1155,7 +1155,7 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
             self._send_view(self._snapshot_next)
         elif self._thumb_next is not None and self._snapshot_ticks % 16:
             self._send_view(self._thumb_next)
-        elif self._snapshot_next is None and (self.data is None or self._snapshot_source != self._source_version) and int((self.monitors or {}).get("state", 0)) not in (2, 3):
+        elif self._snapshot_next is None and (self.data is None or self._snapshot_source != self._source_version):
             self._new_capture()
             self._send_view(self._snapshot_next)
         elif self._snapshot_next is None and self._thumb_next is None and self._thumb_target_ver and self._thumb_ver != self._thumb_target_ver:
