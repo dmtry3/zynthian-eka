@@ -38,6 +38,7 @@
 #define UNDO_DEBOUNCE 0.3  /* s: a second Undo/Redo this soon is a touch bounce */
 #define UNDO_HOLD 0.5      /* s: Undo/Redo knob turned and back sooner = Undo, held this long = Redo */
 #define VIZ_MAGIC 0x4D4C5A31u
+#define VIZ_MAGIC2 0x4D4C5A32u
 
 enum { ST_EMPTY = 0, ST_ARM_REC, ST_REC, ST_ARM_STOP, ST_PLAY, ST_OVERDUB, ST_STOP, ST_ARM_PLAY };
 enum { C_REC = 0, C_PLAY, C_UNDO, C_CLEAR,
@@ -276,36 +277,118 @@ static double next_boundary(const Looper* L, int kind, int inclusive) {
   return L->clk + (u - r);
 }
 
-/* ---------- widget snapshot (piano roll) ---------- */
-static void viz_export(Looper* L) {
+/* ---------- widget snapshot (piano roll, compact v2 binary) ---------- */
+static size_t put_u16(uint8_t* dst, size_t pos, size_t cap, uint16_t v) {
+  if (pos + 2 <= cap) { dst[pos] = (uint8_t)(v & 0xFFu); dst[pos + 1] = (uint8_t)(v >> 8); }
+  return pos + 2;
+}
+static size_t put_u32(uint8_t* dst, size_t pos, size_t cap, uint32_t v) {
+  if (pos + 4 <= cap) {
+    dst[pos] = (uint8_t)(v & 0xFFu); dst[pos + 1] = (uint8_t)((v >> 8) & 0xFFu);
+    dst[pos + 2] = (uint8_t)((v >> 16) & 0xFFu); dst[pos + 3] = (uint8_t)((v >> 24) & 0xFFu);
+  }
+  return pos + 4;
+}
+static size_t put_uvarint(uint8_t* dst, size_t pos, size_t cap, uint32_t v) {
+  while (v >= 0x80u) {
+    if (pos < cap) dst[pos] = (uint8_t)((v & 0x7Fu) | 0x80u);
+    pos++;
+    v >>= 7;
+  }
+  if (pos < cap) dst[pos] = (uint8_t)v;
+  return pos + 1;
+}
+static size_t put_svarint(uint8_t* dst, size_t pos, size_t cap, int32_t v) {
+  uint32_t zz = ((uint32_t)v << 1) ^ (uint32_t)(v >> 31);
+  return put_uvarint(dst, pos, cap, zz);
+}
+
+static void viz_export_ex(Looper* L, int for_export) {
   if (!L->viz) return;
   update_source_version(L);
-  VizHdr* h = L->viz;
-  h->magic = VIZ_MAGIC;
-  Ev* dst = (Ev*)(h + 1);
-  uint32_t s = h->seq;
-  __atomic_store_n(&h->seq, s + 1, __ATOMIC_RELEASE);
-  h->loop_len = L->loop_len; h->nlayers = (uint32_t)L->nlayers; h->bpb = (uint32_t)L->bpb;
-  h->state = (uint32_t)L->state;
-  uint32_t mask = 0, off = 0;
-  for (int i = 0; i < MAX_LAYERS; i++) {
-    if (i < L->nlayers) {
-      uint32_t n = L->layers[i].n;
-      h->n[i] = n; h->transp[i] = L->layers[i].transp;
-      h->vel[i] = L->layers[i].vel ? L->layers[i].vel : 100;
-      if (L->layers[i].muted) mask |= (1u << i);
-      memcpy(dst + off, L->layers[i].ev, n * sizeof(Ev));
-      off += n;
-    } else { h->n[i] = 0; h->transp[i] = 0; h->vel[i] = 100; }
+  uint8_t* dst = (uint8_t*)L->viz;
+  const size_t cap = VIZ_CC_OFF;
+  uint16_t mask = 0;
+  for (int i = 0; i < L->nlayers && i < MAX_LAYERS; i++)
+    if (L->layers[i].muted) mask |= (uint16_t)(1u << i);
+  if (L->cc_muted) mask |= (uint16_t)(1u << 8);
+  size_t pos = 0;
+  pos = put_u32(dst, pos, cap, VIZ_MAGIC2);
+  pos = put_u32(dst, pos, cap, L->source_version);
+  pos = put_u32(dst, pos, cap, L->loop_len);
+  if (pos < cap) dst[pos] = (uint8_t)L->nlayers;
+  pos++;
+  if (pos < cap) dst[pos] = (uint8_t)L->bpb;
+  pos++;
+  pos = put_u16(dst, pos, cap, mask);
+  for (int i = 0; i < L->nlayers && i < MAX_LAYERS; i++) {
+    if (pos < cap) dst[pos] = (uint8_t)(int8_t)L->layers[i].transp;
+    pos++;
+    if (pos < cap) dst[pos] = L->layers[i].vel ? L->layers[i].vel : 100;
+    pos++;
+    pos = put_uvarint(dst, pos, cap, L->layers[i].n);
   }
-  if (L->cc_muted) mask |= (1u << 8);
-  h->mute_mask = mask;
-  memcpy(dst + off, L->cc, L->ncc * sizeof(Ev));
-  h->ncc = L->ncc;
-  h->ver = L->source_version;
-  L->view_size = sizeof(VizHdr) + (size_t)(off + L->ncc) * sizeof(Ev);
-  __atomic_store_n(&h->seq, s + 2, __ATOMIC_RELEASE);
+  for (int i = 0; i < L->nlayers && i < MAX_LAYERS; i++) {
+    uint32_t prev_tick = 0;
+    const Layer* ly = &L->layers[i];
+    for (uint32_t j = 0; j < ly->n; j++) {
+      const Ev* e = &ly->ev[j];
+      pos = put_svarint(dst, pos, cap, (int32_t)(e->tick - prev_tick));
+      prev_tick = e->tick;
+      pos = put_uvarint(dst, pos, cap, e->dur);
+      if (pos + 3 <= cap) { dst[pos] = e->st; dst[pos + 1] = e->d1; dst[pos + 2] = e->d2; }
+      pos += 3;
+    }
+  }
+  const size_t ncc_pos = pos;
+  pos += 2;
+  uint32_t emitted = 0;
+  uint32_t prev_tick = 0;
+  if (for_export || L->ncc <= 256) {
+    for (uint32_t j = 0; j < L->ncc; j++) {
+      const Ev* e = &L->cc[j];
+      pos = put_svarint(dst, pos, cap, (int32_t)(e->tick - prev_tick));
+      prev_tick = e->tick;
+      if (pos + 3 <= cap) { dst[pos] = e->st; dst[pos + 1] = e->d1; dst[pos + 2] = e->d2; }
+      pos += 3;
+      emitted++;
+    }
+  } else {
+    struct { uint8_t st, key; uint32_t last_tick; } seen[16];
+    int nseen = 0;
+    uint32_t min_dt = L->loop_len > 128 ? L->loop_len / 128u : 1u;
+    for (uint32_t j = 0; j < L->ncc && emitted < 512; j++) {
+      const Ev* e = &L->cc[j];
+      uint8_t typ = e->st & 0xF0;
+      uint8_t k = (typ == 0xB0 || typ == 0xA0) ? e->d1 : 0;
+      int idx = -1;
+      for (int s = 0; s < nseen; s++)
+        if (seen[s].st == e->st && seen[s].key == k) { idx = s; break; }
+      int keep = 0;
+      if (idx < 0) {
+        keep = 1;
+        if (nseen < 16) { seen[nseen].st = e->st; seen[nseen].key = k; seen[nseen].last_tick = e->tick; nseen++; }
+      } else {
+        uint32_t dt = e->tick >= seen[idx].last_tick ? e->tick - seen[idx].last_tick : seen[idx].last_tick - e->tick;
+        if (dt >= min_dt || j + 1 == L->ncc) {
+          keep = 1;
+          seen[idx].last_tick = e->tick;
+        }
+      }
+      if (keep) {
+        pos = put_svarint(dst, pos, cap, (int32_t)(e->tick - prev_tick));
+        prev_tick = e->tick;
+        if (pos + 3 <= cap) { dst[pos] = e->st; dst[pos + 1] = e->d1; dst[pos + 2] = e->d2; }
+        pos += 3;
+        emitted++;
+      }
+    }
+  }
+  put_u16(dst, ncc_pos, cap, (uint16_t)emitted);
+  L->view_size = (pos <= cap) ? pos : 0;
 }
+
+static void viz_export(Looper* L) { viz_export_ex(L, 0); }
 
 static void prefault(void* data, size_t size) {
   volatile uint8_t* bytes=(volatile uint8_t*)data;
@@ -725,6 +808,7 @@ static void close_note(Looper* L, int ch, int p) {
   L->viz_dirty = 1;
 }
 static void close_all_open_at_end(Looper* L) {
+  int closed = 0;
   for (int c = 0; c < 16; c++)
     for (int p = 0; p < 128; p++) {
       Layer* ly = L->open_L[c][p];
@@ -732,8 +816,9 @@ static void close_all_open_at_end(Looper* L) {
       Ev* e = &ly->ev[L->open_i[c][p]];
       e->dur = (L->loop_len > e->tick) ? L->loop_len - e->tick : 1;
       L->open_L[c][p] = NULL;
+      closed = 1;
     }
-  L->viz_dirty = 1;
+  if (closed) L->viz_dirty = 1;
 }
 static void drop_all_open(Looper* L) { memset(L->open_L, 0, sizeof L->open_L); }
 static void rec_note_on(Looper* L, int ch, int p, int vel) {
@@ -901,6 +986,7 @@ static void begin_rec(Looper* L, double at) {
   for (int c = 0; c < 16; c++)
     for (int p = 0; p < 128; p++)
       if (L->held[c][p] && !L->open_L[c][p]) rec_note_on(L, c, p, L->held[c][p]);
+  L->viz_dirty = 1;
 }
 
 static void finish_rec(Looper* L, double at) {
@@ -915,6 +1001,7 @@ static void finish_rec(Looper* L, double at) {
   close_all_open_at_end(L);
   for (uint32_t j = 0; j < ly->n; j++) auto_quantize_ev(L, &ly->ev[j]);
   L->state = ST_PLAY;
+  L->viz_dirty = 1;
 }
 
 static void apply_load(Looper* L, double at) {
@@ -942,7 +1029,6 @@ static void fire_action(Looper* L, double at) {
     if (L->arm_kind == 0) L->loop_anchor = at;
     L->state = ST_PLAY;
   }
-  L->viz_dirty = 1;
 }
 
 static void arm_or_fire(Looper* L, int armstate) {
@@ -958,7 +1044,6 @@ static void arm_or_fire(Looper* L, int armstate) {
       if (armstate == ST_ARM_REC) begin_rec(L, L->clk);
       else if (armstate == ST_ARM_STOP) finish_rec(L, L->clk);
       else if (armstate == ST_ARM_PLAY) { L->loop_anchor = L->clk; L->state = ST_PLAY; L->arm_clk = -1; }
-      L->viz_dirty = 1;
       return;
     }
     L->state = armstate;
@@ -998,6 +1083,7 @@ static void edit_half(Looper* L) {
   }
   { uint32_t k = 0; for (uint32_t j = 0; j < L->ncc; j++) if (L->cc[j].tick < nl) L->cc[k++] = L->cc[j]; L->ncc = k; }
   L->loop_len = nl;
+  L->viz_dirty = 1;
   post_msg(L, 8);
 }
 
@@ -1018,6 +1104,7 @@ static void edit_double(Looper* L) {
   for (uint32_t j = 0; j < L->ncc; j++) { L->cc[L->ncc + j] = L->cc[j]; L->cc[L->ncc + j].tick += L->loop_len; }
   L->ncc *= 2;
   L->loop_len *= 2;
+  L->viz_dirty = 1;
   post_msg(L, 9);
 }
 
@@ -1038,6 +1125,7 @@ static void edit_quantize(Looper* L) {
     for (uint32_t j = 0; j < ly->n; j++)
       quantize_ev(&ly->ev[j], len, u, k, tg, sw_off);
   }
+  L->viz_dirty = 1;
   post_msg(L, 7);
 }
 
@@ -1301,6 +1389,7 @@ static void do_undo(Looper* L) {
     if (L->nund > 0 && L->und[L->nund - 1].kind == H_LAYER) e = L->und[--L->nund];
     if (e.snap >= 0) cc_swap(L, &L->pool[(int)e.snap]);   /* CC of this pass go too */
     push(L, L->red, &L->nred, e);
+    L->viz_dirty = 1;
     post_msg(L, 20);
     return;
   }
@@ -1328,6 +1417,7 @@ static void do_undo(Looper* L) {
     if (after >= 0) push(L, L->red, &L->nred, (HEnt){ H_EDIT, e.edit, (int8_t)after });
     post_msg(L, undo_msg(e.edit));
   }
+  L->viz_dirty = 1;
 }
 static void do_redo(Looper* L) {
   if (!(L->state == ST_PLAY || L->state == ST_STOP || L->state == ST_EMPTY) || L->nred == 0) { post_msg(L, 26); return; }
@@ -1355,12 +1445,12 @@ static void do_redo(Looper* L) {
     if (before >= 0) push(L, L->und, &L->nund, (HEnt){ H_EDIT, e.edit, (int8_t)before });
     post_msg(L, redo_msg(e.edit));
   }
+  L->viz_dirty = 1;
 }
 
 static void run_cmd(Looper* L, int cmd) {
   learn_button_cc(L);
   if (cmd != C_CLEAR && cmd != C_LDEL && cmd != C_SDEL) L->confirm = 0;
-  L->viz_dirty = 1;
   switch (cmd) {
     case C_REC:
       switch (L->state) {
@@ -1418,6 +1508,7 @@ static void run_cmd(Looper* L, int cmd) {
         if (editable(L) && L->ncc > 0 && confirm_cmd(L, 4)) {
           hist_edit(L, E_CC_CLEAR);
           L->ncc = 0; L->cc_muted = 0;
+          L->viz_dirty = 1;
           post_msg(L, 28);
         } else if (L->ncc == 0) {
           post_msg(L, 10);
@@ -1432,6 +1523,7 @@ static void run_cmd(Looper* L, int cmd) {
         L->nlayers--;
         drop_all_open(L); silence_loop(L);
         if (L->nlayers == 0) do_clear_ex(L, 1);
+        else L->viz_dirty = 1;
       }
       break;
     case C_HALF:   edit_half(L); break;
@@ -1450,6 +1542,7 @@ static void run_cmd(Looper* L, int cmd) {
           shift_layer(L, s, sh);
           if (t) L->layers[s].transp = (int8_t)clampi(L->layers[s].transp + t, -48, 48);
           silence_loop(L);
+          L->viz_dirty = 1;
           post_msg(L, t ? 22 : 21);
           break;
         }
@@ -1459,6 +1552,7 @@ static void run_cmd(Looper* L, int cmd) {
         if (nv > 48) nv = 48;
         L->layers[s].transp = (int8_t)nv;
         silence_loop(L);
+        L->viz_dirty = 1;
         post_msg(L, 16);
       } else post_msg(L, 6);
       break;
@@ -1469,7 +1563,7 @@ static void run_cmd(Looper* L, int cmd) {
         snap_from_layers(L, &L->save_s);
         L->export_bpm = L->bpm; L->export_bpb = L->bpb;
         VizHdr* saved = L->viz; const size_t saved_size = L->view_size;
-        L->viz = (VizHdr*)L->export_viz; viz_export(L); L->export_size = L->view_size;
+        L->viz = (VizHdr*)L->export_viz; viz_export_ex(L, 1); L->export_size = L->view_size;
         L->viz = saved; L->view_size = saved_size;
         L->export_sequence = L->export_sequence % 16777215u + 1;
         atomic_store(&L->export_status, 0); worker_request(L, 5, 0); post_msg(L, 19);
@@ -1553,7 +1647,6 @@ static void process_controls(Looper* L) {
       if (L->nlayers > 0 && !(ui_ok(L) && L->uiin->cc_sel)) {
         int s = sel_from(L, I_LAYER);
         L->layers[s].vel = (uint8_t)clampi((int)lrint(lv), 25, 200);
-        L->viz_dirty = 1;
       }
     }
     L->prev_lvel = lv;
@@ -1791,18 +1884,17 @@ static void handle_patch_set(Looper* L, const LV2_Atom_Object* obj) {
           else recalc_targets(L);
         }
       }
-      L->viz_dirty = 1;
     }
     return;
   }
   if (key == L->par_grid) {
     int ng = clampi((int)lrint(v), 0, 1);
-    if (ng != L->grid_mode) { L->grid_mode = ng; L->viz_dirty = 1; }
+    if (ng != L->grid_mode) L->grid_mode = ng;
     return;
   }
   if (key == L->par_rec_trig) {
     int nr = clampi((int)lrint(v), 0, 1);
-    if (nr != L->rec_trig) { L->rec_trig = nr; L->viz_dirty = 1; }
+    if (nr != L->rec_trig) L->rec_trig = nr;
     return;
   }
   if (key != L->par_sslot) return;
@@ -1821,7 +1913,6 @@ static void loop_from_start(Looper* L) {
   const double bt = bar_ticks(L);
   L->loop_anchor = floor(L->clk / bt) * bt;
   silence_loop(L);
-  L->viz_dirty = 1;
 }
 static double numv(const Looper* L, const LV2_Atom* a, double def) {
   if (!a) return def;
@@ -2006,6 +2097,13 @@ static void publish_view(Looper* L) {
     v[39] = (float)L->export_sequence; v[40] = (float)atomic_load(&L->export_status);
     v[41] = (float)(clampi(L->ui.shift, -8388607, 8388607) + 8388607);
     v[42] = (float)(atomic_load_explicit(&L->thumbs_ver, memory_order_acquire) & 16777215u);
+    {
+      uint8_t lv[8];
+      for (int i = 0; i < 8; i++) lv[i] = L->layers[i].vel ? L->layers[i].vel : 100;
+      v[43] = (float)((uint32_t)lv[0] | ((uint32_t)lv[1] << 8) | ((uint32_t)lv[2] << 16));
+      v[44] = (float)((uint32_t)lv[3] | ((uint32_t)lv[4] << 8) | ((uint32_t)lv[5] << 16));
+      v[45] = (float)((uint32_t)lv[6] | ((uint32_t)lv[7] << 8));
+    }
   } else if (L->view_request >= THUMB_PAGE_BASE && L->view_request < THUMB_PAGE_BASE + THUMB_PAGES) {
     const SlotThumbs* th = &L->thumbs[atomic_load_explicit(&L->thumbs_idx, memory_order_acquire)];
     const unsigned page = (unsigned)(L->view_request - THUMB_PAGE_BASE);
@@ -2177,11 +2275,9 @@ static void run(LV2_Handle h, uint32_t n) {
       int s = (int)L->uiin->lmute_layer;
       if (s == 8 && L->ncc > 0 && L->state != ST_REC && L->state != ST_ARM_STOP) {
         L->cc_muted ^= 1;
-        L->viz_dirty = 1;
       } else if (s >= 0 && s < L->nlayers && L->state != ST_REC && L->state != ST_ARM_STOP) {
         L->layers[s].muted ^= 1;
         silence_loop(L);
-        L->viz_dirty = 1;
       }
     }
     L->ui_lmute = lm; L->ui_lmute_seen = 1;

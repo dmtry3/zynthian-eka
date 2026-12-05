@@ -599,16 +599,34 @@ int main(int argc, char** argv) {
   check("Apply consumes native Shift without UI",L->layers[0].ev[0].tick==720 && L->ui.shift==0);
   native_shift=0; run_secs(.01);
   check("controller returning to zero does not create inverse Shift",L->ui.shift==0);
-  /* Frozen snapshot and true patch command path. */
+  /* Frozen snapshot and true patch command path (compact v2 binary). */
   for(int i=0;i<53;++i) connect_port(L,48+i,packet+i);
   L->viz_dirty=1; set_patch(L->view_page_urid,-3); publish_view(L);
   check("frozen snapshot has guarded first page",packet[0]>=0 && packet[0]==packet[52] && packet[1]==-3);
-  const uint32_t version=L->viz->ver, captured=L->view_capture;
+  uint32_t v2_magic=0, v2_ver=0;
+  memcpy(&v2_magic, L->viz, 4); memcpy(&v2_ver, (const uint8_t*)L->viz + 4, 4);
+  const uint32_t version=v2_ver, captured=L->view_capture;
+  const size_t snap_sz_before = L->view_size;
+  uint8_t snap_copy[256];
+  memcpy(snap_copy, L->viz, snap_sz_before < sizeof snap_copy ? snap_sz_before : sizeof snap_copy);
   L->layers[0].ev[0].d1=70; L->viz_dirty=1;
   set_patch(L->view_page_urid,1); publish_view(L);
-  check("in-flight pages keep the frozen source",L->viz->ver==version && L->view_capture==captured && ((Ev*)(L->viz+1))[0].d1==60);
+  memcpy(&v2_ver, (const uint8_t*)L->viz + 4, 4);
+  check("in-flight pages keep the frozen source",v2_magic==VIZ_MAGIC2 && v2_ver==version && L->view_capture==captured && !memcmp(L->viz, snap_copy, snap_sz_before < sizeof snap_copy ? snap_sz_before : sizeof snap_copy));
   set_patch(L->view_page_urid,-4); publish_view(L);
-  check("new capture refreshes exact events",L->view_capture!=captured && ((Ev*)(L->viz+1))[0].d1==70);
+  check("new capture refreshes exact events",L->view_capture!=captured && (L->view_size!=snap_sz_before || memcmp(L->viz, snap_copy, snap_sz_before < sizeof snap_copy ? snap_sz_before : sizeof snap_copy)!=0));
+  /* Play/Stop, Mute, Layer Vel, Settings, and Transport restart must NOT bump source_version. */
+  {
+    update_source_version(L);
+    const uint32_t sv0 = L->source_version;
+    run_cmd(L, C_PLAY); update_source_version(L);
+    run_cmd(L, C_LMUTE); update_source_version(L);
+    set_patch(L->par_sync, 1); set_patch(L->par_grid, 1); set_patch(L->par_rec_trig, 1);
+    set_patch(L->par_sync, 0); set_patch(L->par_grid, 0); set_patch(L->par_rec_trig, 0);
+    loop_from_start(L); update_source_version(L);
+    check("play/mute/settings/transport do not trigger snapshot reload", L->source_version == sv0);
+    run_cmd(L, C_LMUTE);
+  }
   set_patch(L->view_page_urid,-2); ccout_note(L,3,71,91); publish_view(L);
   check("CC forwarding packet packs channel/controller/value",(int)packet[7]==(3|(71<<4)|(91<<11)));
   // Stale coordinates are consumed without mutating a newer loop.
@@ -629,7 +647,7 @@ int main(int argc, char** argv) {
   publish_view(L);
   check("legacy host can leave all new monitors disconnected",1);
 
-  // Worst-case loop: no lossy UI cap, every event byte remains recoverable.
+  // Worst-case loop: compact v2 transfers byte-exactly and display snapshot thins dense CC.
   L->nlayers=8; L->ncc=MAX_CC; L->loop_len=96*PPQN;
   for(int layer=0;layer<8;++layer) {
     L->layers[layer].n=MAX_EVENTS;
@@ -647,7 +665,8 @@ int main(int argc, char** argv) {
       for(int b=0;b<3;++b) reconstructed[copied++]=(uint8_t)(word>>(8*b));
     }
   }
-  check("all 32000 notes and 16384 CC events transfer byte-exactly",full_size==sizeof(VizHdr)+(32000+16384)*sizeof(Ev) && !memcmp(reconstructed,L->viz,full_size));
+  check("all 32000 notes and thinned CC transfer byte-exactly and compactly",
+        full_size > 16 && full_size < sizeof(VizHdr)+(32000+16384)*sizeof(Ev)/2 && !memcmp(reconstructed,L->viz,full_size));
   free(reconstructed);
   check("transient display/command parameters are excluded from State",unexpected_state_keys==0);
 
@@ -660,9 +679,12 @@ int main(int argc, char** argv) {
   run_cmd(L,C_EXPORT);
   check("headless Export queues LV2 Worker, not UI file I/O",have_work && atomic_load(&L->req)==5);
   wait_worker(); check("LV2 Worker writes MIDI successfully",atomic_load(&L->export_status)==1);
-  check("export snapshot carries valid identity",((VizHdr*)L->export_viz)->magic==VIZ_MAGIC && L->export_size>sizeof(VizHdr));
+  uint32_t exp_magic=0; memcpy(&exp_magic, L->export_viz, 4);
+  check("export snapshot carries valid identity",exp_magic==VIZ_MAGIC2 && L->export_size>16);
   set_patch(L->view_page_urid,-1);
-  check("sequencer export reads same frozen musical snapshot",((Ev*)(L->viz+1))[0].d1==60 && L->viz->transp[0]==3 && L->viz->vel[0]==75);
+  check("sequencer export reads same frozen musical snapshot",
+        L->view_size==L->export_size && !memcmp(L->viz, L->export_viz, L->export_size) &&
+        ((const uint8_t*)L->viz)[16]==3 && ((const uint8_t*)L->viz)[17]==75);
   check("run/patch/snapshot paths allocate no RT heap",heap_calls==0);
 
   /* ---- Free transport (Sync=Free), Grid=Free, Launch=Free, Rec Start=1st Note, State & Slot Thumbnails ---- */

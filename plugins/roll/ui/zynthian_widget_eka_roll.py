@@ -37,6 +37,7 @@ CONFIRMS = {1: "Press again: CLEAR", 2: "Press again: DELETE LAYER", 3: "Press a
             4: "Press again: DELETE CC"}
 
 HDR = struct.Struct("<8I8I8i2I8B")    # magic,seq,ver,loop_len,nlayers,bpb,state,mute ; n[8] ; transp[8] ; ncc,pad ; vel[8]
+HDR2 = struct.Struct("<3IBBH")        # compact v2: magic,ver,loop_len,nlayers,bpb,mute
 EV = struct.Struct("<IIBBBB")
 THUMB_COLS = 24
 THUMB_PAGE_BASE = 4990
@@ -60,6 +61,7 @@ SETTING_DEFAULTS = {"sync": 0, "grid": 0, "rec_trig": 0, "launch": 2}
 VIEW_KEYS = (["view_a", "view_request", "view_capture", "view_version", "view_size"]
              + ["view_data%d" % (i + 1) for i in range(47)] + ["view_b"])
 MAGIC = 0x4D4C5A31
+MAGIC2 = 0x4D4C5A32
 PPQN = 960
 try:
     from zynlibs.zynseq import zynseq as zynseq_mod
@@ -919,11 +921,73 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
         c.create_text(w - 8, yc, anchor="e", text=self._shift_text(self.shift_ticks), fill="#ffffff",
                       tags="dyn", font=fh)
 
+    @staticmethod
+    def _uvarint(buf, pos):
+        v, shift = 0, 0
+        while True:
+            b = buf[pos]; pos += 1
+            v |= (b & 0x7F) << shift
+            if b < 0x80: return v, pos
+            shift += 7
+            if shift > 35: raise ValueError("varint")
+
+    @classmethod
+    def _svarint(cls, buf, pos):
+        zz, pos = cls._uvarint(buf, pos)
+        return (zz >> 1) ^ -(zz & 1), pos
+
     def _accept_snapshot(self, raw):
         try:
-            if len(raw) < HDR.size: return False
+            if len(raw) < 4: return False
+            magic = struct.unpack_from("<I", raw)[0]
+            if magic == MAGIC2:
+                if len(raw) < HDR2.size + 2: return False
+                _, ver, loop_len, nl, bpb, mute = HDR2.unpack_from(raw)
+                if nl > 8 or bpb < 1 or bpb > 16: return False
+                pos = HDR2.size
+                transp, vel, ns = [0] * 8, [100] * 8, [0] * 8
+                for i in range(nl):
+                    tr = raw[pos]; transp[i] = tr - 256 if tr >= 128 else tr; pos += 1
+                    lv = raw[pos]; vel[i] = lv if 25 <= lv <= 200 else 100; pos += 1
+                    n, pos = self._uvarint(raw, pos)
+                    if n > 4000: return False
+                    ns[i] = n
+                layers, ccs, fnotes, opens = [], [], [], []
+                for i in range(nl):
+                    notes, full, prev = [], [], 0
+                    for _ in range(ns[i]):
+                        dt, pos = self._svarint(raw, pos)
+                        t = (prev + dt) & 0xFFFFFFFF; prev = t
+                        dur, pos = self._uvarint(raw, pos)
+                        st, pitch, velocity = raw[pos], raw[pos + 1], raw[pos + 2]; pos += 3
+                        if pitch > 127 or velocity > 127: return False
+                        typ = st & 0xF0
+                        if typ == 0x90 and dur:
+                            notes.append((t, dur, pitch)); full.append((t, dur, st, pitch, velocity))
+                        elif typ == 0x90 and velocity: opens.append((i, t, pitch))
+                        elif typ in (0xB0, 0xA0, 0xD0, 0xE0): ccs.append((t, st, pitch, velocity))
+                    layers.append(notes); fnotes.append(full)
+                ncc = struct.unpack_from("<H", raw, pos)[0]; pos += 2
+                if ncc > 16384: return False
+                prev = 0
+                for _ in range(ncc):
+                    dt, pos = self._svarint(raw, pos)
+                    t = (prev + dt) & 0xFFFFFFFF; prev = t
+                    st, d1, d2 = raw[pos], raw[pos + 1], raw[pos + 2]; pos += 3
+                    if d1 > 127 or d2 > 127: return False
+                    ccs.append((t, st, d1, d2))
+                if pos != len(raw): return False
+                data = {"loop_len": loop_len, "bpb": bpb, "mute": mute, "transp": transp, "vel": vel,
+                        "layers": layers, "ccs": ccs, "fnotes": fnotes, "opens": opens}
+                if self.data != data:
+                    self.data = data
+                    self._data_revision += 1
+                    self.cache_ver = self._data_revision
+                self._snapshot_source = ver
+                return True
+            if len(raw) < HDR.size or magic != MAGIC: return False
             h = HDR.unpack_from(raw)
-            if h[0] != MAGIC or h[4] > 8 or h[5] < 1 or h[5] > 16: return False
+            if h[4] > 8 or h[5] < 1 or h[5] > 16: return False
             ns = list(h[8:16]); nl = h[4]; ncc = h[24]
             if any(n > 4000 for n in ns) or ncc > 16384: return False
             total = sum(ns[:nl])
@@ -952,7 +1016,7 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
                 self.cache_ver = self._data_revision
             self._snapshot_source = h[2]
             return True
-        except (ValueError, TypeError, struct.error):
+        except (ValueError, TypeError, IndexError, struct.error):
             return False
 
     def _read(self):
@@ -1037,6 +1101,16 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
             self.shift_ticks = v[41] - 8388607
             if self.shift_ticks: self.shift_show = True
             self._thumb_target_ver = v[42]
+            v0, v1, v2 = v[43], v[44], v[45]
+            if v0:
+                vels = [v0 & 255, (v0 >> 8) & 255, (v0 >> 16) & 255,
+                        v1 & 255, (v1 >> 8) & 255, (v1 >> 16) & 255,
+                        v2 & 255, (v2 >> 8) & 255]
+                vels = [x if 25 <= x <= 200 else 100 for x in vels]
+                if self.data is not None and self.data.get("vel") != vels:
+                    self.data["vel"] = vels
+                    self._data_revision += 1
+                    self.cache_ver = self._data_revision
         elif THUMB_PAGE_BASE <= request < THUMB_PAGE_BASE + THUMB_PAGES:
             page = request - THUMB_PAGE_BASE
             if page == 0:
@@ -1055,7 +1129,7 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
                 else:
                     self._thumb_next = request + 1
         else:
-            if not capture or not HDR.size <= size <= HDR.size + (8 * 4000 + 16384) * EV.size:
+            if not capture or not HDR2.size <= size <= HDR.size + (8 * 4000 + 16384) * EV.size:
                 self._snapshot_next = None
                 return
             if request < 0:
@@ -1081,7 +1155,7 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
             self._send_view(self._snapshot_next)
         elif self._thumb_next is not None and self._snapshot_ticks % 16:
             self._send_view(self._thumb_next)
-        elif self._snapshot_next is None and (self.data is None or self._snapshot_source != self._source_version):
+        elif self._snapshot_next is None and (self.data is None or self._snapshot_source != self._source_version) and int((self.monitors or {}).get("state", 0)) not in (2, 3):
             self._new_capture()
             self._send_view(self._snapshot_next)
         elif self._snapshot_next is None and self._thumb_next is None and self._thumb_target_ver and self._thumb_ver != self._thumb_target_ver:
@@ -1197,8 +1271,9 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
                     c.create_rectangle(xa, y, max(xb, xa + 2), y + hgt, fill=color, width=0, tags="roll")
 
         # CC: each controller in its own colour (step line + semi-transparent hatching)
+        live_mute = int((self.monitors or {}).get("mute", d["mute"]))
         if has_cc:
-            cc_muted = bool((d["mute"] >> 8) & 1)
+            cc_muted = bool((live_mute >> 8) & 1)
             curves = {}
             for (t, st, p, v) in d["ccs"]:
                 typ = st & 0xF0
@@ -1227,7 +1302,7 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
         order = [i for i in range(len(d["layers"])) if not (hl >> i) & 1] + \
                 [i for i in range(len(d["layers"])) if (hl >> i) & 1]
         for i in order:
-            muted = (d["mute"] >> i) & 1
+            muted = (live_mute >> i) & 1
             base = LAYER_COLORS[i % 8]
             if muted:
                 col = "#505050"
@@ -1491,8 +1566,9 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
                                 if not k.startswith("ui_") and k != "view_page")) if self.processor else ()
         state = int(m.get("state", 0))
         syms = self._page_symbols()
+        load_delay = 0.35 if self.data is None else 0.9
         show_load = (self._snapshot_next is not None and self._snapshot_identity and state not in (2, 3, 5)
-                     and (self._snapshot_identity[1] > 1000 or now - self._snapshot_started > 0.35))
+                     and (now - self._snapshot_started > load_delay))
         return (self.width, self.height, tuple(m.get(k) for k in ("state","pos","bars","layers","mute","confirm","bpm","beat","run","slots","msg")),
                 controls, tuple(sorted(syms)), self._active_tab(syms), self.cache_ver,
                 self.shift_i, self.shift_ticks, self.shift_show, self.cc_sel, self.qswing,
@@ -1974,7 +2050,7 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
             if Ld > 0:
                 psh %= Ld
             sw = self.qswing if mode == "quant" else 50
-            key = (mode, self.cache_ver, sel, pend, w, h, ok, Ld, recording, hl, grid, grid_hot, psh, sw, not grid_free)
+            key = (mode, self.cache_ver, sel, pend, w, h, ok, Ld, recording, hl, grid, grid_hot, psh, sw, not grid_free, mask)
             if key != self.roll_key:
                 self.roll_key = key
                 self._draw_roll(x0, y0, x1, y1, sel, pend, h, Ld, recording, hl, grid, grid_hot, psh, sw,
@@ -2058,8 +2134,9 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
                 self.hits.append((x, ya, x + sw, yb, "s", i))
 
         text, tcol = None, "#ff9000"
+        load_delay = 0.35 if self.data is None else 0.9
         show_load = (self._snapshot_next is not None and self._snapshot_identity and st not in (2, 3, 5)
-                     and (self._snapshot_identity[1] > 1000 or now - self._snapshot_started > 0.35))
+                     and (now - self._snapshot_started > load_delay))
         if conf in CONFIRMS:
             text = CONFIRMS[conf]
         elif now < self.toast_until:
