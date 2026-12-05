@@ -6,6 +6,7 @@ import math
 import struct
 import time
 import tkinter
+from tkinter import font as tkfont
 from datetime import datetime
 
 from zyngui import zynthian_gui_config
@@ -567,6 +568,20 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
     # ---------- helpers ----------
     def _font(self, h, div, mn):
         return (zynthian_gui_config.font_family, max(mn, int(h * 0.56) // div))
+
+    def _text_w(self, text, font):
+        if not text:
+            return 0
+        try:
+            cache = getattr(self, "_font_cache", None)
+            if cache is None:
+                cache = self._font_cache = {}
+            fobj = cache.get(font)
+            if fobj is None:
+                fobj = cache[font] = tkfont.Font(font=font)
+            return int(fobj.measure(text))
+        except Exception:
+            return int(len(text) * font[1] * 0.85)
 
     def _page_symbols(self):
         try:
@@ -2003,20 +2018,28 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
                     self.qgrid_last = g
                     grid = QGRID_TICKS[g]
                     grid_hot = now < self.qgrid_t
+                rt_text = f"{info}  {bpm:.0f} BPM" if info else f"{bpm:.0f} BPM"
                 c.create_text(w - 8, row1_cy, anchor="e", tags="dyn", fill=zynthian_gui_config.color_tx,
-                              text=f"{info}   {bpm:.0f} BPM", font=self._font(h, 15, 8))
+                              text=rt_text, font=fh)
                 if not grid_free:
-                    # metronome: one box per beat of the bar, the downbeat is brighter
+                    # metronome: one box per beat of the bar, the downbeat is brighter; never overlap status/info text
                     nb = max(1, min(int(bpb), 8))
-                    gap = 5
-                    mw = max(8, min(int(w * 0.06), int((w * 0.34 - (nb - 1) * gap) / nb)))
-                    mx = w // 2 - (nb * mw + (nb - 1) * gap) // 2
-                    for i in range(nb):
-                        x = mx + i * (mw + gap)
-                        on = run and (int(beat) % nb == i)
-                        c.create_rectangle(x, row1_y0 + 1, x + mw, row1_y1 - 1, tags="dyn",
-                                           outline=zynthian_gui_config.color_tx_off,
-                                           fill=("#e0e0e0" if on and i == 0 else ("#808080" if on else "")))
+                    pad = max(8, int(w * 0.02))
+                    ax0 = 8 + self._text_w(st_text, fh) + pad
+                    ax1 = w - 8 - self._text_w(rt_text, fh) - pad
+                    aw = ax1 - ax0
+                    if aw >= nb * 5 + (nb - 1) * 2:
+                        gap = max(2, min(5, aw // max(1, nb * 5)))
+                        mw = min(max(8, int(w * 0.05)), (aw - (nb - 1) * gap) // nb)
+                        if mw >= 4:
+                            mtot = nb * mw + (nb - 1) * gap
+                            mx = max(ax0, min(ax1 - mtot, w // 2 - mtot // 2))
+                            for i in range(nb):
+                                x = mx + i * (mw + gap)
+                                on = run and (int(beat) % nb == i)
+                                c.create_rectangle(x, row1_y0 + 1, x + mw, row1_y1 - 1, tags="dyn",
+                                                   outline=zynthian_gui_config.color_tx_off,
+                                                   fill=("#e0e0e0" if on and i == 0 else ("#808080" if on else "")))
                 self._draw_strip(w, h, nl, mask, sel, row2_y0, row2_y1, quant=quant, qmask=qmask)
                 y0 = row2_y1 + max(5, int(h * 0.015))
             x0, x1, y1 = 8, w - 8, int(h * (0.90 if mode == "roll" else (0.84 if mode == "quant" else 0.95)))
