@@ -112,14 +112,24 @@ def note_name(n):
     return "%s%d (%d)" % (NOTE_NAMES[n % 12], n // 12 - 1, n)
 
 
+_SHORT_NAME_CACHE = {}
+
+
 def short_sample_name(path, pad_idx):
     if not path or path == "_":
         return "Pad %d" % (pad_idx + 1)
+    cached = _SHORT_NAME_CACHE.get(path)
+    if cached is not None:
+        return cached
     base = os.path.splitext(os.path.basename(path))[0]
     # Strip leading "01_" numeric prefix for clean pad labels
     if len(base) > 3 and base[:2].isdigit() and base[2] in ("_", "-", " "):
         base = base[3:]
-    return base[:10]
+    res = base[:10]
+    if len(_SHORT_NAME_CACHE) > 256:
+        _SHORT_NAME_CACHE.clear()
+    _SHORT_NAME_CACHE[path] = res
+    return res
 
 
 def pack_cmd(op, a=0, b=0, c=0, val=0):
@@ -139,13 +149,22 @@ class _RetainedCanvas:
         self.ops = []
 
     def _rec(self, typ, args, kw):
-        coords = []
-        for a in args:
-            if isinstance(a, (list, tuple)):
-                coords.extend(round(float(v), 1) for v in a)
-            else:
-                coords.append(round(float(a), 1))
-        self.ops.append((typ, tuple(coords), kw))
+        n = len(args)
+        if n == 4:
+            coords = (round(args[0], 1), round(args[1], 1), round(args[2], 1), round(args[3], 1))
+        elif n == 2:
+            coords = (round(args[0], 1), round(args[1], 1))
+        elif n == 1 and isinstance(args[0], tuple):
+            coords = args[0]
+        else:
+            coords_l = []
+            for a in args:
+                if isinstance(a, (list, tuple)):
+                    coords_l.extend(round(float(v), 1) for v in a)
+                else:
+                    coords_l.append(round(float(a), 1))
+            coords = tuple(coords_l)
+        self.ops.append((typ, coords, kw))
 
     def create_rectangle(self, *a, **kw): self._rec("rectangle", a, kw)
     def create_oval(self, *a, **kw): self._rec("oval", a, kw)
@@ -156,38 +175,49 @@ class _RetainedCanvas:
     def create_image(self, *a, **kw): self._rec("image", a, kw)
 
     def commit(self):
-        if self.prev_ops is not None and self.ops == self.prev_ops:
+        ops = self.ops
+        if self.prev_ops is not None and ops == self.prev_ops:
             return False
         c = self.canvas
         old = self.prev
+        n_old = len(old)
         out = []
         last = None
-        for i, (typ, coords, kw) in enumerate(self.ops):
-            o = old[i] if i < len(old) else None
-            if o is not None and o[1] == typ and not (set(o[3]) - set(kw)):
-                iid = o[0]
-                if o[2] != coords:
-                    c.coords(iid, *coords)
-                if o[3] != kw:
-                    diff = {k: v for k, v in kw.items() if o[3].get(k) != v}
-                    if diff:
-                        c.itemconfigure(iid, **diff)
+        for i, (typ, coords, kw) in enumerate(ops):
+            o = old[i] if i < n_old else None
+            if o is not None and o[1] == typ:
+                if o[2] == coords and o[3] == kw:
+                    out.append(o)
+                    last = o[0]
+                    continue
+                if o[3].keys() <= kw.keys():
+                    iid = o[0]
+                    if o[2] != coords:
+                        c.coords(iid, *coords)
+                    if o[3] != kw:
+                        okw = o[3]
+                        diff = {k: v for k, v in kw.items() if okw.get(k) != v}
+                        if diff:
+                            c.itemconfigure(iid, **diff)
+                    out.append((iid, typ, coords, kw))
+                    last = iid
+                    continue
+            if o is not None:
+                c.delete(o[0])
+            iid = getattr(c, "create_" + typ)(*coords, **kw)
+            if last is not None:
+                if hasattr(c, "tag_raise"):
+                    c.tag_raise(iid, last)
             else:
-                if o is not None:
-                    c.delete(o[0])
-                iid = getattr(c, "create_" + typ)(*coords, **kw)
-                if last is not None:
-                    if hasattr(c, "tag_raise"):
-                        c.tag_raise(iid, last)
-                else:
-                    if hasattr(c, "tag_lower"):
-                        c.tag_lower(iid)
+                if hasattr(c, "tag_lower"):
+                    c.tag_lower(iid)
             out.append((iid, typ, coords, kw))
             last = iid
-        for o in old[len(out):]:
-            c.delete(o[0])
+        if n_old > len(out):
+            for o in old[len(out):]:
+                c.delete(o[0])
         self.prev = out
-        self.prev_ops = list(self.ops)
+        self.prev_ops = list(ops)
         return True
 
     def reset(self):
@@ -300,6 +330,9 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         self.choke_mute_override = None
         self.choke_solo_override = None
         self._choke_hold_after = None
+        self._wave_poly_cache = None
+        self._has_steps_cache = None
+        self._last_drag_draw = 0.0
 
         self.widget_canvas = tkinter.Canvas(
             self, highlightthickness=0, relief="flat",
@@ -359,6 +392,8 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             self._scene_meta[sc] = 0
             self._scene_synced_seq[sc] = 0
         self.peak_cache.clear()
+        self._wave_poly_cache = None
+        self._has_steps_cache = None
         self.last_synced_pad = -1
         self.last_synced_scene = -1
         self.last_synced_row_notes = None
@@ -2093,15 +2128,17 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             bx0 = pad_m + b * (beat_w + 4)
             bx1 = bx0 + beat_w
             c.create_rectangle(bx0, prog_y0, bx1, prog_y0 + prog_h, fill="#1a1c24", outline="#2f3342", width=1)
-            if smode >= 1:
-                b_start = b * 4.0
-                if bar_phase >= b_start + 4.0:
-                    c.create_rectangle(bx0 + 1, prog_y0 + 1, bx1 - 1, prog_y0 + prog_h - 1, fill="#2b6cb0", outline="")
-                elif bar_phase > b_start:
-                    frac = max(0.0, min(1.0, (bar_phase - b_start) / 4.0))
-                    fx = bx0 + 1 + frac * max(1.0, bx1 - bx0 - 2)
-                    c.create_rectangle(bx0 + 1, prog_y0 + 1, fx, prog_y0 + prog_h - 1,
-                                       fill=COL_PEND if fill_ret >= 0 else COL_ACCENT, outline="")
+            b_start = b * 4.0
+            if smode >= 1 and bar_phase >= b_start + 4.0:
+                fx, fcol, fst = bx1 - 1, "#2b6cb0", "normal"
+            elif smode >= 1 and bar_phase > b_start:
+                frac = max(0.0, min(1.0, (bar_phase - b_start) / 4.0))
+                fx = bx0 + 1 + frac * max(1.0, bx1 - bx0 - 2)
+                fcol, fst = (COL_PEND if fill_ret >= 0 else COL_ACCENT), "normal"
+            else:
+                fx, fcol, fst = bx0 + 2, "#2b6cb0", "hidden"
+            c.create_rectangle(bx0 + 1, prog_y0 + 1, fx, prog_y0 + prog_h - 1,
+                               fill=fcol, outline="", state=fst)
 
         sbw = (w - 2 * pad_m + 4) / float(EP_UI_SCENES)
         for s in range(EP_UI_SCENES):
@@ -2173,9 +2210,10 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             c.create_rectangle(gx0, gy0, gx1, gy1, fill=bg, outline=out_c, width=out_w)
             c.create_rectangle(gx0 + 1, gy0 + 1, gx1 - 1, gy0 + 6,
                                fill="#555560" if is_m else accent, width=0)
-            if glvl > 0.02 and not is_m:
-                bw_m = max(2, int((gx1 - gx0 - 6) * min(glvl, 1.0)))
-                c.create_rectangle(gx0 + 3, gy1 - 6, gx0 + 3 + bw_m, gy1 - 2, fill="#ffd43b", width=0)
+            show_m = (glvl > 0.02 and not is_m)
+            bw_m = max(2, int((gx1 - gx0 - 6) * min(glvl, 1.0))) if show_m else 2
+            c.create_rectangle(gx0 + 3, gy1 - 6, gx0 + 3 + bw_m, gy1 - 2,
+                               fill="#ffd43b", width=0, state="normal" if show_m else "hidden")
 
             gh_box = gy1 - gy0
             c.create_text((gx0 + gx1) / 2, gy0 + gh_box * 0.36, text="G%d" % (g + 1),
@@ -2285,10 +2323,10 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         # Shaded sweep fill + crosshair + glowing puck
         px = rx0 + ((max(-100.0, min(100.0, perf_filt)) + 100.0) / 200.0) * rw
         py = xy1 - (max(0.0, min(100.0, perf_reso)) / 100.0) * max(1.0, xy1 - xy0)
-        if filt_active:
-            xa, xb = (xymid, px) if px >= xymid else (px, xymid)
-            c.create_rectangle(xa, xy0 + 2, xb, xy1 - 2,
-                               fill="#2b1938" if perf_filt < 0 else "#152f38", outline="")
+        xa, xb = (xymid, px) if px >= xymid else (px, xymid)
+        c.create_rectangle(xa, xy0 + 2, xb, xy1 - 2,
+                           fill="#2b1938" if perf_filt < 0 else "#152f38", outline="",
+                           state="normal" if filt_active else "hidden")
         c.create_line(px, xy0 + 2, px, xy1 - 2, fill=xy_col, width=1)
         c.create_line(rx0 + 2, py, rx1 - 2, py, fill=xy_col, width=1)
         r_pk = 8
@@ -2467,35 +2505,65 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         wy1 = max(wy0 + 28, h - pad_m - sc_h - aux_h - info_h - 14)
         c.create_rectangle(rx0, wy0, rx1, wy1, fill="#111116", outline="#383844")
         path = self._pad_path(self.sel_pad)
+        peaks = None
         if path:
             self._ensure_peaks(path, self.sel_pad)
             peaks = self._get_pad_peaks(self.sel_pad, path)
-            if peaks:
+        if path and peaks:
+            wkey = (self.sel_pad, id(peaks), round(rx0, 1), round(rx1, 1), round(wy0, 1), round(wy1, 1))
+            cached_w = self._wave_poly_cache
+            if cached_w is not None and cached_w[0] == wkey:
+                poly_pts = cached_w[1]
+            else:
                 n = len(peaks)
                 mid = (wy0 + wy1) * 0.5
                 amp = (wy1 - wy0) * 0.44
                 step_x = (rx1 - rx0 - 4) / float(max(1, n))
+                top_pts = []
+                bot_pts = []
                 for i, (mn, mx) in enumerate(peaks):
-                    x = rx0 + 2 + i * step_x
-                    c.create_line(x, mid - mx * amp, x, mid - mn * amp, fill=COL_WAVE)
-            else:
-                c.create_text((rx0 + rx1) / 2, (wy0 + wy1) / 2, text="Reading...", fill=COL_DIM, font=(fam, fsmall))
-            # Start & End markers
-            if pinfo:
-                sx = rx0 + 2 + (pinfo[4] / 100.0) * (rx1 - rx0 - 4)
-                ex = rx0 + 2 + (pinfo[5] / 100.0) * (rx1 - rx0 - 4)
-                c.create_line(sx, wy0 + 1, sx, wy1 - 1, fill=COL_PEND, width=2)
-                c.create_line(ex, wy0 + 1, ex, wy1 - 1, fill=COL_PEND, width=1, dash=(3, 2))
-            # Playhead
-            ph = self._mon("out_pad_playhead", -1.0)
-            if 0.0 <= ph <= 1.0:
-                px = rx0 + 2 + ph * (rx1 - rx0 - 4)
-                c.create_line(px, wy0 + 1, px, wy1 - 1, fill="#ffffff", width=2)
+                    x = round(rx0 + 2 + i * step_x, 1)
+                    y_hi = round(mid - mx * amp - 0.5, 1)
+                    y_lo = round(mid - mn * amp + 0.5, 1)
+                    top_pts.append(x)
+                    top_pts.append(y_hi)
+                    bot_pts.append(y_lo)
+                    bot_pts.append(x)
+                bot_pts.reverse()
+                poly_pts = tuple(top_pts + bot_pts)
+                self._wave_poly_cache = (wkey, poly_pts)
+            c.create_polygon(poly_pts, fill=COL_WAVE, outline="", state="normal")
+        else:
+            c.create_polygon((round(rx0, 1), round(wy0, 1), round(rx0, 1), round(wy0, 1), round(rx0, 1), round(wy0, 1)),
+                             fill=COL_WAVE, outline="", state="hidden")
+        if not path:
+            c.create_text((rx0 + rx1) / 2, (wy0 + wy1) / 2, text="Tap to Load WAV",
+                          fill=COL_DIM, font=(fam, fs), state="normal")
+        elif not peaks:
+            c.create_text((rx0 + rx1) / 2, (wy0 + wy1) / 2, text="Reading...",
+                          fill=COL_DIM, font=(fam, fsmall), state="normal")
+        else:
+            c.create_text((rx0 + rx1) / 2, (wy0 + wy1) / 2, text="",
+                          fill=COL_DIM, font=(fam, fsmall), state="hidden")
+        # Start & End markers (always retained in fixed slots)
+        has_markers = bool(path and pinfo)
+        sx = (rx0 + 2 + (pinfo[4] / 100.0) * (rx1 - rx0 - 4)) if has_markers else (rx0 + 2)
+        ex = (rx0 + 2 + (pinfo[5] / 100.0) * (rx1 - rx0 - 4)) if has_markers else (rx1 - 2)
+        c.create_line(sx, wy0 + 1, sx, wy1 - 1, fill=COL_PEND, width=2,
+                      state="normal" if has_markers else "hidden")
+        c.create_line(ex, wy0 + 1, ex, wy1 - 1, fill=COL_PEND, width=1, dash=(3, 2),
+                      state="normal" if has_markers else "hidden")
+        # Playhead (always retained in fixed slot)
+        ph = self._mon("out_pad_playhead", -1.0) if path else -1.0
+        has_ph = (path and 0.0 <= ph <= 1.0)
+        px = (rx0 + 2 + ph * (rx1 - rx0 - 4)) if has_ph else (rx0 + 2)
+        c.create_line(px, wy0 + 1, px, wy1 - 1, fill="#ffffff", width=2,
+                      state="normal" if has_ph else "hidden")
+        if path:
             st_pct = pinfo[4] if pinfo else 0.0
             en_pct = pinfo[5] if pinfo else 100.0
             self.hit_boxes.append((rx0, wy0, rx1, wy1, "wave_trim", (self.sel_pad, st_pct, en_pct, rx0 + 2, rx1 - 2)))
         else:
-            c.create_text((rx0 + rx1) / 2, (wy0 + wy1) / 2, text="Tap to Load WAV", fill=COL_DIM, font=(fam, fs))
             self.hit_boxes.append((rx0, wy0, rx1, wy1, "load", self.sel_pad))
 
         # Parameter summary readout + compact Aux 1 / Aux 2 / Width sliders for selected pad
@@ -2505,7 +2573,9 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                 self.sel_pad + 1, pinfo[0], int(round(pinfo[1])), int(round(pinfo[2])),
                 int(round(pinfo[3])), int(round(pinfo[12]))
             )
-            c.create_text(rx0 + 2, iy0, anchor="nw", text=line1, fill="#d0d0dc", font=(fam, fsmall))
+            c.create_text(rx0 + 2, iy0, anchor="nw", text=line1, fill="#d0d0dc", font=(fam, fsmall), state="normal")
+        else:
+            c.create_text(rx0 + 2, iy0, anchor="nw", text="", fill="#d0d0dc", font=(fam, fsmall), state="hidden")
 
         ay0 = iy0 + info_h + 2
         ay1 = ay0 + aux_h
@@ -2527,13 +2597,14 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             ax1 = ax0 + aw4
             c.create_rectangle(ax0, ay0, ax1, ay1, fill="#1a1c24",
                                outline=col_hi if val > 0.5 else "#383844", width=1)
-            if val > 0.5:
-                fx = ax0 + 1 + (min(val, 100.0) / 100.0) * max(1.0, (ax1 - ax0 - 2))
-                c.create_rectangle(ax0 + 1, ay0 + 1, fx, ay1 - 1, fill=col_fill, outline="")
-                c.create_rectangle(ax0 + 1, ay0 + 1, fx, ay0 + 3, fill=col_hi, width=0)
+            show_a = (val > 0.5)
+            fx = (ax0 + 1 + (min(val, 100.0) / 100.0) * max(1.0, (ax1 - ax0 - 2))) if show_a else (ax0 + 2)
+            ast = "normal" if show_a else "hidden"
+            c.create_rectangle(ax0 + 1, ay0 + 1, fx, ay1 - 1, fill=col_fill, outline="", state=ast)
+            c.create_rectangle(ax0 + 1, ay0 + 1, fx, ay0 + 3, fill=col_hi, width=0, state=ast)
             c.create_text((ax0 + ax1) / 2, (ay0 + ay1) / 2,
                           text=lbl,
-                          fill=col_hi if val > 0.5 else "#9090a4", font=(fam, max(6, fsmall - 1), "bold"))
+                          fill=col_hi if show_a else "#9090a4", font=(fam, max(6, fsmall - 1), "bold"))
             self.hit_boxes.append((ax0, ay0, ax1, ay1, "aux_slider", (sym, 0.0, 100.0, ax0, ax1)))
 
         # Quick 5-Scene Launch Bar at bottom right (large A..E buttons)
@@ -2877,10 +2948,10 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         # Horizontal Quantize strength slider (0..100%)
         qx0, qx1 = tools_x, tools_x + tw5 - 3
         c.create_rectangle(qx0, y, qx1, y + r1_h, fill="#1a1c24", outline="#3c4a46" if quant > 0 else "#383844", width=1)
-        if quant > 0:
-            q_fill_x = qx0 + 1 + (quant / 100.0) * max(1.0, (qx1 - qx0 - 2))
-            c.create_rectangle(qx0 + 1, y + 1, q_fill_x, y + r1_h - 1, fill="#24483d", outline="")
-            c.create_rectangle(qx0 + 1, y + 1, q_fill_x, y + 4, fill="#63e6be", width=0)
+        q_fill_x = (qx0 + 1 + (quant / 100.0) * max(1.0, (qx1 - qx0 - 2))) if quant > 0 else (qx0 + 2)
+        qst = "normal" if quant > 0 else "hidden"
+        c.create_rectangle(qx0 + 1, y + 1, q_fill_x, y + r1_h - 1, fill="#24483d", outline="", state=qst)
+        c.create_rectangle(qx0 + 1, y + 1, q_fill_x, y + 4, fill="#63e6be", width=0, state=qst)
         q_lbl = "Q%d" % quant if quant > 0 else "Q Off"
         c.create_text((qx0 + qx1) / 2, y + r1_h / 2, text=q_lbl,
                       fill="#63e6be" if quant > 0 else "#9a9aaa", font=(fam, fsmall, "bold"))
@@ -2988,45 +3059,63 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                 out_w = 1
             c.create_rectangle(sx0, sy0, sx1, sy1, fill=bg, outline=out_c, width=out_w)
 
-            # Velocity fill bar + bright top cap
+            # Velocity fill bar + bright top cap (fixed slots so toggling velocity never shifts later items)
             step_col = "#ff922b" if vel >= 120 else pad_col
-            if vel > 0:
-                frac = vel / 127.0
-                bar_top = sy1 - 2 - frac * max(2.0, th - 8.0)
-                c.create_rectangle(sx0 + 2, bar_top, sx1 - 2, sy1 - 2, fill="#243242" if vel < 120 else "#4a2c14", width=0)
-                c.create_line(sx0 + 2, bar_top, sx1 - 2, bar_top, fill=step_col, width=2)
+            has_vel = (vel > 0)
+            bar_top = (sy1 - 2 - (vel / 127.0) * max(2.0, th - 8.0)) if has_vel else (sy1 - 3)
+            vst = "normal" if has_vel else "hidden"
+            c.create_rectangle(sx0 + 2, bar_top, sx1 - 2, sy1 - 2,
+                               fill="#243242" if vel < 120 else "#4a2c14", width=0, state=vst)
+            c.create_line(sx0 + 2, bar_top, sx1 - 2, bar_top, fill=step_col, width=2, state=vst)
 
             # Top LED indicator strip
-            led_col = "#ffffff" if is_cur else (step_col if vel > 0 else ("#4a5064" if is_beat else "#2b2f3d"))
+            led_col = "#ffffff" if is_cur else (step_col if has_vel else ("#4a5064" if is_beat else "#2b2f3d"))
             c.create_rectangle(sx0 + 3, sy0 + 2, sx1 - 3, sy0 + 5, fill=led_col, width=0)
 
-            # Step number (top-left) + Chance badge (bottom-left) + Ratchet badge (bottom-right)
+            # Step number (top-left) + drag readout + Chance/Ratchet/P-lock badges (fixed slots)
             c.create_text(sx0 + 5, sy0 + 7, anchor="nw", text="%d" % (st + 1),
-                          fill="#ffffff" if (vel > 0 or is_cur) else "#8d94a6",
-                          font=(fam, max(7, fsmall - 1), "bold" if (vel > 0 or is_cur) else "normal"))
-            if is_dragging_step:
-                c.create_text((sx0 + sx1) / 2, (sy0 + sy1) / 2 + 2,
-                              text="%d" % vel if vel > 0 else "Off",
-                              fill="#ffffff", font=(fam, fs, "bold"))
-            if vel > 0 and chance < 100:
-                c.create_text(sx0 + 4, sy1 - 3, anchor="sw", text="%d%%" % chance,
-                              fill="#63e6be", font=(fam, max(6, fsmall - 1), "bold"))
-            if vel > 0 and roll > 0:
-                c.create_text(sx1 - 4, sy1 - 3, anchor="se", text="x%d" % (roll + 1),
-                              fill="#ffd43b", font=(fam, max(7, fsmall - 1), "bold"))
-            if has_plock:
-                c.create_oval(sx1 - 9, sy0 + 8, sx1 - 3, sy0 + 14, fill="#da77f2", outline="")
+                          fill="#ffffff" if (has_vel or is_cur) else "#8d94a6",
+                          font=(fam, max(7, fsmall - 1), "bold" if (has_vel or is_cur) else "normal"))
+            c.create_text((sx0 + sx1) / 2, (sy0 + sy1) / 2 + 2,
+                          text=("%d" % vel if has_vel else "Off") if is_dragging_step else "",
+                          fill="#ffffff", font=(fam, fs, "bold"),
+                          state="normal" if is_dragging_step else "hidden")
+            show_ch = (has_vel and chance < 100)
+            c.create_text(sx0 + 4, sy1 - 3, anchor="sw", text=("%d%%" % chance) if show_ch else "",
+                          fill="#63e6be", font=(fam, max(6, fsmall - 1), "bold"),
+                          state="normal" if show_ch else "hidden")
+            show_rl = (has_vel and roll > 0)
+            c.create_text(sx1 - 4, sy1 - 3, anchor="se", text=("x%d" % (roll + 1)) if show_rl else "",
+                          fill="#ffd43b", font=(fam, max(7, fsmall - 1), "bold"),
+                          state="normal" if show_rl else "hidden")
+            c.create_oval(sx1 - 9, sy0 + 8, sx1 - 3, sy0 + 14, fill="#da77f2", outline="",
+                          state="normal" if has_plock else "hidden")
 
             self.hit_boxes.append((sx0, sy0, sx1, sy1, "step", (scene, self.sel_pad, st)))
 
         # Bottom: 16-Pad selector strip (tap = select lane, long-press = Mute/Unmute)
         py0 = h - pad_m - strip_h
         pw = (w - 2 * pad_m) / float(EP_PADS)
+        hs_key = (id(self.scenes_data), scene)
+        cached_hs = self._has_steps_cache
+        if cached_hs is not None and cached_hs[0] == hs_key:
+            pad_has_steps = cached_hs[1]
+        else:
+            sd = self.scenes_data
+            if sd:
+                sc_off = scene * EP_SCENE_SIZE
+                pad_has_steps = []
+                for p in range(EP_PADS):
+                    p_s, p_e = self._pad_range_get(scene, p)
+                    p_off = sc_off + p * EP_STEPS * 5
+                    pad_has_steps.append(any(sd[p_off + st * 5] for st in range(p_s, p_e)))
+            else:
+                pad_has_steps = [False] * EP_PADS
+            self._has_steps_cache = (hs_key, pad_has_steps)
         for p in range(EP_PADS):
             px0 = pad_m + p * pw
             px1 = px0 + pw - 2
-            p_s, p_e = self._pad_range_get(scene, p)
-            has_steps = any(self._step_get(scene, p, st)[0] > 0 for st in range(p_s, p_e))
+            has_steps = pad_has_steps[p]
             pinfo = self.pads_data[p] if self.pads_data else None
             mute = pinfo[13] if pinfo else 0
             solo = pinfo[14] if pinfo else 0
@@ -3385,13 +3474,14 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                                outline="#63e6be" if active else "#383844", width=1)
             mid_x = (amt_x0 + amt_x1) * 0.5
             c.create_line(mid_x, ry0 + 2, mid_x, ry1 - 2, fill="#404558", width=1)
-            if abs(amt_v) > 0.5:
-                fx = mid_x + (max(-100.0, min(100.0, amt_v)) / 100.0) * (max(1.0, amt_x1 - amt_x0 - 2) * 0.5)
-                x_a, x_b = (mid_x, fx) if fx >= mid_x else (fx, mid_x)
-                fill_c = "#1e453b" if amt_v > 0 else "#4a2530"
-                top_c = "#63e6be" if amt_v > 0 else "#ff8787"
-                c.create_rectangle(x_a, ry0 + 1, x_b, ry1 - 1, fill=fill_c, outline="")
-                c.create_rectangle(x_a, ry0 + 1, x_b, ry0 + 4, fill=top_c, width=0)
+            show_amt = (abs(amt_v) > 0.5)
+            fx = mid_x + (max(-100.0, min(100.0, amt_v)) / 100.0) * (max(1.0, amt_x1 - amt_x0 - 2) * 0.5) if show_amt else (mid_x + 1.0)
+            x_a, x_b = (mid_x, fx) if fx >= mid_x else (fx, mid_x)
+            fill_c = "#1e453b" if amt_v > 0 else "#4a2530"
+            top_c = "#63e6be" if amt_v > 0 else "#ff8787"
+            mst = "normal" if show_amt else "hidden"
+            c.create_rectangle(x_a, ry0 + 1, x_b, ry1 - 1, fill=fill_c, outline="", state=mst)
+            c.create_rectangle(x_a, ry0 + 1, x_b, ry0 + 4, fill=top_c, width=0, state=mst)
             c.create_text((amt_x0 + amt_x1) / 2, (ry0 + ry1) / 2,
                           text="%+d%%" % int(round(amt_v)),
                           fill="#f0f6fc" if active else "#9090a4", font=(fam, fsmall, "bold"))
@@ -3604,10 +3694,11 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             sx1 = sx0 + q_w
             c.create_rectangle(sx0, y, sx1, y + bh, fill="#1a1c24",
                                outline=col_hi if val > 0 else "#383844", width=1)
-            if val > 0:
-                fx = sx0 + 1 + (min(val, vmax) / float(vmax)) * max(1.0, (sx1 - sx0 - 2))
-                c.create_rectangle(sx0 + 1, y + 1, fx, y + bh - 1, fill=col_fill, outline="")
-                c.create_rectangle(sx0 + 1, y + 1, fx, y + 4, fill=col_hi, width=0)
+            show_v = (val > 0)
+            fx = (sx0 + 1 + (min(val, vmax) / float(vmax)) * max(1.0, (sx1 - sx0 - 2))) if show_v else (sx0 + 2)
+            fst = "normal" if show_v else "hidden"
+            c.create_rectangle(sx0 + 1, y + 1, fx, y + bh - 1, fill=col_fill, outline="", state=fst)
+            c.create_rectangle(sx0 + 1, y + 1, fx, y + 4, fill=col_hi, width=0, state=fst)
             c.create_text((sx0 + sx1) / 2, y + bh / 2, text=lbl,
                           fill=col_hi if val > 0 else "#9a9aaa", font=(fam, fsmall, "bold"))
             if cmd_op is None:
@@ -4892,6 +4983,13 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         m = int(round(t * 60.0 - 30.0))
         return self._commit_step_micro(sc, p, st, m)
 
+    def _refresh_drag(self):
+        now = time.monotonic()
+        if now - self._last_drag_draw < 0.033:
+            return
+        self._last_drag_draw = now
+        self.refresh_gui()
+
     def _on_motion(self, event):
         if not self.drag_info or event is None:
             return
@@ -4909,7 +5007,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                 self._send_cmd(CMD_SET_MOD_AMT, a=4, b=p, c=0, val=nn)
                 if self.shm_hdr and ((self.shm_hdr[3] >> 2) & 3) == ((p >> 2) & 3):
                     self._zset("pad_note%d" % ((p % 4) + 1), nn)
-                self.refresh_gui()
+                self._refresh_drag()
             return
         if kind == "step_hold":
             sc, p, st, x0, hy0 = arg
@@ -4935,7 +5033,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                 self._send_cmd(CMD_SET_VEL, a=sc, b=p, c=st, val=nv)
                 if nv == 0:
                     self._send_cmd(CMD_SET_ROLL, a=sc, b=p, c=st, val=0)
-                self.refresh_gui()
+                self._refresh_drag()
             return
         if kind == "step_vel_slider":
             sc, p, st, vx0, vx1, last_v = arg
@@ -4943,7 +5041,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             if nv != last_v:
                 arg[5] = nv
                 self._apply_seq_vel_slider(sc, p, st, vx0, vx1, event.x)
-                self.refresh_gui()
+                self._refresh_drag()
             return
         if kind == "step_chance_slider":
             sc, p, st, cx0, cx1, last_c = arg
@@ -4951,7 +5049,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             if nc != last_c:
                 arg[5] = nc
                 self._apply_step_chance_slider(sc, p, st, cx0, cx1, event.x)
-                self.refresh_gui()
+                self._refresh_drag()
             return
         if kind == "step_roll_slider":
             sc, p, st, rx0, rx1, last_r = arg
@@ -4959,7 +5057,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             if nr != last_r:
                 arg[5] = nr
                 self._apply_seq_roll_slider(sc, p, st, rx0, rx1, event.x)
-                self.refresh_gui()
+                self._refresh_drag()
             return
         if kind == "step_pitch_slider":
             sc, p, st, bx0, bx1, last_v = arg
@@ -4968,7 +5066,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             if nv != last_v:
                 arg[5] = nv
                 self._commit_step_pitch(sc, p, st, nv)
-                self.refresh_gui()
+                self._refresh_drag()
             return
         if kind == "step_filt_slider":
             sc, p, st, bx0, bx1, last_v = arg
@@ -4977,7 +5075,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             if nv != last_v:
                 arg[5] = nv
                 self._commit_step_filt(sc, p, st, nv)
-                self.refresh_gui()
+                self._refresh_drag()
             return
         if kind == "step_micro_slider":
             sc, p, st, mx0, mx1, last_v = arg
@@ -4986,18 +5084,18 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             if nv != last_v:
                 arg[5] = nv
                 self._commit_step_micro(sc, p, st, nv)
-                self.refresh_gui()
+                self._refresh_drag()
             return
         if kind == "slice_sens":
             sx0, sx1 = arg
             t = max(0.0, min(1.0, (event.x - sx0) / max(1.0, sx1 - sx0)))
             self.slice_sens = int(round(t * 20.0)) * 5
-            self.refresh_gui()
+            self._refresh_drag()
             return
         if kind == "pad_link_target":
             p_i, lx0, lx1 = arg
             self._apply_pad_link_target(p_i, lx0, lx1, event.x)
-            self.refresh_gui()
+            self._refresh_drag()
             return
         if kind == "euclid_hits":
             p_i, plen, ex0, ex1, last_h = arg
@@ -5006,7 +5104,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             if nh != last_h:
                 arg[4] = nh
                 self._apply_euclid_hits(p_i, plen, ex0, ex1, event.x)
-                self.refresh_gui()
+                self._refresh_drag()
             return
         if kind == "euclid_rot":
             p_i, plen, rx0, rx1, last_r = arg
@@ -5015,7 +5113,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             if nr != last_r:
                 arg[4] = nr
                 self._apply_euclid_rot(p_i, plen, rx0, rx1, event.x)
-                self.refresh_gui()
+                self._refresh_drag()
             return
         if kind == "chain_len_slider":
             cx0, cx1, last_l = arg
@@ -5024,37 +5122,37 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             if nl != last_l:
                 arg[2] = nl
                 self._apply_chain_len(cx0, cx1, event.x)
-                self.refresh_gui()
+                self._refresh_drag()
             return
         if kind == "quant_slider":
             qx0, qx1 = arg
             self._apply_quant_slider(qx0, qx1, event.x)
-            self.refresh_gui()
+            self._refresh_drag()
             return
         if kind == "flt_slider":
             cmd_op, vmax, step, sx0, sx1 = arg
             self._apply_flt_slider(cmd_op, vmax, step, sx0, sx1, event.x)
-            self.refresh_gui()
+            self._refresh_drag()
             return
         if kind == "aux_slider":
             sym, vmin, vmax, ax0, ax1 = arg
             self._apply_aux_slider(sym, vmin, vmax, ax0, ax1, event.x)
-            self.refresh_gui()
+            self._refresh_drag()
             return
         if kind == "lfo_sync_slider":
             li, p_i, sx0, sx1 = arg
             self._apply_lfo_sync_slider(li, p_i, sx0, sx1, event.x)
-            self.refresh_gui()
+            self._refresh_drag()
             return
         if kind == "lfo_wave_slider":
             li, p_i, wx0, wx1 = arg
             self._apply_lfo_wave_slider(li, p_i, wx0, wx1, event.x)
-            self.refresh_gui()
+            self._refresh_drag()
             return
         if kind == "lfo_rate":
             li, p_i, rx0, rx1, is_sync = arg
             self._apply_lfo_rate(li, p_i, rx0, rx1, event.x, is_sync)
-            self.refresh_gui()
+            self._refresh_drag()
             return
         if kind == "mod_amt":
             sl, p_i, ax0, ax1, last_a = arg
@@ -5063,7 +5161,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             if amt != last_a:
                 arg[4] = amt
                 self._apply_mod_amt(sl, p_i, ax0, ax1, event.x)
-                self.refresh_gui()
+                self._refresh_drag()
             return
         if kind == "steps_slider":
             sc, p, which, sl_x0, sl_x1, x0, start_st, last_st = arg
@@ -5076,7 +5174,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             if nv != last_st:
                 arg[7] = nv
                 self._commit_steps_val(sc, p, which, nv)
-                self.refresh_gui()
+                self._refresh_drag()
             return
         if kind == "wave_hold":
             pad_i, which, wx0, wx1, x0, hy0 = arg
@@ -5092,7 +5190,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         if kind == "wave_trim":
             _pad_i, which, wx0, wx1 = arg
             self._apply_wave_trim(which, wx0, wx1, event.x)
-            self.refresh_gui()
+            self._refresh_drag()
             return
         if kind == "sample_slider":
             sym, vmin, vmax, step, sx0, sx1, last_v = arg
@@ -5102,7 +5200,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             if nv != last_v:
                 arg[6] = nv
                 self._apply_sample_slider(sym, vmin, vmax, step, sx0, sx1, event.x)
-                self.refresh_gui()
+                self._refresh_drag()
             return
         if kind == "sample_mode_slider":
             mx0, mx1, last_v = arg
@@ -5111,7 +5209,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             if nv != last_v:
                 arg[2] = nv
                 self._apply_sample_seg("pad_mode", 5, mx0, mx1, event.x)
-                self.refresh_gui()
+                self._refresh_drag()
             return
         if kind == "sample_choke_slider":
             kx0, kx1, last_v = arg
@@ -5120,7 +5218,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             if nv != last_v:
                 arg[2] = nv
                 self._apply_sample_seg("pad_choke", 5, kx0, kx1, event.x)
-                self.refresh_gui()
+                self._refresh_drag()
             return
         if kind == "perf_xy":
             px0, py0, px1, py1, last_f, last_r = arg
@@ -5134,7 +5232,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                 arg[4] = nf
                 arg[5] = nr
                 self._send_perf_xy(nf, nr, persistent=True)
-                self.refresh_gui()
+                self._refresh_drag()
             return
         if kind in ("seq_pad_hold", "pad_hold", "pad_16lvl_hold", "scene_hold", "clr_hold",
                     "choke_hold", "perf_fx_hold", "perf_break_hold", "perf_throw_hold"):
@@ -5146,7 +5244,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         if kind == "bpm":
             nbpm = max(40, min(240, int(round(start_val + dy * 0.5))))
             self._zset("seq_bpm", nbpm)
-            self.refresh_gui()
+            self._refresh_drag()
 
     def _on_release(self, event):
         self._cancel_step_hold()
