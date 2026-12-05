@@ -243,7 +243,8 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         self.shm_hdr = None
         self.last_shm_mode = -1
         self.last_shm_learn = 0
-        self.last_hit_seq = 0
+        self.last_hit_seq = -1
+        self._sel_pad_lock = None
         self.len_dragged = False
         self.pads_data = None      # list of 16 tuples (EpPadParams)
         self.scenes_data = None    # bytes of length 8*2592
@@ -370,7 +371,8 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         self.shm_hdr = None
         self.last_shm_mode = -1
         self.last_shm_learn = 0
-        self.last_hit_seq = 0
+        self.last_hit_seq = -1
+        self._sel_pad_lock = None
         self.pads_data = None
         self.scenes_data = None
         self._live_data_seq = 0
@@ -808,6 +810,12 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             z.nudge(0)
         except Exception as e:
             logging.warning("Eka Pads widget: file selector failed => %s", e)
+
+    def _set_local_sel_pad(self, pad_idx):
+        p = int(pad_idx) & 15
+        self.sel_pad = p
+        self._sel_pad_lock = (p, time.monotonic() + 0.60)
+        self._zset("sel_pad", p)
 
     def _get_pad_note(self, pad_idx):
         if self.notes_drag_override and self.notes_drag_override[0] == pad_idx:
@@ -1879,18 +1887,27 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                         mn = int(self.pads_data[lp][15]) & 127
                         self._toast("Pad %d -> %s" % (lp + 1, note_name(mn)), secs=2.0)
 
-            # In Play / Pads / Mod / Seq tabs, hitting any physical MIDI pad switches to that pad for editing / 16L
+            # In Play / Pads / Mod / Seq tabs, hitting a physical MIDI pad switches to that pad when Auto-Select (follow) is on
+            follow = int(self.shm_hdr[4]) if len(self.shm_hdr) > 4 else int(round(self._zval("follow", 1)))
             hit_seq = self.shm_hdr[13]
             last_hit = self.shm_hdr[14]
             if hit_seq != self.last_hit_seq:
+                prev_hs = self.last_hit_seq
                 self.last_hit_seq = hit_seq
-                if self.tab in (0, 1, 2, 3) and 0 <= last_hit < EP_PADS and last_hit != self.sel_pad:
+                if prev_hs >= 0 and follow and self.tab in (0, 1, 2, 3) and 0 <= last_hit < EP_PADS and last_hit != self.sel_pad:
                     self.sel_pad = last_hit
+                    self._sel_pad_lock = None
                     self._zset("sel_pad", last_hit)
                     self.last_synced_pad = -1
 
         # Track Auto-Select pad & scene from shared memory / plugin monitor
         shm_pad = self.shm_hdr[3] if self.shm_hdr else int(round(self._mon("out_sel_pad", self.sel_pad)))
+        if self._sel_pad_lock is not None:
+            lock_pad, lock_until = self._sel_pad_lock
+            if shm_pad == lock_pad or time.monotonic() >= lock_until:
+                self._sel_pad_lock = None
+            else:
+                shm_pad = lock_pad
         if 0 <= shm_pad < EP_PADS:
             self.sel_pad = shm_pad
         cur_scene = 0 if self._reset_wait_seq is not None else int(round(self._mon("out_seq_scene", 0)))
@@ -4171,8 +4188,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                 return
 
             if action == "pad":
-                self.sel_pad = arg
-                self._zset("sel_pad", arg)
+                self._set_local_sel_pad(arg)
                 self._send_cmd(CMD_TRIG_PAD, b=arg, val=110)
                 self._send_cmd(CMD_SET_MOD_AMT, a=5, b=arg, c=9, val=110)
                 self.last_synced_pad = -1
@@ -4490,8 +4506,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                 return
 
             if action == "seq_sel_pad":
-                self.sel_pad = arg
-                self._zset("sel_pad", arg)
+                self._set_local_sel_pad(arg)
                 self.last_synced_pad = -1
                 self.drag_info = ("seq_pad_hold", arg, now, 0)
                 self.refresh_gui()
@@ -4647,8 +4662,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             if action == "notes_row":
                 row_hw = arg & 3
                 new_pad = row_hw * 4 + (self.sel_pad % 4)
-                self.sel_pad = new_pad
-                self._zset("sel_pad", new_pad)
+                self._set_local_sel_pad(new_pad)
                 self.last_synced_pad = -1
                 self.last_synced_row_notes = None
                 self._select_group("g_notes")
@@ -4658,8 +4672,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             if action == "notes_pad":
                 p = arg & 15
                 cur_note = self._get_pad_note(p)
-                self.sel_pad = p
-                self._zset("sel_pad", p)
+                self._set_local_sel_pad(p)
                 self.last_synced_pad = -1
                 self.last_synced_row_notes = None
                 self._select_group("g_notes")
@@ -4853,8 +4866,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
 
     def _open_sample_popup(self, pad_i):
         self._cancel_wave_hold()
-        self.sel_pad = pad_i
-        self._zset("sel_pad", pad_i)
+        self._set_local_sel_pad(pad_i)
         self.sample_popup = pad_i
         self.sample_popup_tab = 0
         self.sample_popup_vals = {}
