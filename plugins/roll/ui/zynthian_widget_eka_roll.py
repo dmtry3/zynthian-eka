@@ -965,7 +965,12 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
             if not all(math.isfinite(x) and x == int(x) for x in v): return None
             if v[0] < 0 or v[0] != v[-1] or v[0] > 16777215: return None
             if not -65538 <= v[1] <= 5000 or any(not 0 <= x <= 16777215 for x in v[2:]): return None
-            return tuple(map(int, v))
+            out = tuple(map(int, v))
+            h = 2166136261
+            for x in out[1:52]:
+                h = ((h ^ (x & 0xFFFFFFFF)) * 16777619) & 0xFFFFFFFF
+            if out[0] != (((h >> 16) ^ h) & 65535): return None
+            return out
         except (KeyError, ValueError, TypeError, OverflowError):
             return None
 

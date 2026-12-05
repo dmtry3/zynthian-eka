@@ -1980,6 +1980,15 @@ static void reconcile_notes(Looper* L) {
     }
 }
 
+static uint32_t view_checksum(const float* v) {
+  uint32_t h = 2166136261u;
+  for (unsigned i = 1; i < 52; ++i) {
+    h ^= (uint32_t)(int32_t)lrintf(v[i]);
+    h *= 16777619u;
+  }
+  return ((h >> 16) ^ h) & 65535u;
+}
+
 static void publish_view(Looper* L) {
   float v[53] = {0};
   uint8_t invalid = 0;
@@ -2027,7 +2036,7 @@ static void publish_view(Looper* L) {
   memcpy(L->view_last, v + 1, sizeof L->view_last);
   L->view_last_invalid = invalid;
   L->view_published = 1;
-  v[0] = v[52] = invalid ? -1.0f : (float)(++L->view_sequence & 16777215u);
+  v[0] = v[52] = invalid ? -1.0f : (float)view_checksum(v);
   if (L->view_out[0]) *L->view_out[0] = -1;
   if (L->view_out[52]) *L->view_out[52] = -1;
   atomic_thread_fence(memory_order_release);
