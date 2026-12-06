@@ -12,6 +12,8 @@ from zyngui import zynthian_widget_base
 MULTI_INSTANCE = True
 
 REFRESH_SEC = 0.10
+KNOB_ACTIVE_HOLD_SEC = 0.30
+KNOB_MONITOR_SEC = 0.25
 DRAG_THROTTLE_SEC = 0.04
 LONG_PRESS_MS = 500
 LONG_PRESS_SLOP = 16
@@ -20,6 +22,26 @@ CURVE_STEPS = 32
 FLOOR_DB = -60.0
 CEIL_DB = 0.0
 MAX_GR_DB = 24.0
+
+PARAM_KEYS = (
+    "threshold",
+    "ratio",
+    "makeup",
+    "mix",
+    "attack",
+    "release",
+    "knee",
+    "mode",
+    "sc_hpf",
+    "stereo_link",
+    "auto_release",
+    "sc_listen",
+    "drive",
+    "auto_makeup",
+    "soft_clip",
+    "output",
+    "bypass",
+)
 
 COMPRESSOR_MODES = (
     ("CLEAN", "#4dabf7"),
@@ -101,6 +123,9 @@ class zynthian_widget_eka_press(zynthian_widget_base.zynthian_widget_base):
     def __init__(self, parent):
         super().__init__(parent)
         self._next_sample = 0.0
+        self._last_monitor_ts = 0.0
+        self._last_param_ts = 0.0
+        self._last_update_params = None
         self.in_ring = [FLOOR_DB] * TRACE_STEPS
         self.out_ring = [FLOOR_DB] * TRACE_STEPS
         self.gr_ring = [0.0] * TRACE_STEPS
@@ -154,9 +179,47 @@ class zynthian_widget_eka_press(zynthian_widget_base.zynthian_widget_base):
         self._c_trace_audio_flat = None
         self._c_trace_gr_flat = None
 
+    def _read_param_snapshot(self):
+        proc = self.processor
+        if proc is None:
+            return None
+        ctrls = getattr(proc, "controllers_dict", None)
+        if not ctrls:
+            return None
+        return tuple(ctrls[sym].value if sym in ctrls else None for sym in PARAM_KEYS)
+
+    def update(self):
+        if not getattr(self, "shown", True):
+            return
+        zc = getattr(self, "zyngui_control", None)
+        if zc is not None and not getattr(zc, "shown", True):
+            return
+        if self.processor is None:
+            return
+
+        now = time.monotonic()
+        snap = self._read_param_snapshot()
+        params_changed = (snap != self._last_update_params)
+        if params_changed:
+            self._last_update_params = snap
+            self._last_param_ts = now
+
+        knob_active = (now - self._last_param_ts) < KNOB_ACTIVE_HOLD_SEC
+        interval = KNOB_MONITOR_SEC if knob_active else REFRESH_SEC
+
+        if self._last_monitor_ts <= 0.0 or (now - self._last_monitor_ts) >= interval:
+            self._last_monitor_ts = now
+            super().update()
+        elif params_changed and self._layout_size is not None:
+            # Fast incremental redraw without blocking on Jalv monitor IPC
+            self.refresh_gui(sample_telemetry=False)
+
     def set_processor(self, processor):
         super().set_processor(processor)
         self._next_sample = 0.0
+        self._last_monitor_ts = 0.0
+        self._last_param_ts = 0.0
+        self._last_update_params = None
 
     def on_size(self, event):
         if not super().on_size(event):

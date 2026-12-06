@@ -203,7 +203,7 @@ def main():
     assert cv.config_calls <= 2
     assert w.in_ring == ring_before
 
-    # The host owns monitor requests; normal refresh advances history independently of knob turns
+    # Monitor IPC is throttled (100 ms idle, 250 ms while turning knobs) so encoders stay smooth
     w.update()  # initial monitor sync
     assert w.super_update_calls == 1, "update() must run on Zynthian's chain_control screen"
     assert w.in_ring[-1] == -8.0 and w.gr_ring[-1] == 6.5
@@ -215,7 +215,7 @@ def main():
     w.processor.controllers_dict["attack"].set_value(25.0)
     cv.reset_stats()
     w.update()
-    assert w.super_update_calls == ipc_before + 1, "Every host tick still requests monitors during knob turns"
+    assert w.super_update_calls == ipc_before, "Knob move should not trigger immediate monitor IPC"
     assert cv.delete_calls == 0 and cv.create_calls == 0
     assert cv.config_calls == 1, f"Expected only status text update, got {cv.config_calls}"
 
@@ -273,7 +273,6 @@ def main():
 
 def performance_check():
     cls = mod.zynthian_widget_eka_press
-    assert "update" not in cls.__dict__, "The host owns monitor/update scheduling"
     clock = [100.0]
     mod.time = types.SimpleNamespace(monotonic=lambda: clock[0])
     w = cls(None)
@@ -293,7 +292,8 @@ def performance_check():
     cv.reset_stats()
     tick(300)
     idle_canvas()
-    assert w.super_update_calls == 301
+    # Monitor IPC is throttled to ~10 Hz (REFRESH_SEC=0.10), not 30 Hz
+    assert 70 <= w.super_update_calls <= 110, f"Unexpected monitor poll count: {w.super_update_calls}"
 
     # Constant non-zero history must settle just as silence does.
     w.monitors = {"in_peak": -9, "out_peak": -15, "sc_peak": -8, "gr_db": 6.5}
@@ -311,20 +311,20 @@ def performance_check():
     polls = w.super_update_calls
     before_curve = list(cv._by_id[w._items["p1_curve"]][1])
     ctrls["threshold"].value = -30
-    w.update()  # same time, no new history sample
-    assert w.super_update_calls == polls + 1
+    w.update()  # same time, knob turn redraws immediately without blocking monitor IPC
+    assert w.super_update_calls == polls
     assert cv._by_id[w._items["p1_curve"]][1] != before_curve
     assert before == (tuple(w.in_ring), tuple(w.out_ring), tuple(w.gr_ring))
     assert cv.create_calls == cv.delete_calls == 0
 
     # Bypass on a due sample tick immediately clears historical GR and its hold.
-    clock[0] += .2
+    clock[0] += .3
     ctrls["bypass"].value = 1
     w.update()
     assert w.gr_ring == [0] * mod.TRACE_STEPS and w.hold_gr == 0
     assert cv._by_id[w._items["p2_gr_poly"]][2]["state"] == "hidden"
     ctrls["bypass"].value = 0
-    tick(4)
+    tick(10)
     assert w.gr_ring[-1] == 6.5
 
     # All mode/toggle/bypass combinations and live levels reuse the layout's items.
@@ -338,7 +338,7 @@ def performance_check():
                 ctrls["bypass"].value = bypass
                 w.monitors = {"in_peak": -5 - mode, "out_peak": -9 - mode,
                               "sc_peak": -7, "gr_db": 2 + flags}
-                tick(1, .128)
+                tick(1, .26)
                 assert set(cv._by_id) == ids and cv.create_calls == cv.delete_calls == 0
     ctrls["bypass"].value = 0
     w.monitors = {}
@@ -407,6 +407,7 @@ def performance_check():
     idle_canvas()
     assert w.super_update_calls == polls
     w.zyngui_control.shown = True
+    clock[0] += .3
     tick()
     assert w.super_update_calls == polls + 1
     # Rebuild invalidation must still populate the whole frame even at the same size.

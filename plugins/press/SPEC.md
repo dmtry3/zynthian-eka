@@ -3,8 +3,10 @@
 This step changes the update lifecycle, idle rendering and canceled gestures.
 The LV2 URI, symbols, ports, DSP and factory presets remain compatible.
 
-- The host owns `update()`, monitor requests and visibility. Do not pause monitor
-  requests during knob turns or draw through a private update path.
+- `update()` respects widget/screen visibility (`shown` / `zyngui_control.shown`)
+  and throttles Jalv `get_monitors()` IPC to ~10 Hz (100 ms) normally and ~4 Hz
+  (250 ms) while encoders are actively turned, redrawing parameter changes
+  immediately without blocking on monitor IPC.
 - Sample the 40-point input/output/GR history and peak decay about every 100 ms.
   Event and layout redraws use the current monitors without appending history.
 - Keep the retained layout and per-element caches. An unchanged frame skips
