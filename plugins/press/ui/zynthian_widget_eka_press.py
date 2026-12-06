@@ -104,6 +104,7 @@ class zynthian_widget_eka_press(zynthian_widget_base.zynthian_widget_base):
         self.in_ring = [FLOOR_DB] * TRACE_STEPS
         self.out_ring = [FLOOR_DB] * TRACE_STEPS
         self.gr_ring = [0.0] * TRACE_STEPS
+        self._ring_ver = 0
         self.hold_in = FLOOR_DB
         self.hold_out = FLOOR_DB
         self.hold_gr = 0.0
@@ -521,14 +522,22 @@ class zynthian_widget_eka_press(zynthian_widget_base.zynthian_widget_base):
             if any(v > 0.0 for v in self.gr_ring):
                 self.gr_ring = [0.0] * TRACE_STEPS
                 self._c_trace_gr_flat = None
+                self._ring_ver += 1
         if advance_trace:
             self._next_sample = now + REFRESH_SEC
+            ring_changed = (
+                any(v != in_db for v in self.in_ring)
+                or any(v != out_db for v in self.out_ring)
+                or any(v != gr_db for v in self.gr_ring)
+            )
             self.in_ring.pop(0)
             self.in_ring.append(in_db)
             self.out_ring.pop(0)
             self.out_ring.append(out_db)
             self.gr_ring.pop(0)
             self.gr_ring.append(gr_db)
+            if ring_changed:
+                self._ring_ver += 1
 
             self.hold_in = max(in_db, self.hold_in - 1.2)
             self.hold_out = max(out_db, self.hold_out - 1.2)
@@ -543,9 +552,10 @@ class zynthian_widget_eka_press(zynthian_widget_base.zynthian_widget_base):
                     self.hold_gr = gr_db
 
         render_key = (w, h, thresh, ratio, mix, atk, rel, knee, mode_idx, hpf, drive,
-                      auto_rel, auto_mk, sc_lstn, sclip, bypassed, in_db, out_db, sc_db, gr_db,
-                      self.hold_in, self.hold_out, self.hold_gr,
-                      tuple(self.in_ring), tuple(self.out_ring), tuple(self.gr_ring))
+                      auto_rel, auto_mk, sc_lstn, sclip, bypassed,
+                      round(in_db, 1), round(out_db, 1), round(sc_db, 1), round(gr_db, 1),
+                      round(self.hold_in, 1), round(self.hold_out, 1), round(self.hold_gr, 1),
+                      self._ring_ver)
         if render_key == self._render_key:
             return
 
