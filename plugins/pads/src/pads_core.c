@@ -527,6 +527,18 @@ int ep_seq_undo(EpCore* c) {
   return 1;
 }
 
+static int seq_align_pad_step(double pp, int plen, double tol) {
+  if (plen <= 0) return -1;
+  int cur_rel = (int)floor(pp);
+  if (cur_rel < 0) cur_rel = 0;
+  if (cur_rel >= plen) cur_rel = plen - 1;
+  double frac = pp - (double)cur_rel;
+  if (frac < tol) {
+    return (cur_rel == 0) ? -1 : (cur_rel - 1);
+  }
+  return cur_rel;
+}
+
 void ep_seq_set_mode(EpCore* c, int mode) {
   if (mode < EP_SEQ_STOP) mode = EP_SEQ_STOP;
   if (mode > EP_SEQ_REC) mode = EP_SEQ_REC;
@@ -578,9 +590,11 @@ void ep_seq_set_mode(EpCore* c, int mode) {
     for (int p = 0; p < EP_PADS; p++) {
       int ps, pe;
       get_pad_range(sc, p, &ps, &pe);
-      double plen = (double)(pe - ps);
-      c->seq.pad_phase[p] = c->seq.host_playing ? fmod(c->seq.bar_phase, plen) : 0.0;
-      c->seq.pad_last_step[p] = -1;
+      int plen = pe - ps;
+      double pp = c->seq.host_playing ? fmod(c->seq.bar_phase, (double)plen) : 0.0;
+      if (pp < 0.0) pp += (double)plen;
+      c->seq.pad_phase[p] = pp;
+      c->seq.pad_last_step[p] = c->seq.host_playing ? seq_align_pad_step(pp, plen, 0.35) : -1;
       c->seq.pad_cur_step[p] = -1;
       c->seq.skip_step[p] = -1;
     }
@@ -690,15 +704,16 @@ void ep_seq_sync_host(EpCore* c, double bpm, int playing, double bar_beat, int b
 
     const EpScene* sc = &c->scenes[c->seq.scene];
     if (just_started || fabs(err) > 1.0) {
+      double tol = just_started ? 0.35 : 0.15;
       c->seq.bar_phase = ph;
       for (int p = 0; p < EP_PADS; p++) {
         int ps, pe;
         get_pad_range(sc, p, &ps, &pe);
-        double plen = (double)(pe - ps);
-        double pp = fmod(ph, plen);
-        if (pp < 0.0) pp += plen;
+        int plen = pe - ps;
+        double pp = fmod(ph, (double)plen);
+        if (pp < 0.0) pp += (double)plen;
         c->seq.pad_phase[p] = pp;
-        c->seq.pad_last_step[p] = (pp < 0.08) ? -1 : (int)floor(pp);
+        c->seq.pad_last_step[p] = seq_align_pad_step(pp, plen, tol);
         c->seq.roll_rem[p] = 0;
       }
     } else if (fabs(err) > 0.002) {
@@ -711,6 +726,14 @@ void ep_seq_sync_host(EpCore* c, double bpm, int playing, double bar_beat, int b
         if (pp < 0.0) pp += plen;
         c->seq.pad_phase[p] = pp;
       }
+    }
+  } else if (just_started) {
+    /* Host started transport without BBT barBeat: start immediately from step 0 */
+    c->seq.bar_phase = 0.0;
+    for (int p = 0; p < EP_PADS; p++) {
+      c->seq.pad_phase[p] = 0.0;
+      c->seq.pad_last_step[p] = -1;
+      c->seq.roll_rem[p] = 0;
     }
   }
 }
@@ -1527,7 +1550,7 @@ void ep_core_process_aux(EpCore* c, float* out_l, float* out_r,
 
         /* Fire initial step immediately for any pad starting from idle */
         for (int p = 0; p < EP_PADS; p++) {
-          if (c->seq.pad_last_step[p] < 0 && c->seq.pad_phase[p] < 0.08) {
+          if (c->seq.pad_last_step[p] < 0 && c->seq.pad_phase[p] < 0.35) {
             int ps, pe;
             get_pad_range(sc, p, &ps, &pe);
             c->seq.pad_last_step[p] = 0;
@@ -1554,7 +1577,8 @@ void ep_core_process_aux(EpCore* c, float* out_l, float* out_r,
           target_ph = fmod(target_ph, len);
           if (target_ph < 0.0) target_ph += len;
           double dph = target_ph - c->seq.pad_phase[p];
-          if (dph < -len * 0.5) dph += len;
+          if (plen == 1 && dph <= 0.0) dph += 1.0;
+          else if (dph < -len * 0.5) dph += len;
           else if (dph < 0.0) dph = 0.0;
           long long ts = llround(dph * samples_per_step);
           uint32_t to_st = ts <= 0 ? 0u : (uint32_t)ts;

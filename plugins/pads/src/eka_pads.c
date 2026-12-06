@@ -1455,7 +1455,7 @@ static void handle_time_position(EkaPads* P, const LV2_Atom_Object* obj) {
                       P->time_barBeat, &a_beat,
                       P->time_bpb, &a_bpb, 0);
   double bpm = P->core.seq.bpm;
-  double speed = 0.0;
+  double speed = P->core.seq.host_playing ? 1.0 : 0.0;
   double beat = -1.0;
   double bpb = 4.0;
   atom_to_double(P, a_bpm, &bpm);
