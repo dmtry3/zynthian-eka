@@ -263,9 +263,13 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         self._hdr_pages = {}
         self._hdr_meta = 0
         self._hdr_synced_seq = 0
+        self._hdr_edit_seq = -1
+        self._hdr_edit_until = 0.0
         self._pad_pages = [{} for _ in range(EP_PADS)]
         self._pad_meta = [0] * EP_PADS
         self._pad_synced_seq = [0] * EP_PADS
+        self._pad_edit_seq = [-1] * EP_PADS
+        self._pad_edit_until = [0.0] * EP_PADS
         self._scene_pages = [{} for _ in range(EP_SCENES)]
         self._scene_meta = [0] * EP_SCENES
         self._scene_synced_seq = [0] * EP_SCENES
@@ -388,10 +392,14 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         self._hdr_pages.clear()
         self._hdr_meta = 0
         self._hdr_synced_seq = 0
+        self._hdr_edit_seq = -1
+        self._hdr_edit_until = 0.0
         for p in range(EP_PADS):
             self._pad_pages[p].clear()
             self._pad_meta[p] = 0
             self._pad_synced_seq[p] = 0
+            self._pad_edit_seq[p] = -1
+            self._pad_edit_until[p] = 0.0
             self._wave_pages[p].clear()
             self._wave_meta[p] = 0
             self._pad_wave_seq[p] = 0
@@ -621,7 +629,15 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                 if hdr[0] == EP_SHM_MAGIC:
                     self._hdr_synced_seq = meta
                     if self._reset_wait_seq is None:
-                        self.shm_hdr = hdr
+                        if (self.shm_hdr and len(self.shm_hdr) >= 36
+                                and time.monotonic() < self._hdr_edit_until
+                                and (self.drag_info is not None or meta == self._hdr_edit_seq)):
+                            h = list(hdr)
+                            for hi in (12, 15, 16, 17, 26):
+                                h[hi] = self.shm_hdr[hi]
+                            self.shm_hdr = tuple(h)
+                        else:
+                            self.shm_hdr = hdr
                         self._merge_live_monitors()
         elif EP_VIEW_PAGE_PAD <= req < EP_VIEW_PAGE_PAD + EP_PADS * 2:
             pad = (req - EP_VIEW_PAGE_PAD) // 2
@@ -635,7 +651,9 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                 ptup = struct.unpack_from(EP_PAD_FMT, buf, 0)
                 if self.pads_data is None:
                     self.pads_data = [self._default_pad_tuple(i) for i in range(EP_PADS)]
-                self.pads_data[pad] = ptup
+                if not (time.monotonic() < self._pad_edit_until[pad]
+                        and (self.drag_info is not None or meta == self._pad_edit_seq[pad])):
+                    self.pads_data[pad] = ptup
                 self._pad_synced_seq[pad] = meta
         elif EP_VIEW_PAGE_SCENE <= req < EP_VIEW_PAGE_SCENE + EP_SCENES * EP_SCENE_PAGES:
             sc = (req - EP_VIEW_PAGE_SCENE) // EP_SCENE_PAGES
@@ -744,10 +762,11 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         self._consume_view_packet()
         if not has_live:
             return False
-        nxt = self._next_view_page()
-        if nxt is not None and nxt != self._last_view_req:
-            self._last_view_req = nxt
-            self._zset("view_page", nxt)
+        if self.drag_info is None:
+            nxt = self._next_view_page()
+            if nxt is not None and nxt != self._last_view_req:
+                self._last_view_req = nxt
+                self._zset("view_page", nxt)
         return True
 
     def _read_shm(self):
@@ -794,6 +813,25 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         self._scene_edit_seq[sc] = self._live_data_seq
         self._scene_edit_until[sc] = time.monotonic() + 0.50
         self.scenes_data = bytes(self._scenes_buf)
+
+    def _local_set_pad_field(self, pad, idx, val):
+        p = int(pad) & 15
+        if self.pads_data is None:
+            self.pads_data = [self._default_pad_tuple(i) for i in range(EP_PADS)]
+        cur = list(self.pads_data[p])
+        if 0 <= idx < len(cur):
+            cur[idx] = val
+            self.pads_data[p] = tuple(cur)
+            self._pad_edit_seq[p] = self._live_data_seq
+            self._pad_edit_until[p] = time.monotonic() + 0.60
+
+    def _local_set_hdr_field(self, idx, val):
+        h = list(self.shm_hdr) if (self.shm_hdr and len(self.shm_hdr) >= 36) else self._default_hdr_list()
+        if 0 <= idx < len(h):
+            h[idx] = val
+            self.shm_hdr = tuple(h)
+            self._hdr_edit_seq = self._live_data_seq
+            self._hdr_edit_until = time.monotonic() + 0.60
 
     def _local_set_step(self, scene, pad, step, vel=None, roll=None, chance=None, micro=None, pitch=None, filt=None):
         sc = int(scene) & 7
@@ -3564,6 +3602,8 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             wave_i = (wf & 7) % len(LFO_WAVES)
             is_sync = bool(wf & 16)
             rate_v = float(pinfo[22 + li]) if pinfo else (1.5 if li == 0 else 4.0)
+            if p == self.last_synced_pad and self.drag_info is None:
+                rate_v = self._zval("pad_lfo%d_rate" % (li + 1), rate_v)
             col_hi, col_fill = lfo_cols[li]
             if is_sync:
                 t = max(0.0, min(1.0, math.log(max(0.05, rate_v) / 0.05) / math.log(400.0)))
@@ -3595,6 +3635,8 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             src_i = int(pinfo[24 + sl]) if pinfo else 0
             dst_i = int(pinfo[28 + sl]) if pinfo else 0
             amt_v = float(pinfo[32 + sl]) if pinfo else 0.0
+            if sl in (0, 1) and p == self.last_synced_pad and self.drag_info is None:
+                amt_v = self._zval("pad_mod%d_amt" % (sl + 1), amt_v)
             active = (src_i > 0 and dst_i > 0 and abs(amt_v) > 0.5)
 
             s_col = "#74c0fc" if src_i in (1, 2) else ("#66d9e8" if src_i == 3 else ("#da77f2" if src_i == 4 else ("#ffd43b" if src_i == 5 else "#888896")))
@@ -3662,6 +3704,8 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         wave_i = (wf & 7) % len(LFO_WAVES)
         is_sync = bool(wf & 16)
         rate_v = float(pinfo[22 + li]) if pinfo else (1.5 if li == 0 else 4.0)
+        if p == self.last_synced_pad and self.drag_info is None:
+            rate_v = self._zval("pad_lfo%d_rate" % (li + 1), rate_v)
 
         mx = max(10, int(w * 0.05))
         my = max(top_h + 6, int(h * 0.12))
@@ -4352,9 +4396,10 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
 
             if action == "slice_sens":
                 sx0, sx1 = arg
-                self.drag_info = ("slice_sens", (sx0, sx1), y, 0)
                 t = max(0.0, min(1.0, (x - sx0) / max(1.0, sx1 - sx0)))
-                self.slice_sens = int(round(t * 20.0)) * 5
+                nv = int(round(t * 20.0)) * 5
+                self.slice_sens = nv
+                self.drag_info = ("slice_sens", [sx0, sx1, nv], y, 0)
                 self.refresh_gui()
                 return
 
@@ -4378,13 +4423,14 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             if action == "pad_link_mode":
                 p_i, nmode = arg
                 self._send_cmd(CMD_SET_MOD_AMT, a=5, b=p_i, c=3, val=nmode)
+                self._local_set_pad_field(p_i, 39, int(nmode))
                 self.refresh_gui()
                 return
 
             if action == "pad_link_target":
                 p_i, lx0, lx1 = arg
-                self.drag_info = ("pad_link_target", (p_i, lx0, lx1), y, 0)
-                self._apply_pad_link_target(p_i, lx0, lx1, x)
+                tgt = self._apply_pad_link_target(p_i, lx0, lx1, x)
+                self.drag_info = ("pad_link_target", [p_i, lx0, lx1, tgt], y, 0)
                 self.refresh_gui()
                 return
 
@@ -4539,8 +4585,8 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
 
             if action == "quant_slider":
                 qx0, qx1 = arg
-                self.drag_info = ("quant_slider", (qx0, qx1), y, 0)
-                self._apply_quant_slider(qx0, qx1, x)
+                q = self._apply_quant_slider(qx0, qx1, x)
+                self.drag_info = ("quant_slider", [qx0, qx1, q], y, 0)
                 self.refresh_gui()
                 return
 
@@ -4566,7 +4612,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                 return
 
             if action == "bpm_drag":
-                self.drag_info = ("bpm", None, y, arg)
+                self.drag_info = ("bpm", [int(round(arg))], y, arg)
                 return
 
             if action == "seq_sel_pad":
@@ -4772,15 +4818,15 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
 
             if action == "flt_slider":
                 cmd_op, vmax, step, sx0, sx1 = arg
-                self.drag_info = ("flt_slider", arg, y, 0)
-                self._apply_flt_slider(cmd_op, vmax, step, sx0, sx1, x)
+                fv = self._apply_flt_slider(cmd_op, vmax, step, sx0, sx1, x)
+                self.drag_info = ("flt_slider", [cmd_op, vmax, step, sx0, sx1, fv], y, 0)
                 self.refresh_gui()
                 return
 
             if action == "aux_slider":
                 sym, vmin, vmax, ax0, ax1 = arg
-                self.drag_info = ("aux_slider", arg, y, 0)
-                self._apply_aux_slider(sym, vmin, vmax, ax0, ax1, x)
+                av = self._apply_aux_slider(sym, vmin, vmax, ax0, ax1, x)
+                self.drag_info = ("aux_slider", [sym, vmin, vmax, ax0, ax1, av], y, 0)
                 self.refresh_gui()
                 return
 
@@ -4804,22 +4850,22 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
 
             if action == "lfo_sync_slider":
                 li, p_i, sx0, sx1 = arg
-                self.drag_info = ("lfo_sync_slider", arg, y, 0)
-                self._apply_lfo_sync_slider(li, p_i, sx0, sx1, x)
+                sv = self._apply_lfo_sync_slider(li, p_i, sx0, sx1, x)
+                self.drag_info = ("lfo_sync_slider", [li, p_i, sx0, sx1, sv], y, 0)
                 self.refresh_gui()
                 return
 
             if action == "lfo_wave_slider":
                 li, p_i, wx0, wx1 = arg
-                self.drag_info = ("lfo_wave_slider", arg, y, 0)
-                self._apply_lfo_wave_slider(li, p_i, wx0, wx1, x)
+                wv = self._apply_lfo_wave_slider(li, p_i, wx0, wx1, x)
+                self.drag_info = ("lfo_wave_slider", [li, p_i, wx0, wx1, wv], y, 0)
                 self.refresh_gui()
                 return
 
             if action == "lfo_rate":
                 li, p_i, rx0, rx1, is_sync = arg
-                self.drag_info = ("lfo_rate", arg, y, 0)
-                self._apply_lfo_rate(li, p_i, rx0, rx1, x, is_sync)
+                v200 = self._apply_lfo_rate(li, p_i, rx0, rx1, x, is_sync)
+                self.drag_info = ("lfo_rate", [li, p_i, rx0, rx1, is_sync, v200], y, 0)
                 self.refresh_gui()
                 return
 
@@ -4828,6 +4874,8 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                 if nsrc > 0 and dst_i == 0:
                     dst_i = 2  # default to Decay when turning on a fresh slot!
                 self._send_cmd(CMD_SET_MOD_SD, a=sl, b=p_i, c=nsrc, val=dst_i)
+                self._local_set_pad_field(p_i, 24 + sl, int(nsrc))
+                self._local_set_pad_field(p_i, 28 + sl, int(dst_i))
                 self.refresh_gui()
                 return
 
@@ -4836,6 +4884,8 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                 if ndst > 0 and src_i == 0:
                     src_i = 1  # default to Vel when picking a destination on an Off slot!
                 self._send_cmd(CMD_SET_MOD_SD, a=sl, b=p_i, c=src_i, val=ndst)
+                self._local_set_pad_field(p_i, 24 + sl, int(src_i))
+                self._local_set_pad_field(p_i, 28 + sl, int(ndst))
                 self.refresh_gui()
                 return
 
@@ -4843,26 +4893,39 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                 sl, p_i, ax0, ax1 = arg
                 tap_key = ("mod_amt", sl, p_i)
                 if self.last_tap[0] == tap_key and (now - self.last_tap[1]) < 0.35:
-                    self._send_cmd(CMD_SET_MOD_AMT, a=sl, b=p_i, val=100)
-                    if sl in (0, 1):
-                        self._zset("pad_mod%d_amt" % (sl + 1), 0.0)
+                    self._local_set_pad_field(p_i, 32 + sl, 0.0)
+                    if sl in (0, 1) and p_i == self.sel_pad and p_i == self.last_synced_pad:
+                        if not self._zset("pad_mod%d_amt" % (sl + 1), 0.0):
+                            self._send_cmd(CMD_SET_MOD_AMT, a=sl, b=p_i, val=100)
+                    else:
+                        self._send_cmd(CMD_SET_MOD_AMT, a=sl, b=p_i, val=100)
+                        if sl in (0, 1):
+                            self._zset("pad_mod%d_amt" % (sl + 1), 0.0)
                     self.last_tap = (None, 0.0)
                     self.refresh_gui()
                     return
                 self.last_tap = (tap_key, now)
-                self.drag_info = ("mod_amt", [sl, p_i, ax0, ax1, -999], y, 0)
-                self._apply_mod_amt(sl, p_i, ax0, ax1, x)
+                amt = self._apply_mod_amt(sl, p_i, ax0, ax1, x)
+                self.drag_info = ("mod_amt", [sl, p_i, ax0, ax1, amt], y, 0)
                 self.refresh_gui()
                 return
 
     def _apply_lfo_sync_slider(self, li, p_i, sx0, sx1, x):
         is_sync = 1 if x >= (sx0 + sx1) * 0.5 else 0
         self._send_cmd(CMD_SET_LFO, a=li, b=p_i, c=2, val=is_sync)
+        cur_wf = int(self.pads_data[p_i][20 + li]) if (self.pads_data and 0 <= p_i < len(self.pads_data)) else (0 if li == 0 else 1)
+        new_wf = (cur_wf | 16) if is_sync else (cur_wf & ~16)
+        self._local_set_pad_field(p_i, 20 + li, new_wf)
+        return is_sync
 
     def _apply_lfo_wave_slider(self, li, p_i, wx0, wx1, x):
         t = max(0.0, min(0.9999, (x - wx0) / max(1.0, wx1 - wx0)))
         wi = int(t * len(LFO_WAVES))
         self._send_cmd(CMD_SET_LFO, a=li, b=p_i, c=0, val=wi)
+        cur_wf = int(self.pads_data[p_i][20 + li]) if (self.pads_data and 0 <= p_i < len(self.pads_data)) else (0 if li == 0 else 1)
+        new_wf = (cur_wf & 16) | (wi & 7)
+        self._local_set_pad_field(p_i, 20 + li, new_wf)
+        return wi
 
     def _apply_lfo_rate(self, li, p_i, rx0, rx1, x, is_sync=False):
         t = max(0.0, min(1.0, (x - rx0) / max(1.0, rx1 - rx0)))
@@ -4870,17 +4933,28 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             nd = len(LFO_SYNC_DIVS) - 1
             t = round(t * nd) / float(nd)
         v200 = int(round(t * 200.0))
-        hz = 0.05 * (400.0 ** (v200 / 200.0))
-        self._send_cmd(CMD_SET_LFO, a=li, b=p_i, c=1, val=v200)
-        self._zset("pad_lfo%d_rate" % (li + 1), round(hz, 3))
+        hz = round(0.05 * (400.0 ** (v200 / 200.0)), 3)
+        self._local_set_pad_field(p_i, 22 + li, float(hz))
+        if p_i == self.sel_pad and p_i == self.last_synced_pad:
+            if not self._zset("pad_lfo%d_rate" % (li + 1), hz):
+                self._send_cmd(CMD_SET_LFO, a=li, b=p_i, c=1, val=v200)
+        else:
+            self._send_cmd(CMD_SET_LFO, a=li, b=p_i, c=1, val=v200)
+            self._zset("pad_lfo%d_rate" % (li + 1), hz)
+        return v200
 
     def _apply_mod_amt(self, sl, p_i, ax0, ax1, x):
         t = max(0.0, min(1.0, (x - ax0) / max(1.0, ax1 - ax0)))
         amt = int(round((t * 200.0 - 100.0) / 5.0)) * 5
         amt = max(-100, min(100, amt))
-        self._send_cmd(CMD_SET_MOD_AMT, a=sl, b=p_i, val=amt + 100)
-        if sl in (0, 1):
-            self._zset("pad_mod%d_amt" % (sl + 1), float(amt))
+        self._local_set_pad_field(p_i, 32 + sl, float(amt))
+        if sl in (0, 1) and p_i == self.sel_pad and p_i == self.last_synced_pad:
+            if not self._zset("pad_mod%d_amt" % (sl + 1), float(amt)):
+                self._send_cmd(CMD_SET_MOD_AMT, a=sl, b=p_i, val=amt + 100)
+        else:
+            self._send_cmd(CMD_SET_MOD_AMT, a=sl, b=p_i, val=amt + 100)
+            if sl in (0, 1):
+                self._zset("pad_mod%d_amt" % (sl + 1), float(amt))
         return amt
 
     def _apply_aux_slider(self, sym, vmin, vmax, ax0, ax1, x):
@@ -4890,6 +4964,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         val = float(round(raw / step) * step)
         val = max(vmin, min(vmax, val))
         self._zset(sym, val)
+        return val
 
     def _apply_flt_slider(self, cmd_op, vmax, step, sx0, sx1, x):
         t = max(0.0, min(1.0, (x - sx0) / max(1.0, sx1 - sx0)))
@@ -4897,6 +4972,13 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         val = int(round(t * nsteps)) * step
         val = max(0, min(vmax, val))
         self._send_cmd(cmd_op, val=val)
+        if cmd_op == CMD_SET_RETRIG:
+            self._local_set_hdr_field(15, val)
+        elif cmd_op == CMD_SET_MINVEL:
+            self._local_set_hdr_field(16, val)
+        elif cmd_op == CMD_SET_XTALK:
+            self._local_set_hdr_field(17, val)
+        return val
 
     def _calc_steps_val(self, which, sl_x0, sl_x1, x):
         t = max(0.0, min(1.0, (x - sl_x0) / max(1.0, sl_x1 - sl_x0)))
@@ -4916,9 +4998,13 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
     def _apply_wave_trim(self, which, wx0, wx1, x):
         pct = max(0.0, min(100.0, ((x - wx0) / max(1.0, wx1 - wx0)) * 100.0))
         if which == "start":
-            self._zset("pad_start", round(min(99.0, pct), 1))
+            val = round(min(99.0, pct), 1)
+            self._zset("pad_start", val)
+            return val
         else:
-            self._zset("pad_end", int(round(max(1.0, pct))))
+            val = int(round(max(1.0, pct)))
+            self._zset("pad_end", val)
+            return val
 
     def _cancel_wave_hold(self):
         if self._wave_hold_after is not None:
@@ -4974,6 +5060,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             tgt = 0 if t < 0.08 else (tgt + 1 if tgt < 16 else tgt - 1)
         tgt = max(0, min(16, tgt))
         self._send_cmd(CMD_SET_MOD_AMT, a=5, b=p_i, c=2, val=tgt)
+        self._local_set_pad_field(p_i, 38, tgt)
         return tgt
 
     def _apply_euclid_hits(self, p_i, plen, ex0, ex1, x):
@@ -4995,6 +5082,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         t = max(0.0, min(1.0, (x - cx0) / max(1.0, cx1 - cx0)))
         cl = max(1, min(8, 1 + int(round(t * 7.0))))
         self._send_cmd(CMD_SET_MOD_AMT, a=6, c=7, val=cl)
+        self._local_set_hdr_field(26, cl)
         return cl
 
     def _apply_sample_seg(self, sym, count, sx0, sx1, x):
@@ -5009,6 +5097,8 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         t = max(0.0, min(1.0, (x - qx0) / max(1.0, qx1 - qx0)))
         q = int(round(t * 20.0)) * 5  # clean 5% steps: 0, 5, 10 .. 100%
         self._send_cmd(CMD_SET_QUANT, val=q)
+        self._local_set_hdr_field(12, q)
+        return q
 
     def _cancel_step_hold(self):
         if self._step_hold_after is not None:
@@ -5133,6 +5223,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
 
     def _refresh_drag(self):
         now = time.monotonic()
+        self._last_param_ts = now
         if now - self._last_drag_draw < 0.033:
             return
         self._last_drag_draw = now
@@ -5236,15 +5327,25 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                 self._refresh_drag()
             return
         if kind == "slice_sens":
-            sx0, sx1 = arg
+            sx0, sx1, last_s = arg
             t = max(0.0, min(1.0, (event.x - sx0) / max(1.0, sx1 - sx0)))
-            self.slice_sens = int(round(t * 20.0)) * 5
-            self._refresh_drag()
+            nv = int(round(t * 20.0)) * 5
+            if nv != last_s:
+                arg[2] = nv
+                self.slice_sens = nv
+                self._refresh_drag()
             return
         if kind == "pad_link_target":
-            p_i, lx0, lx1 = arg
-            self._apply_pad_link_target(p_i, lx0, lx1, event.x)
-            self._refresh_drag()
+            p_i, lx0, lx1, last_t = arg
+            t = max(0.0, min(1.0, (event.x - lx0) / max(1.0, lx1 - lx0)))
+            tgt = int(round(t * 16.0))
+            if tgt == p_i + 1:
+                tgt = 0 if t < 0.08 else (tgt + 1 if tgt < 16 else tgt - 1)
+            tgt = max(0, min(16, tgt))
+            if tgt != last_t:
+                arg[3] = tgt
+                self._apply_pad_link_target(p_i, lx0, lx1, event.x)
+                self._refresh_drag()
             return
         if kind == "euclid_hits":
             p_i, plen, ex0, ex1, last_h = arg
@@ -5274,34 +5375,62 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                 self._refresh_drag()
             return
         if kind == "quant_slider":
-            qx0, qx1 = arg
-            self._apply_quant_slider(qx0, qx1, event.x)
-            self._refresh_drag()
+            qx0, qx1, last_q = arg
+            t = max(0.0, min(1.0, (event.x - qx0) / max(1.0, qx1 - qx0)))
+            q = int(round(t * 20.0)) * 5
+            if q != last_q:
+                arg[2] = q
+                self._apply_quant_slider(qx0, qx1, event.x)
+                self._refresh_drag()
             return
         if kind == "flt_slider":
-            cmd_op, vmax, step, sx0, sx1 = arg
-            self._apply_flt_slider(cmd_op, vmax, step, sx0, sx1, event.x)
-            self._refresh_drag()
+            cmd_op, vmax, step, sx0, sx1, last_v = arg
+            t = max(0.0, min(1.0, (event.x - sx0) / max(1.0, sx1 - sx0)))
+            nsteps = max(1, vmax // step)
+            nv = max(0, min(vmax, int(round(t * nsteps)) * step))
+            if nv != last_v:
+                arg[5] = nv
+                self._apply_flt_slider(cmd_op, vmax, step, sx0, sx1, event.x)
+                self._refresh_drag()
             return
         if kind == "aux_slider":
-            sym, vmin, vmax, ax0, ax1 = arg
-            self._apply_aux_slider(sym, vmin, vmax, ax0, ax1, event.x)
-            self._refresh_drag()
+            sym, vmin, vmax, ax0, ax1, last_v = arg
+            t = max(0.0, min(1.0, (event.x - ax0) / max(1.0, ax1 - ax0)))
+            step = 10.0 if (vmax - vmin) > 100.0 else 5.0
+            nv = max(vmin, min(vmax, float(round((vmin + t * (vmax - vmin)) / step) * step)))
+            if nv != last_v:
+                arg[5] = nv
+                self._apply_aux_slider(sym, vmin, vmax, ax0, ax1, event.x)
+                self._refresh_drag()
             return
         if kind == "lfo_sync_slider":
-            li, p_i, sx0, sx1 = arg
-            self._apply_lfo_sync_slider(li, p_i, sx0, sx1, event.x)
-            self._refresh_drag()
+            li, p_i, sx0, sx1, last_s = arg
+            is_sync = 1 if event.x >= (sx0 + sx1) * 0.5 else 0
+            if is_sync != last_s:
+                arg[4] = is_sync
+                self._apply_lfo_sync_slider(li, p_i, sx0, sx1, event.x)
+                self._refresh_drag()
             return
         if kind == "lfo_wave_slider":
-            li, p_i, wx0, wx1 = arg
-            self._apply_lfo_wave_slider(li, p_i, wx0, wx1, event.x)
-            self._refresh_drag()
+            li, p_i, wx0, wx1, last_w = arg
+            t = max(0.0, min(0.9999, (event.x - wx0) / max(1.0, wx1 - wx0)))
+            wi = int(t * len(LFO_WAVES))
+            if wi != last_w:
+                arg[4] = wi
+                self._apply_lfo_wave_slider(li, p_i, wx0, wx1, event.x)
+                self._refresh_drag()
             return
         if kind == "lfo_rate":
-            li, p_i, rx0, rx1, is_sync = arg
-            self._apply_lfo_rate(li, p_i, rx0, rx1, event.x, is_sync)
-            self._refresh_drag()
+            li, p_i, rx0, rx1, is_sync, last_v = arg
+            t = max(0.0, min(1.0, (event.x - rx0) / max(1.0, rx1 - rx0)))
+            if is_sync:
+                nd = len(LFO_SYNC_DIVS) - 1
+                t = round(t * nd) / float(nd)
+            v200 = int(round(t * 200.0))
+            if v200 != last_v:
+                arg[5] = v200
+                self._apply_lfo_rate(li, p_i, rx0, rx1, event.x, is_sync)
+                self._refresh_drag()
             return
         if kind == "mod_amt":
             sl, p_i, ax0, ax1, last_a = arg
@@ -5329,17 +5458,21 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             pad_i, which, wx0, wx1, x0, hy0 = arg
             if abs(event.x - x0) >= 8:
                 self._cancel_wave_hold()
-                self.drag_info = ("wave_trim", (pad_i, which, wx0, wx1), hy0, 0)
-                self._apply_wave_trim(which, wx0, wx1, event.x)
+                wv = self._apply_wave_trim(which, wx0, wx1, event.x)
+                self.drag_info = ("wave_trim", [pad_i, which, wx0, wx1, wv], hy0, 0)
                 self.refresh_gui()
             elif abs(event.y - hy0) > 18:
                 self._cancel_wave_hold()
                 self.drag_info = None
             return
         if kind == "wave_trim":
-            _pad_i, which, wx0, wx1 = arg
-            self._apply_wave_trim(which, wx0, wx1, event.x)
-            self._refresh_drag()
+            _pad_i, which, wx0, wx1, last_v = arg
+            pct = max(0.0, min(100.0, ((event.x - wx0) / max(1.0, wx1 - wx0)) * 100.0))
+            nv = round(min(99.0, pct), 1) if which == "start" else int(round(max(1.0, pct)))
+            if nv != last_v:
+                arg[4] = nv
+                self._apply_wave_trim(which, wx0, wx1, event.x)
+                self._refresh_drag()
             return
         if kind == "sample_slider":
             sym, vmin, vmax, step, sx0, sx1, last_v = arg
@@ -5392,8 +5525,10 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         self.last_tap = (None, 0.0)
         if kind == "bpm":
             nbpm = max(40, min(240, int(round(start_val + dy * 0.5))))
-            self._zset("seq_bpm", nbpm)
-            self._refresh_drag()
+            if nbpm != arg[0]:
+                arg[0] = nbpm
+                self._zset("seq_bpm", nbpm)
+                self._refresh_drag()
 
     def _on_release(self, event):
         self._cancel_step_hold()
