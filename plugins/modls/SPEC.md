@@ -3,8 +3,10 @@
 This step changes the update lifecycle and idle frame handling. The LV2 URI,
 symbols, ports, DSP, factory presets and existing gestures remain compatible.
 
-- The host owns `update()`, monitor requests and visibility checks. Do not pause
-  monitor requests during knob turns or draw through a private update path.
+- `update()` respects widget/screen visibility (`shown` / `zyngui_control.shown`)
+  and throttles Jalv `get_monitors()` IPC to ~10 Hz (100 ms) normally and ~4 Hz
+  (250 ms) while encoders are actively turned or touch-dragged, redrawing
+  parameter changes immediately without blocking on monitor IPC.
 - Sample peak holds and the 40-point LFO trail about every 100 ms from existing
   LV2 output monitors. Touch redraws use cached telemetry and do not add samples.
 - Redraw controller changes immediately using the latest telemetry. Skip all

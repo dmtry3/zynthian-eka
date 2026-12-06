@@ -24,8 +24,9 @@
 # widget moves the knobs to the values the plugin shows for the selected stream (outputs sel, cur_*). It waits
 # until the plugin's "sel" matches the Stream knob, so it never copies the values of the previous stream.
 #
-# The host owns monitor/update scheduling. Header, profile and markers reuse canvas items;
-# only host refreshes sample the level profile, at the buffer's column cadence.
+# update() respects visibility and throttles Jalv monitor IPC (10 Hz idle, 4 Hz during knob turns),
+# redrawing parameter changes immediately without blocking on monitor IPC. Header, profile and markers
+# reuse canvas items; only monitor refreshes sample the level profile, at the buffer's column cadence.
 import logging
 import math
 import time
@@ -36,6 +37,10 @@ from zyngui import zynthian_gui_config
 from zyngui import zynthian_widget_base
 
 MULTI_INSTANCE = True
+
+REFRESH_SEC = 0.10
+KNOB_ACTIVE_HOLD_SEC = 0.30
+KNOB_MONITOR_SEC = 0.25
 
 STREAMS = 3
 POOL = 48                       # GX_POOL in grain_fx.h
@@ -105,6 +110,9 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
         self.sync_pending = True        # move the Grain/Flow/Out knobs to the selected stream when the plugin is ready
         self.last_stream = None
         self.last_loads = None
+        self._last_monitor_ts = 0.0
+        self._last_param_ts = 0.0
+        self._last_update_params = None
         self.widget_canvas = tkinter.Canvas(self, highlightthickness=0, relief='flat',
                                             bg=zynthian_gui_config.color_bg)
         self.widget_canvas.grid(sticky='news')
@@ -147,6 +155,48 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
         for item in (*self.lfo_dots, self.env_bar, self.env_meter):
             self._coord_cache.pop(item, None)
             self._config_cache.pop(item, None)
+
+    def _read_param_snapshot(self):
+        proc = self.processor
+        if proc is None:
+            return None
+        ctrls = getattr(proc, "controllers_dict", None)
+        if not ctrls:
+            return None
+        return tuple(z.value for z in ctrls.values())
+
+    def update(self):
+        if not getattr(self, "shown", True):
+            return
+        zc = getattr(self, "zyngui_control", None)
+        if zc is not None and not getattr(zc, "shown", True):
+            return
+        if self.processor is None:
+            return
+
+        now = time.monotonic()
+        snap = self._read_param_snapshot()
+        params_changed = (snap != self._last_update_params)
+        if params_changed:
+            self._last_update_params = snap
+            self._last_param_ts = now
+
+        knob_active = (now - self._last_param_ts) < KNOB_ACTIVE_HOLD_SEC
+        interval = KNOB_MONITOR_SEC if knob_active else REFRESH_SEC
+
+        if self._last_monitor_ts <= 0.0 or (now - self._last_monitor_ts) >= interval:
+            self._last_monitor_ts = now
+            super().update()
+            self._last_update_params = self._read_param_snapshot()
+        elif params_changed and self.drawn is not None:
+            # Fast incremental redraw without blocking on Jalv monitor IPC
+            self.refresh_gui(sample_telemetry=False)
+
+    def set_processor(self, processor):
+        super().set_processor(processor)
+        self._last_monitor_ts = 0.0
+        self._last_param_ts = 0.0
+        self._last_update_params = None
 
     def on_size(self, event):
         if not super().on_size(event):
@@ -479,6 +529,8 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
         mid, half = (y0 + y1) / 2.0, (y1 - y0) / 2.0 - 6
         gw = max(3, (x1 - x0) // 120)
         gh = max(4, (y1 - y0) // 20)
+        hw = gw // 2
+        hh = gh // 2
         c = self.widget_canvas
         mons = self.monitors or {}
         for i, item in enumerate(self.grain_items):
@@ -491,9 +543,9 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
             pkey = "grain_pitch%d" % (i + 1)
             pitch = self._mon(pkey) if pkey in mons else self._zval("s%d_pitch" % (s + 1), 0)
             pitch = min(max(pitch, -MAX_PITCH), MAX_PITCH)
-            x = self._x_of(back)
-            y = mid - pitch / MAX_PITCH * half
-            self._coords(item, x - gw / 2, y - gh / 2, x + gw / 2, y + gh / 2)
+            x = int(round(self._x_of(back)))
+            y = int(round(mid - pitch / MAX_PITCH * half))
+            self._coords(item, x - hw, y - hh, x - hw + gw, y - hh + gh)
             self._configure(item, fill=STREAM_COLORS[s], state="normal")
 
     def _draw_bottom(self):

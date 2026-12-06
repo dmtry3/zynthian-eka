@@ -3,7 +3,10 @@
 This step updates rendering and lifecycle handling. Preserve the LV2 URI, symbols,
 DSP, presets, eight tabs, knob-page links and existing touch controls.
 
-- The host owns `update()`, monitor requests and visibility. No extra polling loop.
+- `update()` respects widget/screen visibility (`shown` / `zyngui_control.shown`)
+  and throttles Jalv `get_monitors()` IPC to ~10 Hz (100 ms) normally and ~4 Hz
+  (250 ms) while encoders are actively turned, redrawing parameter changes
+  immediately without blocking on monitor IPC. No extra polling loop.
 - Retain parameter-dependent drawing layers and live items until resize/tab change.
   Reuse each layer's ordered items; hide unused mode variants and restore them when
   needed. Keep variants with different shapes/options separate, and preserve draw

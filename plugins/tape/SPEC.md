@@ -11,10 +11,15 @@ sessions, gestures and the six-track/512-column waveform with eight layer colour
   Sum, overdub, recording and individual layers retain all signed 8-bit extrema.
 - A separate hidden transient `#peak_page` patch parameter selects track, waveform
   and page. Do not add it to musical State or shift existing parameter indices.
-- The widget follows host refresh/visibility. Copy and validate monitor packets,
-  assemble only matching captures, prioritise recording/overdub and sum previews,
-  and fetch layer colours progressively. Completed unchanged waves send no requests.
-  Large sets of layer waveforms take longer to acquire; audio is independent of UI.
+- The widget respects widget/screen visibility (`shown` / `zyngui_control.shown`)
+  and throttles Jalv `get_monitors()` IPC to ~10 Hz (100 ms) normally and ~4 Hz
+  (250 ms) while encoders are actively turned (redrawing parameter changes
+  immediately without blocking on monitor IPC), while keeping fast polling (25 ms)
+  during active peak-page acquisition or live recording/overdubbing. Copy and
+  validate monitor packets, assemble only matching captures, prioritise
+  recording/overdub and sum previews, and fetch layer colours progressively.
+  Completed unchanged waves send no requests. Large sets of layer waveforms take
+  longer to acquire; audio is independent of UI.
 - Keep retained Canvas/image rendering. Hide/change/destroy cancel touch holds,
   finish owned momentary commands and reject stale callbacks. No polling timer,
   file access, mappings or threads in the widget.

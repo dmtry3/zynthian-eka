@@ -3,7 +3,10 @@
 This step updates rendering and deferred page binding. Preserve the LV2 URI,
 symbols, DSP, presets, scene banks, display name and legacy widget class alias.
 
-- The host owns `update()`, monitor requests and visibility. No extra polling loop.
+- `update()` respects widget/screen visibility (`shown` / `zyngui_control.shown`)
+  and throttles Jalv `get_monitors()` IPC to ~10 Hz (100 ms) normally and ~4 Hz
+  (250 ms) while encoders are actively turned, redrawing parameter changes
+  immediately without blocking on monitor IPC. No extra polling loop.
 - Retain existing canvas items. Cache coordinates/options and the raised voice;
   static frames make no Canvas calls. Rebuild only when size, map view or the time
   horizon changes. Cache Tone response calculation separately from telemetry.

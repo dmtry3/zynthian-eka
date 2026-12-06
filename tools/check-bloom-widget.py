@@ -283,17 +283,20 @@ viz=proc.engine.viz
 def tick():
     clock[0]+=.032
     w.update()
+def poll_tick():
+    clock[0]+=.11
+    w.update()
 def open_view(view):
-    control.screen_info=None;w.last_group=None;w.view=view;tick()
+    control.screen_info=None;w.last_group=None;w.view=view;poll_tick()
 for width,height in ((800,480),(560,380),(480,240),(800,300)):
  w.width,w.height=width,height
  for view in ("steps","roll","play","scale"):
     open_view(view)
-    for _ in range(70):tick()
+    for _ in range(70):poll_tick()
     canvas.calls.clear();polls=w.ipc_polls
     for _ in range(10):tick()
     check(not canvas.calls,"Bloom static %s at %dx%d sends no Tk calls: %s" %(view,width,height,canvas.calls[:5]))
-    check(w.ipc_polls==polls+10,"Bloom inherits visible host polling")
+    check(2<=w.ipc_polls-polls<=4,"Bloom throttles visible monitor polling to ~10 Hz (got %d)" % (w.ipc_polls-polls))
     for repeat in range(2):
         canvas.calls.clear()
         for i in range(12):
@@ -301,13 +304,32 @@ for width,height in ((800,480),(560,380),(480,240),(800,300)):
             viz.clk=4000+i*240
             viz.held=[60,64,67]
             viz.notes=[(k*240,k*240+120,60+k%4,100) for k in range(16)]
-            viz.write();tick()
+            viz.write();poll_tick()
         if repeat:check("create" not in canvas.calls and "delete" not in canvas.calls,
             "Bloom moving %s view retains canvas items" % view)
+# Monitor IPC backoff during active knob turns and screen visibility guard.
+open_view("steps")
+for _ in range(5):poll_tick()
+polls=w.ipc_polls;canvas.calls.clear()
+ctl["prob1"].value=42
+tick()
+check(w.ipc_polls==polls,"Bloom knob move redraws without immediate monitor IPC")
+check(canvas.calls,"Bloom knob move redraws immediately during backoff")
+clock[0]+=0.12;w.update()
+check(w.ipc_polls==polls,"Bloom holds monitor IPC backoff (<250ms) while knob is active")
+clock[0]+=0.15;w.update()
+check(w.ipc_polls==polls+1,"Bloom resumes monitor IPC at ~4 Hz (250ms) during active knob turns")
+ctl["prob1"].value=100
+clock[0]+=0.35;w.update()
+polls=w.ipc_polls;canvas.calls.clear()
+control.shown=False
+clock[0]+=0.2;w.update()
+check(w.ipc_polls==polls and not canvas.calls,"Bloom hidden control screen skips monitor IPC and redraws")
+control.shown=True
 # Clock/history traffic must not rebuild unrelated views.
 for view in ("steps","play","scale"):
     open_view(view)
-    for _ in range(70):tick()
+    for _ in range(70):poll_tick()
     renders=[0]
     begin=w._begin_layer
     def counted_begin(tag):
@@ -316,14 +338,15 @@ for view in ("steps","play","scale"):
     w._begin_layer=counted_begin
     for _ in range(10):
         viz.clk+=20
-        tick()
+        poll_tick()
     w._begin_layer=begin
     check(renders[0]==0,"Bloom ignores unrelated roll-clock updates in %s" % view)
 open_view("scale")
 ctl["key"].value=12;ctl["scale"].value=1
 viz.held=[48,60,67]
 viz.notes=[(0,-1,73,100)];viz.clk=1000
-for _ in range(3):tick()
+for _ in range(3):
+    clock[0]+=.3;w.update()
 check(w._scale_data==([48,60,67],1),"Bloom Scale follows held keys and live sounding pitch")
 check(ctl["roll_cursor"].value==-1,"Bloom Scale uses the live tail without history backfill")
 
@@ -365,12 +388,12 @@ ctl["density"].value=17
 w.hide()
 check(ctl["density"].value==17 and ctl["dynamics"].value==50,"Bloom preserves externally changed XY axis")
 # No timer or mapping exists; actual transport/Latch comes from output monitors.
-w.show();tick()
+w.show();poll_tick()
 ctl["latch"].value=1
-tick()
+clock[0]+=.3;w.update()
 proc.engine.latch_stopped=True
 viz.epoch=viz.epoch%15+1
-tick()
+clock[0]+=.3;w.update()
 check(ctl["latch"].value==0,"Bloom reflects DSP Latch release on a host tick")
 ctl["latch"].value=1
 # The old stop packet can remain in the asynchronous dictionary for one tick.
@@ -389,7 +412,7 @@ w=W.zynthian_widget_eka_bloom(control)
 w.set_processor(proc)
 w.view="roll"
 viz.clk=7000;viz.held=list(range(32));viz.notes=[(i*10,i*10+5,40+i%32,100) for i in range(600)]
-for _ in range(75):tick()
+for _ in range(75):poll_tick()
 check(w._roll_data is not None and len(w._roll_data[3])==512,"Bloom backfills all 512 history entries")
 check(w._roll_data[2]==list(range(32)),"Bloom retains all 32 held notes")
 check(not w.jobs,"Bloom backfill runs only on host refreshes")
@@ -400,7 +423,7 @@ check(w._read_viz()==last,"Bloom keeps last complete frame on a torn reply")
 w.monitors.update(roll_a=-1.0,roll_b=-1.0)
 check(w._read_viz()==last,"Bloom rejects busy publication guards")
 viz.epoch=viz.epoch%15+1;viz.notes=[(0,100,72,80)];viz.clk=500
-for _ in range(5):tick()
+for _ in range(5):poll_tick()
 check(len(w._roll_data[3])==1 and w._roll_data[3][0][2]==72,"Bloom timeline reset discards old history")
 import ast
 tree=ast.parse(open(os.path.join(ROOT,"ui/zynthian_widget_eka_bloom.py")).read())
@@ -442,23 +465,23 @@ if os.environ.get("EKA_BLOOM_NATIVE_SERVER"):
     try:
         proc.engine.get_monitors_dict=native_reply
         w=W.zynthian_widget_eka_bloom(control);w.set_processor(proc);w.view="roll"
-        for _ in range(75):tick()
+        for _ in range(75):poll_tick()
         check(w._roll_data[2]==list(range(32)) and len(w._roll_data[3])==512,"native C snapshot decodes all held/history data")
         notes=w._roll_data[3]
         check(all(abs(note[0]-(88+i)*10)<.01 and note[2]==40+(88+i)%32 for i,note in enumerate(notes)),
               "native C timestamps/pitches survive paging exactly")
-        command("wrap0");tick();before=w._roll_data[0]
-        command("wrap1");tick()
+        command("wrap0");poll_tick();before=w._roll_data[0]
+        command("wrap1");poll_tick()
         check(abs(w._roll_data[0]-before-25)<.01,"native clock wrapping stays continuous")
         command("reset")
-        for _ in range(5):tick()
+        for _ in range(5):poll_tick()
         check(len(w._roll_data[3])==8,"native restart clears old history")
         command("meter16")
-        for _ in range(5):tick()
+        for _ in range(5):poll_tick()
         check(w._roll_data[1]==16 and all(abs(n[0]-i*10)<.05 for i,n in enumerate(w._roll_data[3])),
               "native jalv-format floats preserve note starts in 16-beat meter")
         command("empty")
-        for _ in range(5):tick()
+        for _ in range(5):poll_tick()
         check(w._roll_data[2]==[] and w._roll_data[3]==[],"native empty history creates no phantom notes")
     finally:
         server.stdin.close();server.wait(timeout=10);server.stdout.close()

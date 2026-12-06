@@ -3,6 +3,7 @@
 """Eka Weave-4: selected-voice controllers and a lightweight stereo map."""
 import logging
 import math
+import time
 import tkinter
 import tkinter.font
 
@@ -11,6 +12,9 @@ from zyngui import zynthian_widget_base
 from zyngine.zynthian_controller import zynthian_controller
 
 MULTI_INSTANCE = True
+REFRESH_SEC = 0.10
+KNOB_ACTIVE_HOLD_SEC = 0.30
+KNOB_MONITOR_SEC = 0.25
 COLOURS = ("#4dabf7", "#ffd43b", "#ff8787", "#b197fc")
 DIM = "#505050"
 GRID = "#303030"
@@ -34,6 +38,7 @@ SCENE_PARAMS += tuple("%s%d" % (kind, voice) for voice in range(1, 5)
 SCENE_PARAMS += tuple("%s%d" % (kind, voice) for voice in range(1, 5)
                       for kind in ("hpf", "lpf", "tone_on", "tone_res", "hpf_slope", "lpf_slope", "hpf_res_on", "lpf_res_on"))
 SCENE_PARAMS += ("scale_tonic", "scale_mode", "degree1", "degree2", "degree3", "degree4", "glide")
+SCENE_PARAMS_SET = frozenset(SCENE_PARAMS)
 PAGES = ("Harmony", "Voice", "Time", "Character", "Tone", "Output", "Scenes")
 DIV_NAMES = ("1/64", "1/32T", "1/64.", "1/32", "1/16T", "1/32.", "1/16",
              "1/8T", "1/16.", "1/8", "1/4T", "1/8.", "1/4", "1/2T", "1/4.",
@@ -63,6 +68,10 @@ class zynthian_widget_eka_weave4(zynthian_widget_base.zynthian_widget_base):
         self.scene_message = ""
         self.virtual = {}
         self.controller_source = None
+        self._bind_key = None
+        self._last_monitor_ts = 0.0
+        self._last_param_ts = 0.0
+        self._last_update_params = None
         self.pages_queued = False
         self.page_job = None
         self.pending_page = None
@@ -73,6 +82,40 @@ class zynthian_widget_eka_weave4(zynthian_widget_base.zynthian_widget_base):
         self.widget_canvas.bind("<ButtonPress-1>", self._on_press)
         self.widget_canvas.bind("<ButtonRelease-1>", self._on_release)
 
+    def _read_param_snapshot(self):
+        proc = self.processor
+        if proc is None:
+            return None
+        ctrls = getattr(proc, "controllers_dict", None)
+        if not ctrls:
+            return None
+        return tuple(c.value for c in ctrls.values())
+
+    def update(self):
+        if not getattr(self, "shown", True):
+            return
+        zc = getattr(self, "zyngui_control", None)
+        if zc is not None and not getattr(zc, "shown", True):
+            return
+        if self.processor is None:
+            return
+
+        now = time.monotonic()
+        snap = self._read_param_snapshot()
+        params_changed = (snap != self._last_update_params)
+        if params_changed:
+            self._last_update_params = snap
+            self._last_param_ts = now
+
+        knob_active = (now - self._last_param_ts) < KNOB_ACTIVE_HOLD_SEC
+        interval = KNOB_MONITOR_SEC if knob_active else REFRESH_SEC
+
+        if self._last_monitor_ts <= 0.0 or (now - self._last_monitor_ts) >= interval:
+            self._last_monitor_ts = now
+            super().update()
+        elif params_changed or self.pages_queued:
+            self.refresh_gui()
+
     def set_processor(self, processor):
         if self.processor is not processor:
             self._cancel_page_job()
@@ -80,6 +123,10 @@ class zynthian_widget_eka_weave4(zynthian_widget_base.zynthian_widget_base):
             self.pending_page = None
             self.press = None
             self._arm_store(False)
+            self._bind_key = None
+        self._last_monitor_ts = 0.0
+        self._last_param_ts = 0.0
+        self._last_update_params = None
         super().set_processor(processor)
         self._bind_pages()
 
@@ -136,7 +183,7 @@ class zynthian_widget_eka_weave4(zynthian_widget_base.zynthian_widget_base):
 
     def _controller(self, symbol):
         scene = self._scene()
-        if scene and symbol in SCENE_PARAMS:
+        if scene and symbol in SCENE_PARAMS_SET:
             symbol = "scene_%s_%s" % ("abcd"[scene], symbol)
         return self.processor.controllers_dict.get(symbol)
 
@@ -383,45 +430,58 @@ class zynthian_widget_eka_weave4(zynthian_widget_base.zynthian_widget_base):
         if not self._ready():
             return
         raw = self.processor.controllers_dict
-        controllers = {s: self._controller(s) for s in raw}
         source = (id(self.processor), id(raw["pitch"]), id(raw["enable1"]))
         if source != self.controller_source:
             self.controller_source = source
+            self._bind_key = None
             self._make_virtual()
         self._sync_virtual()
+        scene = self._scene()
         voice = self._selected()
-        pitch = (self.virtual[("octave", voice)] if self._value("mode") >= .5
-                 else controllers[PITCH[voice]])
-        if self._scale_mode() and "degree%d" % (voice + 1) in controllers:
-            pitch = controllers["degree%d" % (voice + 1)]
-        delay_symbol = ("division%d" if self._value("sync%d" % (voice + 1)) >= .5
-                        else "delay_ms%d") % (voice + 1)
-        pages = {
-            "Harmony": [controllers[s] for s in
-                        (("mode", "scale_tonic", "scale_mode", "dry") if self._scale_mode() and "scale_tonic" in controllers
-                         else ("mode", "midi_input_channel", "tracking_profile", "dry")
-                         if self._midi_mode() and "midi_input_channel" in controllers
-                         else ("mode", "chord", "voicing", "dry") if self._value("mode") >= .5
-                         else ("mode", PITCH[voice], LEVEL[voice], "dry"))],
-            "Voice": [pitch, controllers[LEVEL[voice]], controllers["pan%d" % (voice + 1)],
-                      self.virtual[("on", voice)]],
-            "Time": [controllers[delay_symbol], controllers["feedback%d" % (voice + 1)],
-                     controllers["sync%d" % (voice + 1)]],
-            "Character": [controllers["%s%d" % (kind, voice + 1)]
-                          for kind in ("fine", "humanize", "human_speed")] + [controllers["glide"]],
-            "Tone": [controllers["%s%d" % (kind, voice + 1)]
-                     for kind in ("hpf", "lpf", "tone_res", "tone_on")],
-            "Output": [controllers[s] for s in ("master", "dry_timing", "voice_timing", "width")],
-            "Scenes": [controllers["scene"], self.virtual["prev_scene"], self.virtual["next_scene"], self.virtual["store_scene"]],
-        }
-        changed = self.processor.ctrl_screens_dict != pages
-        if changed:
-            previous = self._current_page()
-            self.processor.ctrl_screens_dict = pages
-            self.pending_page = requested or (previous if previous in pages else "Harmony")
-            self.processor.current_screen_index = list(pages).index(self.pending_page)
-        elif requested:
-            self.pending_page = requested
+        mode = self._value("mode")
+        mode_kind = 3 if mode >= 2.5 else 2 if mode >= 1.5 else 1 if mode >= .5 else 0
+        sync_on = self._value("sync%d" % (voice + 1)) >= .5
+        bind_key = (source, scene, voice, mode_kind, sync_on)
+        changed = False
+        if bind_key != self._bind_key or requested is not None or not self.processor.ctrl_screens_dict:
+            self._bind_key = bind_key
+            ctl = self._controller
+            pitch = (self.virtual[("octave", voice)] if mode_kind >= 1
+                     else ctl(PITCH[voice]))
+            if mode_kind == 3:
+                deg = ctl("degree%d" % (voice + 1))
+                if deg is not None:
+                    pitch = deg
+            delay_symbol = ("division%d" if sync_on else "delay_ms%d") % (voice + 1)
+            if mode_kind == 3 and ctl("scale_tonic") is not None:
+                harmony_syms = ("mode", "scale_tonic", "scale_mode", "dry")
+            elif mode_kind == 2 and ctl("midi_input_channel") is not None:
+                harmony_syms = ("mode", "midi_input_channel", "tracking_profile", "dry")
+            elif mode_kind >= 1:
+                harmony_syms = ("mode", "chord", "voicing", "dry")
+            else:
+                harmony_syms = ("mode", PITCH[voice], LEVEL[voice], "dry")
+            pages = {
+                "Harmony": [ctl(s) for s in harmony_syms],
+                "Voice": [pitch, ctl(LEVEL[voice]), ctl("pan%d" % (voice + 1)),
+                          self.virtual[("on", voice)]],
+                "Time": [ctl(delay_symbol), ctl("feedback%d" % (voice + 1)),
+                         ctl("sync%d" % (voice + 1))],
+                "Character": [ctl("%s%d" % (kind, voice + 1))
+                              for kind in ("fine", "humanize", "human_speed")] + [ctl("glide")],
+                "Tone": [ctl("%s%d" % (kind, voice + 1))
+                         for kind in ("hpf", "lpf", "tone_res", "tone_on")],
+                "Output": [ctl(s) for s in ("master", "dry_timing", "voice_timing", "width")],
+                "Scenes": [ctl("scene"), self.virtual["prev_scene"], self.virtual["next_scene"], self.virtual["store_scene"]],
+            }
+            changed = self.processor.ctrl_screens_dict != pages
+            if changed:
+                previous = self._current_page()
+                self.processor.ctrl_screens_dict = pages
+                self.pending_page = requested or (previous if previous in pages else "Harmony")
+                self.processor.current_screen_index = list(pages).index(self.pending_page)
+            elif requested:
+                self.pending_page = requested
         missing = not any(title == "Voice" for _, title in self._page_rows())
         if (changed or requested or missing) and not self.pages_queued:
             self.pages_queued = True
@@ -937,14 +997,17 @@ class zynthian_widget_eka_weave4(zynthian_widget_base.zynthian_widget_base):
                                  fill="#000000" if focused else COLOURS[voice])
             box = self.boxes[card]
             meter = self._meter(peak)
-            self._coords(self.items["meter%d" % voice], box[2] - 8,
-                          box[3] - 4 - (box[3] - box[1] - 8) * meter, box[2] - 4, box[3] - 4)
+            self._coords(self.items["meter%d" % voice],
+                         int(round(box[2] - 8)),
+                         int(round(box[3] - 4 - (box[3] - box[1] - 8) * meter)),
+                         int(round(box[2] - 4)),
+                         int(round(box[3] - 4)))
             width_spread = max(0.0, min(1.0, self._value("width", 0) / 100.0))
             pan = max(-1, min(1, self._value("pan%d" % (voice + 1)) + width_spread * SPREAD_BASE[voice]))
-            x = self._time_x(self._delay_ms(voice)) if self.view == "time" else x0 + (pan + 1) / 2 * (x1 - x0)
-            y = self._time_y(voice) if self.view == "time" else self._y(interval)
+            x = int(round(self._time_x(self._delay_ms(voice)) if self.view == "time" else x0 + (pan + 1) / 2 * (x1 - x0)))
+            y = int(round(self._time_y(voice) if self.view == "time" else self._y(interval)))
             visible = self.view != "tone" and (available or (tail and self.view == "time"))
-            radius = 11 + 4 * meter
+            radius = int(round(11 + 4 * meter))
             circle, number, caption = self.markers[voice]
             self._coords(circle, x - radius, y - radius, x + radius, y + radius)
             self._configure(circle, outline=colour,
@@ -963,7 +1026,7 @@ class zynthian_widget_eka_weave4(zynthian_widget_base.zynthian_widget_base):
                 echo_ms = self._delay_ms(voice) * repeat
                 shown = self.view == "time" and visible and feedback > 0 and 0 < echo_ms <= self.time_span
                 if shown:
-                    echo_x = self._time_x(echo_ms)
+                    echo_x = int(round(self._time_x(echo_ms)))
                     self._coords(ghost, echo_x - 4, y - 4, echo_x + 4, y + 4)
                     self._configure(ghost, outline=self._echo_colour(colour, feedback ** (repeat - 1)),
                                          state="normal")

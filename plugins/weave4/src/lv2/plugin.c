@@ -63,7 +63,50 @@ typedef struct {
     double rate;
     int started;
     unsigned scene;
+    uint32_t meter_interval;
+    uint32_t meter_frames;
+    float acc_peaks[VOICES], acc_input_peak, acc_output_peak;
+    float cur_delay_actual[VOICES];
+    float cur_fine_actual[VOICES];
+    float cur_time_actual[VOICES];
+    float cur_interval[VOICES];
+    float last_out[PORT_COUNT];
+    uint8_t out_valid[PORT_COUNT];
+    int meter_published;
 } Plugin;
+static inline float quantize_step(float v, float inv_step) {
+    float q = roundf(v * inv_step) / inv_step;
+    return (q == 0.0f) ? 0.0f : q;
+}
+static inline void write_out(Plugin *p, unsigned port, float val) {
+    if (!p->ports[port]) return;
+    if (!p->out_valid[port] || p->last_out[port] != val) {
+        *p->ports[port] = val;
+        p->last_out[port] = val;
+        p->out_valid[port] = 1;
+    }
+}
+static void reset_meter_accum(Plugin *p) {
+    p->meter_frames = 0;
+    for (unsigned v = 0; v < VOICES; ++v) p->acc_peaks[v] = 0.0f;
+    p->acc_input_peak = 0.0f;
+    p->acc_output_peak = 0.0f;
+}
+static void publish_telemetry(Plugin *p) {
+    for (unsigned v = 0; v < VOICES; ++v) {
+        write_out(p, PEAK1 + v, quantize_step(p->acc_peaks[v], 200.0f));
+        write_out(p, EKA_FINE_ACTUAL + v, quantize_step(p->cur_fine_actual[v], 10.0f));
+        write_out(p, EKA_TIME_ACTUAL + v, quantize_step(p->cur_time_actual[v], 10.0f));
+        write_out(p, DELAY_ACTUAL1 + v, quantize_step(p->cur_delay_actual[v], 1000.0f));
+        write_out(p, INTERVAL1 + v, quantize_step(p->cur_interval[v], 100.0f));
+    }
+    write_out(p, INPUT_PEAK, quantize_step(p->acc_input_peak, 200.0f));
+    write_out(p, OUTPUT_PEAK, quantize_step(p->acc_output_peak, 200.0f));
+    write_out(p, BPM, quantize_step((float)p->tempo.bpm, 10.0f));
+    write_out(p, EKA_INPUT_NOTE, p->input_note < 0.0f ? -1.0f : quantize_step(p->input_note, 100.0f));
+    write_out(p, EKA_CONFIDENCE, quantize_step(p->confidence, 200.0f));
+    write_out(p, EKA_INPUT_HZ, quantize_step(p->input_hz, 10.0f));
+}
 static float value(const Plugin *p, unsigned port, float fallback, float low, float high) {
     if (p->scene && port >= EKA_SCALE_BASE && port < EKA_SCALE_BASE + EKA_SCALE_SIZE) {
         port = EKA_SCALE_BANK + (p->scene - 1) * EKA_SCALE_SIZE + port - EKA_SCALE_BASE;
@@ -126,10 +169,19 @@ static LV2_Handle instantiate(const LV2_Descriptor *d, double rate, const char *
     p->pan_smoothing = (float)(1 - exp(-1 / (rate * .010)));
     p->lim_env = LIM_CEILING;
     p->lim_release = (float)exp(-1.0 / (rate * .080));
+    long interval = lround(rate * 0.04);
+    p->meter_interval = (interval > 1) ? (uint32_t)interval : 1u;
+    p->meter_published = 0;
+    p->input_note = -1.0f;
+    reset_meter_accum(p);
     return p;
 }
 static void connect_port(LV2_Handle instance, uint32_t port, void *data) {
-    if (port < PORT_COUNT) ((Plugin *)instance)->ports[port] = data;
+    Plugin *p = (Plugin *)instance;
+    if (port < PORT_COUNT) {
+        if (p->ports[port] != data) p->out_valid[port] = 0;
+        p->ports[port] = data;
+    }
 }
 static void activate(LV2_Handle instance) {
     Plugin *p = instance;
@@ -141,13 +193,23 @@ static void activate(LV2_Handle instance) {
         eka_tone_reset(&p->tone[v], p->rate);
         p->pan[v] = 0;
         p->level[v] = p->monitor_gain[v] = 0;
+        p->cur_delay_actual[v] = 0.0f;
+        p->cur_fine_actual[v] = 0.0f;
+        p->cur_time_actual[v] = 0.0f;
+        p->cur_interval[v] = 0.0f;
     }
     p->master = 1;
     p->tempo = (EkaTempo){120, 4, 4, 0};
     p->input_peak = p->output_peak = 0;
+    p->input_note = -1.0f;
+    p->confidence = 0.0f;
+    p->input_hz = 0.0f;
     p->lim_env = LIM_CEILING;
     for (unsigned v = 0; v < VOICES; ++v) p->peaks[v] = 0;
     p->started = 0;
+    p->meter_published = 0;
+    reset_meter_accum(p);
+    memset(p->out_valid, 0, sizeof(p->out_valid));
     eka_leading_reset(&p->leading);
     eka_tracker_reset(p->tracker); eka_midi_reset(&p->midi); eka_scale_reset(&p->scale);
     p->clock = 0; p->tracking_epoch = UINT64_MAX; p->tracking_mode = 0; p->tracking_dirty = 1;
@@ -190,13 +252,10 @@ static void tracking_update(Plugin *p) {
         if (tracked && target >= 0 && shift >= -24.65f && shift <= 24.65f) {
             p->tracked_pitch[v] = fminf(24, fmaxf(-24, shift)); p->tracked_valid |= 1u << v;
         }
-        if (p->ports[EKA_MIDI_NOTE + v]) *p->ports[EKA_MIDI_NOTE + v] = scale_mode ? -1 : target;
-        if (p->ports[EKA_TARGET_NOTE + v]) *p->ports[EKA_TARGET_NOTE + v] = target < 0 ? -1 : sounding;
+        write_out(p, EKA_MIDI_NOTE + v, scale_mode ? -1.0f : target);
+        write_out(p, EKA_TARGET_NOTE + v, target < 0 ? -1.0f : sounding);
     }
-    if (p->ports[EKA_INPUT_NOTE]) *p->ports[EKA_INPUT_NOTE] = p->input_note;
-    if (p->ports[EKA_CONFIDENCE]) *p->ports[EKA_CONFIDENCE] = p->confidence;
-    if (p->ports[EKA_INPUT_HZ]) *p->ports[EKA_INPUT_HZ] = p->input_hz;
-    if (p->ports[EKA_HELD_NOTES]) *p->ports[EKA_HELD_NOTES] = scale_mode ? 0 : p->midi.count;
+    write_out(p, EKA_HELD_NOTES, scale_mode ? 0.0f : (float)p->midi.count);
 }
 static void run_span(Plugin *p, uint32_t base, uint32_t n) {
     unsigned count = (unsigned)lroundf(value(p, COUNT, 1, 0, 4));
@@ -284,8 +343,7 @@ static void run_span(Plugin *p, uint32_t base, uint32_t n) {
                                            p->tempo.beats_per_bar, p->tempo.beat_unit);
         }
         eka_delay_set(p->delay[v], milliseconds, value(p, time_port + 1, 0, 0, 90) / 100);
-        if (p->ports[DELAY_ACTUAL1 + v])
-            *p->ports[DELAY_ACTUAL1 + v] = (float)eka_delay_milliseconds(p->delay[v]);
+        p->cur_delay_actual[v] = (float)eka_delay_milliseconds(p->delay[v]);
         unsigned delay = eka_pitch_latency(p->dsp[v]);
         /* On/Solo controls do not erase canonical voice settings. */
         if ((on || audible) && delay > latency) latency = delay;
@@ -377,26 +435,28 @@ static void run_span(Plugin *p, uint32_t base, uint32_t n) {
     float release = (float)exp(-(double)n / (p->rate * .15));
     for (unsigned v = 0; v < VOICES; ++v) {
         p->peaks[v] = fmaxf(block_peaks[v], p->peaks[v] * release);
-        if (p->ports[EKA_FINE_ACTUAL + v])
-            *p->ports[EKA_FINE_ACTUAL + v] = eka_pitch_fine_actual(p->dsp[v]);
-        if (p->ports[EKA_TIME_ACTUAL + v])
-            *p->ports[EKA_TIME_ACTUAL + v] = eka_pitch_time_actual(p->dsp[v]);
-        if (p->ports[INTERVAL1 + v]) *p->ports[INTERVAL1 + v] = pitch[v];
-        if (p->ports[PEAK1 + v]) *p->ports[PEAK1 + v] = p->peaks[v];
+        if (p->peaks[v] < 1e-4f) p->peaks[v] = 0.0f;
+        if (p->peaks[v] > p->acc_peaks[v]) p->acc_peaks[v] = p->peaks[v];
+        p->cur_fine_actual[v] = eka_pitch_fine_actual(p->dsp[v]);
+        p->cur_time_actual[v] = eka_pitch_time_actual(p->dsp[v]);
+        p->cur_interval[v] = pitch[v];
+        if (mode < 2)
+            write_out(p, INTERVAL1 + v, quantize_step(pitch[v], 100.0f));
     }
     p->input_peak = fmaxf(input_peak, p->input_peak * release);
+    if (p->input_peak < 1e-4f) p->input_peak = 0.0f;
+    if (p->input_peak > p->acc_input_peak) p->acc_input_peak = p->input_peak;
     p->output_peak = fmaxf(p->bypass_mix >= 1 ? input_peak : output_peak, p->output_peak * release);
-    if (p->ports[ENABLED_MASK]) *p->ports[ENABLED_MASK] = enabled_mask;
-    if (p->ports[AVAILABLE_MASK]) *p->ports[AVAILABLE_MASK] = available_mask;
-    if (p->ports[INPUT_PEAK]) *p->ports[INPUT_PEAK] = p->input_peak;
-    if (p->ports[OUTPUT_PEAK]) *p->ports[OUTPUT_PEAK] = p->output_peak;
-    if (p->ports[EKA_SAMPLE_RATE]) *p->ports[EKA_SAMPLE_RATE] = (float)p->rate;
-    if (p->ports[BPM]) *p->ports[BPM] = (float)p->tempo.bpm;
-    if (p->ports[TEMPO_HOST]) *p->ports[TEMPO_HOST] = p->tempo.from_host;
-    if (p->ports[BEATS_PER_BAR]) *p->ports[BEATS_PER_BAR] = (float)p->tempo.beats_per_bar;
-    if (p->ports[BEAT_UNIT]) *p->ports[BEAT_UNIT] = (float)p->tempo.beat_unit;
+    if (p->output_peak < 1e-4f) p->output_peak = 0.0f;
+    if (p->output_peak > p->acc_output_peak) p->acc_output_peak = p->output_peak;
+    write_out(p, ENABLED_MASK, (float)enabled_mask);
+    write_out(p, AVAILABLE_MASK, (float)available_mask);
+    write_out(p, EKA_SAMPLE_RATE, (float)p->rate);
+    write_out(p, TEMPO_HOST, (float)p->tempo.from_host);
+    write_out(p, BEATS_PER_BAR, (float)p->tempo.beats_per_bar);
+    write_out(p, BEAT_UNIT, (float)p->tempo.beat_unit);
     if (n) p->started = 1;
-    if (p->ports[LATENCY]) *p->ports[LATENCY] = aligned_dry && p->bypass_mix < 1 ? latency : 0;
+    write_out(p, LATENCY, (float)(aligned_dry && p->bypass_mix < 1 ? latency : 0));
 }
 static void run_audio(Plugin *p, uint32_t base, uint32_t n) {
     if (!p->tracking_mode) { run_span(p, base, n); p->clock += n; return; }
@@ -418,8 +478,8 @@ static void run(LV2_Handle instance, uint32_t n) {
         if (value(p, EKA_SCENE_READY + b - 1, 0, 0, 1) >= .5f) mask |= 1u << b;
     unsigned wanted = (unsigned)lroundf(value(p, EKA_SCENE_SELECT, 0, 0, 3));
     p->scene = mask & (1u << wanted) ? wanted : 0;
-    if (p->ports[EKA_SCENE_ACTIVE]) *p->ports[EKA_SCENE_ACTIVE] = p->scene;
-    if (p->ports[EKA_SCENE_MASK]) *p->ports[EKA_SCENE_MASK] = mask;
+    write_out(p, EKA_SCENE_ACTIVE, (float)p->scene);
+    write_out(p, EKA_SCENE_MASK, (float)mask);
     unsigned mode = (unsigned)lroundf(value(p, MODE, 0, 0, 3));
     unsigned profile = (unsigned)lroundf(value(p, EKA_TRACKING_PROFILE, 0, 0, 3));
     unsigned channel = (unsigned)lroundf(value(p, EKA_MIDI_CHANNEL, 0, 0, 16));
@@ -432,13 +492,13 @@ static void run(LV2_Handle instance, uint32_t n) {
     p->tracked_mode = mode;
     p->tracking_mode = mode >= 2; p->profile = profile; p->midi_channel = channel;
     if (!p->tracking_mode) {
-        if (p->ports[EKA_INPUT_NOTE]) *p->ports[EKA_INPUT_NOTE] = -1;
-        if (p->ports[EKA_CONFIDENCE]) *p->ports[EKA_CONFIDENCE] = 0;
-        if (p->ports[EKA_INPUT_HZ]) *p->ports[EKA_INPUT_HZ] = 0;
-        if (p->ports[EKA_HELD_NOTES]) *p->ports[EKA_HELD_NOTES] = 0;
+        p->input_note = -1.0f;
+        p->confidence = 0.0f;
+        p->input_hz = 0.0f;
+        write_out(p, EKA_HELD_NOTES, 0.0f);
         for (unsigned v = 0; v < VOICES; ++v) {
-            if (p->ports[EKA_MIDI_NOTE + v]) *p->ports[EKA_MIDI_NOTE + v] = -1;
-            if (p->ports[EKA_TARGET_NOTE + v]) *p->ports[EKA_TARGET_NOTE + v] = -1;
+            write_out(p, EKA_MIDI_NOTE + v, -1.0f);
+            write_out(p, EKA_TARGET_NOTE + v, -1.0f);
         }
     }
     const LV2_Atom_Sequence *sequence = (const LV2_Atom_Sequence *)p->ports[CONTROL];
@@ -476,6 +536,12 @@ static void run(LV2_Handle instance, uint32_t n) {
         eka_midi_reset(&p->midi); p->tracking_dirty = 1;
     }
     run_audio(p, processed, n - processed);
+    p->meter_frames += n;
+    if (!p->meter_published || n == 0 || p->meter_frames >= p->meter_interval) {
+        publish_telemetry(p);
+        p->meter_published = 1;
+        reset_meter_accum(p);
+    }
 }
 static void cleanup(LV2_Handle instance) {
     Plugin *p = instance;

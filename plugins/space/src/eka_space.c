@@ -94,11 +94,38 @@ typedef struct {
     const float             *ctrl[PORT_IN_PEAK];
     float                   *out_ctrl[10];
 
+    uint32_t                 meter_interval;
+    uint32_t                 meter_frames;
+    float                    acc_in_db;
+    float                    acc_out_db;
+    float                    acc_mid_db;
+    float                    acc_side_db;
+    float                    last_out[10];
+    int                      meter_published;
+
     SpaceURIDs               urids;
     double                   host_bpm;
     SpaceCore                core;
     SpaceParams              params;
 } EkaSpace;
+
+static inline float quantize_tenth(float v) {
+    float q = roundf(v * 10.0f) * 0.1f;
+    return (q == 0.0f) ? 0.0f : q;
+}
+
+static inline float quantize_hundredth(float v) {
+    float q = roundf(v * 100.0f) * 0.01f;
+    return (q == 0.0f) ? 0.0f : q;
+}
+
+static void reset_meter_accum(EkaSpace *self) {
+    self->meter_frames = 0;
+    self->acc_in_db    = -60.0f;
+    self->acc_out_db   = -60.0f;
+    self->acc_mid_db   = -60.0f;
+    self->acc_side_db  = -60.0f;
+}
 
 static inline float read_port(const float *ptr, float fallback) {
     if (!ptr) return fallback;
@@ -182,6 +209,10 @@ static LV2_Handle instantiate(const LV2_Descriptor *descriptor,
         free(self);
         return NULL;
     }
+    long interval = lround(rate * 0.04);
+    self->meter_interval = (interval > 1) ? (uint32_t)interval : 1u;
+    self->meter_published = 0;
+    reset_meter_accum(self);
     return (LV2_Handle)self;
 }
 
@@ -209,7 +240,11 @@ static void connect_port(LV2_Handle instance, uint32_t port, void *data) {
 
 static void activate(LV2_Handle instance) {
     EkaSpace *self = (EkaSpace *)instance;
-    if (self) space_core_reset(&self->core);
+    if (self) {
+        space_core_reset(&self->core);
+        self->meter_published = 0;
+        reset_meter_accum(self);
+    }
 }
 
 static void run(LV2_Handle instance, uint32_t nframes) {
@@ -253,16 +288,34 @@ static void run(LV2_Handle instance, uint32_t nframes) {
 
     space_core_process(&self->core, p, self->in_l, self->in_r, self->out_l, self->out_r, nframes);
 
-    if (self->out_ctrl[0]) *self->out_ctrl[0] = self->core.meters.in_peak_db;
-    if (self->out_ctrl[1]) *self->out_ctrl[1] = self->core.meters.out_peak_db;
-    if (self->out_ctrl[2]) *self->out_ctrl[2] = self->core.meters.mid_db;
-    if (self->out_ctrl[3]) *self->out_ctrl[3] = self->core.meters.side_db;
-    if (self->out_ctrl[4]) *self->out_ctrl[4] = self->core.meters.corr;
-    if (self->out_ctrl[5]) *self->out_ctrl[5] = self->core.meters.balance;
-    if (self->out_ctrl[6]) *self->out_ctrl[6] = self->core.meters.eff_pan_pct;
-    if (self->out_ctrl[7]) *self->out_ctrl[7] = self->core.meters.eff_width_pct;
-    if (self->out_ctrl[8]) *self->out_ctrl[8] = self->core.meters.eff_depth_pct;
-    if (self->out_ctrl[9]) *self->out_ctrl[9] = self->core.meters.host_bpm;
+    if (self->core.meters.in_peak_db  > self->acc_in_db)   self->acc_in_db   = self->core.meters.in_peak_db;
+    if (self->core.meters.out_peak_db > self->acc_out_db)  self->acc_out_db  = self->core.meters.out_peak_db;
+    if (self->core.meters.mid_db      > self->acc_mid_db)  self->acc_mid_db  = self->core.meters.mid_db;
+    if (self->core.meters.side_db     > self->acc_side_db) self->acc_side_db = self->core.meters.side_db;
+    self->meter_frames += nframes;
+
+    if (!self->meter_published || self->meter_frames >= self->meter_interval) {
+        float vals[10] = {
+            quantize_tenth(self->acc_in_db),
+            quantize_tenth(self->acc_out_db),
+            quantize_tenth(self->acc_mid_db),
+            quantize_tenth(self->acc_side_db),
+            quantize_hundredth(self->core.meters.corr),
+            quantize_hundredth(self->core.meters.balance),
+            quantize_hundredth(self->core.meters.eff_pan_pct),
+            quantize_hundredth(self->core.meters.eff_width_pct),
+            quantize_hundredth(self->core.meters.eff_depth_pct),
+            quantize_tenth(self->core.meters.host_bpm),
+        };
+        for (int k = 0; k < 10; ++k) {
+            if (self->out_ctrl[k] && (!self->meter_published || vals[k] != self->last_out[k])) {
+                *self->out_ctrl[k] = vals[k];
+                self->last_out[k] = vals[k];
+            }
+        }
+        self->meter_published = 1;
+        reset_meter_accum(self);
+    }
 }
 
 static void deactivate(LV2_Handle instance) {

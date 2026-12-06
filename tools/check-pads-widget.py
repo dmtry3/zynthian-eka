@@ -88,12 +88,16 @@ def main():
         def __init__(self, parent=None):
             self.width = 800
             self.height = 480
+            self.shown = True
             self.processor = types.SimpleNamespace(controllers_dict={}, engine=None, midi_chan=0)
             self.monitors = {}
-            self.zyngui_control = types.SimpleNamespace(list_data=[], screen_info=None, select=lambda i: None)
+            self.zyngui_control = types.SimpleNamespace(list_data=[], screen_info=None, select=lambda i: None, shown=True)
             self._after_seq = 0
             self._after_live = {}
-        def update(self): pass
+            self.super_update_calls = 0
+        def update(self):
+            self.super_update_calls += 1
+            self.refresh_gui()
         def on_size(self, ev): return True
         def after(self, ms, fn):
             self._after_seq += 1
@@ -118,8 +122,8 @@ def main():
     wmod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(wmod)
 
-    # No custom update() override or polling timer in widget
-    assert "update" not in wmod.zynthian_widget_eka_pads.__dict__, "Widget must inherit host update()"
+    # Custom update() provides Jalv monitor IPC backoff without background timers
+    assert "update" in wmod.zynthian_widget_eka_pads.__dict__, "Widget must define update() for monitor IPC backoff"
 
     w = wmod.zynthian_widget_eka_pads(None)
     assert len(w._after_live) == 0, "Widget must not schedule background timers on init"
@@ -197,10 +201,80 @@ def main():
     assert w._pending_export_scene is None
     assert ctrls["perf_stutter"].value == 0 and ctrls["perf_break"].value == 0 and ctrls["perf_throw"].value == 0
 
-    # set_processor resets view caches
+    # set_processor resets view caches and monitor backoff timestamps
     w.pad_peaks[0] = [(-0.5, 0.5)] * 256
+    w._last_monitor_ts = 123.0
+    w._last_param_ts = 120.0
+    w._last_update_params = (("perf_filter", 0),)
     w.set_processor(types.SimpleNamespace(controllers_dict=ctrls, engine=None, midi_chan=0))
     assert w.pad_peaks[0] is None and w._live_data_seq == 0
+    assert w._last_monitor_ts == 0.0 and w._last_param_ts == 0.0 and w._last_update_params is None
+
+    # 5. update() visibility guards, 10 Hz idle throttle, 4 Hz knob backoff, and fast paging (0.025 s)
+    clock = [100.0]
+    orig_time = wmod.time
+    wmod.time = types.SimpleNamespace(monotonic=lambda: clock[0])
+    try:
+        w.shown = True
+        w.zyngui_control.shown = True
+        w.tab = 0
+        w.monitors = {}
+        w.super_update_calls = 0
+
+        # Initial sync polls immediately
+        w.update()
+        assert w.super_update_calls == 1
+
+        # Idle synced polling is throttled to ~10 Hz (0.10 s), not 30 Hz
+        polls_before = w.super_update_calls
+        for _ in range(300):
+            clock[0] += 1.0 / 30.0
+            w.update()
+        idle_polls = w.super_update_calls - polls_before
+        assert 70 <= idle_polls <= 110, f"Expected ~75-100 idle polls over 10s, got {idle_polls}"
+
+        # Knob move during backoff redraws immediately without triggering immediate monitor IPC
+        clock[0] += 0.01
+        polls_before = w.super_update_calls
+        w.widget_canvas.reset_counts()
+        ctrls["perf_filter"].value = -40.0
+        w.update()
+        assert w.super_update_calls == polls_before, "Knob move should not trigger immediate monitor IPC"
+
+        # While turning knobs continuously, monitor IPC backs off to ~4 Hz (0.25 s)
+        polls_before = w.super_update_calls
+        for i in range(60):
+            clock[0] += 1.0 / 30.0
+            ctrls["perf_filter"].value = float(-40 + (i % 20))
+            w.update()
+        knob_polls = w.super_update_calls - polls_before
+        assert 6 <= knob_polls <= 10, f"Expected ~8 knob-active polls over 2s, got {knob_polls}"
+
+        # After knob hold expires (0.30 s), active paged view loading polls fast (0.025 s)
+        clock[0] += 0.35
+        w._live_data_seq = 5
+        w._hdr_synced_seq = 4
+        polls_before = w.super_update_calls
+        for _ in range(10):
+            clock[0] += 0.03
+            w.update()
+        paging_polls = w.super_update_calls - polls_before
+        assert paging_polls == 10, f"Expected fast polling every tick while paging, got {paging_polls}"
+
+        # Visibility guards block monitor IPC and redraws when hidden
+        w.shown = False
+        polls_before = w.super_update_calls
+        clock[0] += 1.0
+        w.update()
+        assert w.super_update_calls == polls_before
+        w.shown = True
+        w.zyngui_control.shown = False
+        clock[0] += 1.0
+        w.update()
+        assert w.super_update_calls == polls_before
+        w.zyngui_control.shown = True
+    finally:
+        wmod.time = orig_time
 
     w.destroy()
     assert len(w._after_live) == 0

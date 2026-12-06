@@ -287,6 +287,28 @@ typedef struct {
   uint32_t pad_wave_gen[EP_PADS];
   int view_dirty;
 
+  /* Discrete live output diff-gating */
+  int   live_published;
+  float last_out_sel_pad;
+  float last_out_seq_step;
+  float last_out_seq_scene;
+  float last_out_seq_pend;
+  float last_out_data_seq;
+  float last_out_wave_seq;
+  float last_out_hit_pack;
+  float last_out_live_flags;
+  float last_out_live_seq2;
+
+  /* Continuous telemetry throttling (~25 Hz) & quantization */
+  uint32_t meter_interval;
+  uint32_t meter_frames;
+  int      meter_published;
+  float    acc_lvl[EP_PADS];
+  float    last_out_lvl[EP_PADS];
+  float    last_out_playhead;
+  float    last_out_bar_phase;
+  float    last_out_bpm;
+
   double sr;
   uint64_t sample_clock;
   uint64_t last_pad_hit_sample[EP_PADS];
@@ -299,6 +321,25 @@ typedef struct {
 static uint32_t next_seq24(uint32_t v) {
   v = (v + 1u) & 0xFFFFFFu;
   return v ? v : 1u;
+}
+
+static inline float quantize_step(float v, float inv_step, float step) {
+  float q = roundf(v * inv_step) * step;
+  return (q == 0.0f) ? 0.0f : q;
+}
+
+static inline void write_if_changed(float* port, float* last, int published, float val) {
+  if (port && (!published || val != *last)) {
+    *port = val;
+    *last = val;
+  }
+}
+
+static void reset_meter_accum(EkaPads* P) {
+  P->meter_frames = 0;
+  for (int i = 0; i < EP_PADS; i++) {
+    P->acc_lvl[i] = 0.0f;
+  }
 }
 
 static void view_publish(EkaPads* P) {
@@ -350,12 +391,12 @@ static void view_publish(EkaPads* P) {
     P->view_dirty = 0;
   }
 
-  /* Always-live optional monitor outputs (0 paging latency) */
-  if (P->out_data_seq) *P->out_data_seq = (float)P->data_seq;
-  if (P->out_wave_seq) *P->out_wave_seq = (float)P->wave_seq;
+  /* Always-live optional discrete monitor outputs (0 paging latency, diff-gated) */
+  write_if_changed(P->out_data_seq, &P->last_out_data_seq, P->live_published, (float)P->data_seq);
+  write_if_changed(P->out_wave_seq, &P->last_out_wave_seq, P->live_published, (float)P->wave_seq);
   if (P->out_hit_pack) {
     uint32_t hp = (P->hit_seq & 0xFFFFFu) | (((uint32_t)(P->last_hit_pad & 0xF)) << 20);
-    *P->out_hit_pack = (float)hp;
+    write_if_changed(P->out_hit_pack, &P->last_out_hit_pack, P->live_published, (float)hp);
   }
   if (P->out_live_flags) {
     uint32_t fl = ((uint32_t)(P->core.seq.mode & 3)) |
@@ -367,7 +408,7 @@ static void view_publish(EkaPads* P) {
                   ((uint32_t)(P->core.play_mode & 3) << 18) |
                   ((uint32_t)(P->core.repeat_div & 7) << 20) |
                   ((uint32_t)(s->undo_avail ? 1 : 0) << 23);
-    *P->out_live_flags = (float)fl;
+    write_if_changed(P->out_live_flags, &P->last_out_live_flags, P->live_published, (float)fl);
   }
   if (P->out_live_seq2) {
     uint32_t fr = (uint32_t)((P->core.seq.fill_ret_scene + 1) & 0xF);
@@ -378,10 +419,8 @@ static void view_publish(EkaPads* P) {
                   ((uint32_t)(P->core.seq.chain_pos & 7) << 14) |
                   ((uint32_t)(P->core.seq.metro_mode & 3) << 17) |
                   ((uint32_t)(P->core.seq.countin_en ? 1 : 0) << 19);
-    *P->out_live_seq2 = (float)s2;
+    write_if_changed(P->out_live_seq2, &P->last_out_live_seq2, P->live_published, (float)s2);
   }
-  if (P->out_bpm)       *P->out_bpm       = (float)P->core.seq.bpm;
-  if (P->out_bar_phase) *P->out_bar_phase = (float)P->core.seq.bar_phase;
 
   /* Guarded paged payload */
   int any_paged = (P->out_view_a != NULL || P->out_view_b != NULL || P->out_view_req != NULL || P->out_view_meta != NULL);
@@ -1551,6 +1590,11 @@ static LV2_Handle instantiate(const LV2_Descriptor* d, double sr, const char* bu
   P->view_dirty = 1;
   P->restore_guard_samples = (uint32_t)(sr * 1.5);
   P->prev_perf_reso = 20.0f;
+  long interval = lround(sr * 0.04);
+  P->meter_interval = (interval > 1) ? (uint32_t)interval : 1u;
+  P->live_published = 0;
+  P->meter_published = 0;
+  reset_meter_accum(P);
   ep_core_init(&P->core, sr);
 
   for (int i = 0; features && features[i]; i++) {
@@ -1694,6 +1738,9 @@ static void activate(LV2_Handle h) {
   P->prev_perf_16lvl = 0.0f;
   P->restore_guard_samples = (uint32_t)(P->sr * 1.5);
   P->view_dirty = 1;
+  P->live_published = 0;
+  P->meter_published = 0;
+  reset_meter_accum(P);
 }
 
 static void run(LV2_Handle h, uint32_t nframes) {
@@ -2153,16 +2200,35 @@ static void run(LV2_Handle h, uint32_t nframes) {
                                ? (P->restore_guard_samples - nframes) : 0;
   }
 
-  if (P->out_sel_pad)   *P->out_sel_pad   = (float)P->sel_pad;
-  if (P->out_seq_step)  *P->out_seq_step  = (float)P->core.seq.cur_step;
-  if (P->out_seq_scene) *P->out_seq_scene = (float)P->core.seq.scene;
-  if (P->out_seq_pend)  *P->out_seq_pend  = (float)P->core.seq.pend_scene;
-  if (P->out_playhead)  *P->out_playhead  = P->core.sel_playhead;
+  view_publish(P);
+
+  /* Discrete live ports: immediate, diff-gated */
+  write_if_changed(P->out_sel_pad,   &P->last_out_sel_pad,   P->live_published, (float)P->sel_pad);
+  write_if_changed(P->out_seq_step,  &P->last_out_seq_step,  P->live_published, (float)P->core.seq.cur_step);
+  write_if_changed(P->out_seq_scene, &P->last_out_seq_scene, P->live_published, (float)P->core.seq.scene);
+  write_if_changed(P->out_seq_pend,  &P->last_out_seq_pend,  P->live_published, (float)P->core.seq.pend_scene);
+  P->live_published = 1;
+
+  /* Continuous telemetry ports: ~25 Hz throttled, max-accumulated, quantized & diff-gated */
   for (int i = 0; i < EP_PADS; i++) {
-    if (P->out_lvl[i]) *P->out_lvl[i] = P->core.activity[i];
+    if (P->core.activity[i] > P->acc_lvl[i]) P->acc_lvl[i] = P->core.activity[i];
+  }
+  P->meter_frames += nframes;
+  if (!P->meter_published || P->meter_frames >= P->meter_interval) {
+    for (int i = 0; i < EP_PADS; i++) {
+      float q = quantize_step(P->acc_lvl[i], 100.0f, 0.01f);
+      write_if_changed(P->out_lvl[i], &P->last_out_lvl[i], P->meter_published, q);
+    }
+    write_if_changed(P->out_playhead, &P->last_out_playhead, P->meter_published,
+                     quantize_step(P->core.sel_playhead, 200.0f, 0.005f));
+    write_if_changed(P->out_bar_phase, &P->last_out_bar_phase, P->meter_published,
+                     quantize_step((float)P->core.seq.bar_phase, 200.0f, 0.005f));
+    write_if_changed(P->out_bpm, &P->last_out_bpm, P->meter_published,
+                     quantize_step((float)P->core.seq.bpm, 10.0f, 0.1f));
+    P->meter_published = 1;
+    reset_meter_accum(P);
   }
 
-  view_publish(P);
   forge_notify_reports(P);
 }
 

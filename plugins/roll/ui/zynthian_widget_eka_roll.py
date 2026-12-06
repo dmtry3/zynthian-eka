@@ -14,6 +14,11 @@ from zyngui import zynthian_widget_base
 
 MULTI_INSTANCE = True
 
+REFRESH_SEC = 0.10
+KNOB_ACTIVE_HOLD_SEC = 0.30
+KNOB_MONITOR_SEC = 0.25
+TRANSFER_MONITOR_SEC = 0.025
+
 STATES = ["EMPTY", "ARM REC", "REC", "STOPPING", "PLAY", "OVERDUB", "STOP", "ARM PLAY"]
 COLORS = ["#808080", "#ff3030", "#ff3030", "#ff3030", "#30d030", "#ffb000", "#c0c0c0", "#30d030"]
 LAYER_COLORS = ["#ff6b6b", "#ffa94d", "#ffe066", "#69db7c", "#38d9a9", "#4dabf7", "#9775fa", "#f783ac"]
@@ -371,6 +376,9 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
         self._thumb_capture = None
         self._thumb_buf = bytearray()
         self.slot_thumbs = [None] * 16
+        self._last_monitor_ts = 0.0
+        self._last_param_ts = 0.0
+        self._last_update_params = None
 
     def _clear_transfer(self):
         self._view_pending = None
@@ -402,6 +410,9 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
             self._thumb_target_ver = 0
             self.slot_thumbs = [None] * 16
         super().set_processor(processor)
+        self._last_monitor_ts = 0.0
+        self._last_param_ts = 0.0
+        self._last_update_params = None
         if self.shown: ROLL_WIDGETS[getattr(processor, "id", None)] = self
 
     def show(self):
@@ -409,6 +420,7 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
         self._clear_transfer()
         self._cc_sequence = self._export_sequence = None
         self._frame_key = None
+        self._last_monitor_ts = 0.0
         ROLL_WIDGETS[getattr(self.processor, "id", None)] = self
 
     def hide(self):
@@ -1559,7 +1571,61 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
                 if delta > 63 or age < delta:
                     self._inject_cc(word & 15, (word >> 4) & 127, (word >> 11) & 127)
 
-    def refresh_gui(self):
+    def _read_param_snapshot(self):
+        proc = self.processor
+        if proc is None:
+            return None
+        ctrls = getattr(proc, "controllers_dict", None)
+        if not ctrls:
+            return None
+        return tuple(sorted(
+            (k, z.value) for k, z in list(ctrls.items())
+            if not k.startswith("ui_") and k != "view_page"
+        ))
+
+    def _transfer_in_flight(self):
+        return (
+            self._snapshot_next is not None
+            or self._thumb_next is not None
+            or (self._view_pending is not None and self._view_pending != -2)
+        )
+
+    def update(self):
+        if not getattr(self, "shown", True):
+            return
+        zc = getattr(self, "zyngui_control", None)
+        if zc is not None and not getattr(zc, "shown", True):
+            return
+        if self.processor is None:
+            return
+
+        now = time.monotonic()
+        snap = self._read_param_snapshot()
+        if self._last_update_params is None:
+            self._last_update_params = snap
+            params_changed = False
+        else:
+            params_changed = (snap != self._last_update_params)
+            if params_changed:
+                self._last_update_params = snap
+                self._last_param_ts = now
+
+        if self._transfer_in_flight():
+            interval = TRANSFER_MONITOR_SEC
+        else:
+            knob_active = (now - self._last_param_ts) < KNOB_ACTIVE_HOLD_SEC
+            interval = KNOB_MONITOR_SEC if knob_active else REFRESH_SEC
+
+        if self._last_monitor_ts <= 0.0 or (now - self._last_monitor_ts) >= interval:
+            self._last_monitor_ts = now
+            super().update()
+            self._last_update_params = self._read_param_snapshot()
+        elif params_changed or (self._undo_pulse_until is not None and now >= self._undo_pulse_until):
+            # Fast incremental redraw without blocking on Jalv monitor IPC
+            self.refresh_gui(poll_view=False)
+            self._last_update_params = self._read_param_snapshot()
+
+    def refresh_gui(self, poll_view=True):
         if not self.shown: return
         now = time.monotonic()
         if self._undo_pulse_until is not None and now >= self._undo_pulse_until:
@@ -1572,7 +1638,8 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
             try: self._sync_cc_ignore()
             except Exception: pass
         self._ui_put()
-        self._receive_view()
+        if poll_view:
+            self._receive_view()
         self._render()
 
     def _render_key(self):
@@ -1598,7 +1665,7 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
         if key == self._frame_key: return
         self._paint()
         self.widget_canvas.commit()
-        self._frame_key = self._render_key()
+        self._frame_key = key
 
     def _sync_lvel_for(self, idx):
         d = self.data

@@ -91,11 +91,46 @@ typedef struct {
   float face[NFACES];          /* Grain/Out/Flow knob values seen last */
   int face_seen;
   float loads;
+  uint32_t meter_interval;
+  uint32_t meter_frames;
+  float acc_peak;
+  float acc_record_peak;
+  float acc_env;
+  int meter_published;
+  float last_out[P_END];
+  unsigned char out_valid[P_END];
   GxParams params;
   GrainFx fx;
 } Plugin;
 
 static float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+static inline float quantize_step(float v, float step) {
+  float q = roundf(v / step) * step;
+  return q == 0.0f ? 0.0f : q;
+}
+
+static void reset_meter_accum(Plugin* P) {
+  P->meter_frames = 0;
+  P->acc_peak = 0.0f;
+  P->acc_record_peak = 0.0f;
+  P->acc_env = 0.0f;
+}
+
+static void reset_outputs(Plugin* P) {
+  P->meter_published = 0;
+  memset(P->out_valid, 0, sizeof P->out_valid);
+  reset_meter_accum(P);
+}
+
+static inline void write_port(Plugin* P, int idx, float val) {
+  if (!P->port[idx]) return;
+  if (!P->out_valid[idx] || P->last_out[idx] != val) {
+    *P->port[idx] = val;
+    P->last_out[idx] = val;
+    P->out_valid[idx] = 1;
+  }
+}
 
 static int q_index(int s, int v) { return s * Q_PER_STREAM + v; }       /* v = Q_ON, Q_FINE too */
 static int q_face(int s, int v) {
@@ -268,6 +303,9 @@ static LV2_Handle instantiate(const LV2_Descriptor* d, double rate, const char* 
   lv2_atom_forge_init(&P->forge, m);
   q_defaults(P);
   P->report_next = -1;
+  long interval = lround(rate * 0.04);
+  P->meter_interval = interval > 1 ? (uint32_t)interval : 1u;
+  reset_outputs(P);
   return P;
 }
 
@@ -280,6 +318,7 @@ static void activate(LV2_Handle h) {
   Plugin* P = (Plugin*)h;
   gx_reset(&P->fx);
   P->face_seen = 0;
+  reset_outputs(P);
 }
 
 static int q_by_urid(Plugin* P, LV2_URID u) {
@@ -386,39 +425,50 @@ static void run(LV2_Handle h, uint32_t n) {
   gx_process(&P->fx, &P->params, P->port[P_IN_L], P->port[P_IN_R], P->port[P_OUT_L], P->port[P_OUT_R], n);
   write_notify(P);
 
-  if (P->port[P_PEAK]) *P->port[P_PEAK] = P->fx.in_peak;
-  if (P->port[P_ACTIVE]) *P->port[P_ACTIVE] = (float)gx_active(&P->fx);
-  if (P->port[P_LOADS]) *P->port[P_LOADS] = P->loads;
-  if (P->port[P_MIN_OFFSET])
-    *P->port[P_MIN_OFFSET] = gx_min_offset_ms(&P->fx, &P->params, P->sel);
-  for (int l = 0; l < GX_LFOS; l++)
-    if (P->port[P_LFO0 + l]) *P->port[P_LFO0 + l] = P->fx.lfo_v[l];
-  if (P->port[P_ENV]) *P->port[P_ENV] = P->fx.env_v;
-  if (P->port[P_FREEZE_PHASE]) *P->port[P_FREEZE_PHASE] = P->fx.freeze_loop && !P->fx.frozen
-      ? (float)((double)P->fx.hold_phase / P->fx.hold_period) : -1.0f;
-  if (P->port[P_RECORD_PEAK]) *P->port[P_RECORD_PEAK] = P->fx.record_peak;
-  if (P->port[P_BPM]) *P->port[P_BPM] = P->fx.bpm;
+  /* Discrete state ports: update immediately when changed (diff-gated). */
+  write_port(P, P_ACTIVE, (float)gx_active(&P->fx));
+  write_port(P, P_LOADS, P->loads);
+  write_port(P, P_MIN_OFFSET, quantize_step(gx_min_offset_ms(&P->fx, &P->params, P->sel), 0.1f));
+  write_port(P, P_BPM, quantize_step(P->fx.bpm, 0.1f));
   const GxStream* cs = &P->params.s[P->sel];
-  if (P->port[P_RATE_DIV]) *P->port[P_RATE_DIV] = P->params.sync ? (float)gx_snap_div(cs->rate_ms, P->fx.bpm) : -1.0f;
-  if (P->port[P_OFFSET_DIV])
-    *P->port[P_OFFSET_DIV] = P->params.sync ? (float)gx_snap_div(cs->offset_ms, P->fx.bpm) : -1.0f;
-  if (P->port[P_SEL]) *P->port[P_SEL] = (float)(P->sel + 1);
+  write_port(P, P_RATE_DIV, P->params.sync ? (float)gx_snap_div(cs->rate_ms, P->fx.bpm) : -1.0f);
+  write_port(P, P_OFFSET_DIV, P->params.sync ? (float)gx_snap_div(cs->offset_ms, P->fx.bpm) : -1.0f);
+  write_port(P, P_SEL, (float)(P->sel + 1));
   int mask = 0;
   for (int t = 0; t < GX_STREAMS; t++) if (P->q[q_index(t, Q_ON)] >= 0.5f) mask |= 1 << t;
-  if (P->port[P_ON_MASK]) *P->port[P_ON_MASK] = (float)mask;
+  write_port(P, P_ON_MASK, (float)mask);
   for (int v = 0; v < NV; v++)
-    if (P->port[P_CUR0 + v]) *P->port[P_CUR0 + v] = P->q[q_index(P->sel, v)];
+    write_port(P, P_CUR0 + v, P->q[q_index(P->sel, v)]);
   for (int v = 0; v < 4; v++)
-    if (P->port[P_CUR_FLOW0 + v]) *P->port[P_CUR_FLOW0 + v] = P->q[q_face(P->sel, NV + v)];
-  int k = 0, s;
-  float back, pitch_st;
-  for (; k < N_GRAIN_PORTS && gx_grain_info(&P->fx, k, &s, &back, &pitch_st); k++) {
-    if (P->port[P_GRAIN0 + k]) *P->port[P_GRAIN0 + k] = (float)s + clampf(back / 20.0f, 0.0f, 0.999f);
-    if (P->port[P_GRAIN_PITCH0 + k]) *P->port[P_GRAIN_PITCH0 + k] = clampf(pitch_st, -GX_MAX_SEMIS, GX_MAX_SEMIS);
-  }
-  for (; k < N_GRAIN_PORTS; k++) {
-    if (P->port[P_GRAIN0 + k]) *P->port[P_GRAIN0 + k] = -1.0f;
-    if (P->port[P_GRAIN_PITCH0 + k]) *P->port[P_GRAIN_PITCH0 + k] = 0.0f;
+    write_port(P, P_CUR_FLOW0 + v, P->q[q_face(P->sel, NV + v)]);
+
+  /* Continuous telemetry ports: peak-hold over ~40 ms (~25 Hz), quantized and diff-gated. */
+  if (P->fx.in_peak > P->acc_peak) P->acc_peak = P->fx.in_peak;
+  if (P->fx.record_peak > P->acc_record_peak) P->acc_record_peak = P->fx.record_peak;
+  if (P->fx.env_v > P->acc_env) P->acc_env = P->fx.env_v;
+  P->meter_frames += n;
+  if (!P->meter_published || P->meter_frames >= P->meter_interval) {
+    write_port(P, P_PEAK, quantize_step(P->acc_peak, 0.005f));
+    write_port(P, P_RECORD_PEAK, quantize_step(P->acc_record_peak, 0.005f));
+    write_port(P, P_ENV, quantize_step(P->acc_env, 0.005f));
+    for (int l = 0; l < GX_LFOS; l++)
+      write_port(P, P_LFO0 + l, quantize_step(P->fx.lfo_v[l], 0.005f));
+    float fphase = P->fx.freeze_loop && !P->fx.frozen
+        ? quantize_step((float)((double)P->fx.hold_phase / P->fx.hold_period), 0.005f) : -1.0f;
+    write_port(P, P_FREEZE_PHASE, fphase);
+    int k = 0, s;
+    float back, pitch_st;
+    for (; k < N_GRAIN_PORTS && gx_grain_info(&P->fx, k, &s, &back, &pitch_st); k++) {
+      float frac = clampf(quantize_step(back / 20.0f, 0.001f), 0.0f, 0.999f);
+      write_port(P, P_GRAIN0 + k, (float)s + frac);
+      write_port(P, P_GRAIN_PITCH0 + k, quantize_step(clampf(pitch_st, -GX_MAX_SEMIS, GX_MAX_SEMIS), 0.01f));
+    }
+    for (; k < N_GRAIN_PORTS; k++) {
+      write_port(P, P_GRAIN0 + k, -1.0f);
+      write_port(P, P_GRAIN_PITCH0 + k, 0.0f);
+    }
+    P->meter_published = 1;
+    reset_meter_accum(P);
   }
 }
 

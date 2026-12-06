@@ -98,7 +98,10 @@ COL_PEND = "#ffd43b"
 COL_WAVE = "#4dabf7"
 COL_DIM = "#666672"
 
-UPDATE_PERIOD = 0.06  # ~16 fps on Pi 5
+REFRESH_SEC = 0.10
+KNOB_ACTIVE_HOLD_SEC = 0.30
+KNOB_MONITOR_SEC = 0.25
+PAGING_MONITOR_SEC = 0.025
 NPEAKS = 256
 
 
@@ -238,6 +241,9 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         super().__init__(parent)
         self.tab = 0
         self.last_group = None
+        self._last_monitor_ts = 0.0
+        self._last_param_ts = 0.0
+        self._last_update_params = None
 
         self.shm_seq = -1
         self.shm_hdr = None
@@ -418,8 +424,66 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             self.aux_targets = [None, None, None, None]
             self.last_aux_routes_str = None
             self.next_aux_check = 0.0
+        self._last_monitor_ts = 0.0
+        self._last_param_ts = 0.0
+        self._last_update_params = None
         if self.processor:
             self._ensure_aux_routes()
+
+    def _read_param_snapshot(self):
+        proc = self.processor
+        if proc is None:
+            return None
+        ctrls = getattr(proc, "controllers_dict", None)
+        if not ctrls:
+            return None
+        return tuple((sym, z.value) for sym, z in ctrls.items() if sym != "view_page")
+
+    def _is_view_paging(self):
+        if self._next_view_page() is not None:
+            return True
+        if self._last_view_req >= 0:
+            m = self.monitors or {}
+            if "out_view_req" in m:
+                got = int(round(float(m["out_view_req"])))
+                if got != self._last_view_req:
+                    return True
+        return False
+
+    def update(self):
+        if not getattr(self, "shown", True):
+            return
+        zc = getattr(self, "zyngui_control", None)
+        if zc is not None and not getattr(zc, "shown", True):
+            return
+        if self.processor is None:
+            return
+
+        now = time.monotonic()
+        snap = self._read_param_snapshot()
+        if self._last_update_params is None:
+            self._last_update_params = snap
+            params_changed = False
+        else:
+            params_changed = (snap != self._last_update_params)
+            if params_changed:
+                self._last_update_params = snap
+                self._last_param_ts = now
+
+        knob_active = self._last_param_ts > 0.0 and (now - self._last_param_ts) < KNOB_ACTIVE_HOLD_SEC
+        if knob_active:
+            interval = KNOB_MONITOR_SEC
+        elif self._is_view_paging():
+            interval = PAGING_MONITOR_SEC
+        else:
+            interval = REFRESH_SEC
+
+        if self._last_monitor_ts <= 0.0 or (now - self._last_monitor_ts) >= interval:
+            self._last_monitor_ts = now
+            super().update()
+        elif params_changed:
+            # Fast incremental redraw without blocking on Jalv monitor IPC
+            self.refresh_gui()
 
     def show(self):
         if hasattr(super(), "show"):

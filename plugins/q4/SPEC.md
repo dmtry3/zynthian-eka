@@ -3,7 +3,10 @@
 This step changes display performance only. The LV2 URI, symbols, ports, DSP,
 factory presets and touch gestures stay compatible with the existing plugin.
 
-- The host owns `update()` and monitor requests. `refresh_gui()` reads the input
+- `update()` respects widget/screen visibility (`shown` / `zyngui_control.shown`)
+  and throttles Jalv `get_monitors()` IPC to ~10 Hz (100 ms) normally and ~4 Hz
+  (250 ms) while encoders are actively turned, redrawing parameter changes
+  immediately without blocking on monitor IPC. `refresh_gui()` reads the input
   controllers and the existing 24 spectrum / two peak output monitors.
 - The first draw creates 75 named canvas items, including hidden selected-curve,
   solo-ring and badge items. Later frames and resizes reuse the same items.

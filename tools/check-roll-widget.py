@@ -184,18 +184,18 @@ for width,height in ((800,300),(480,240),(320,180),(1024,500)):
         control.zcontrollers=[Ctrl(sym) for sym in syms]
         for state in (0,4,5):
             monitor[0]={'state':state,'run':1,'layers':2,'pos':.25,'bars':1,'bpm':120,'beat':1,'mute':0,'confirm':0,'slots':5,'msg':0}
-            w.update();canvas=w.widget_canvas.canvas;ids=tuple(canvas.items)
-            canvas.calls.clear();w.update()
+            clock[0]+=.12;w.update();canvas=w.widget_canvas.canvas;ids=tuple(canvas.items)
+            canvas.calls.clear();clock[0]+=.12;w.update()
             check(not canvas.calls,'Roll idle %s/%s/%s makes no Tk calls'%(width,view,state))
             check(tuple(canvas.items)==ids,'Roll retains Canvas item IDs')
-            monitor[0]['pos']=.5;w.update();check('create' not in canvas.calls and 'delete' not in canvas.calls,'moving playhead reuses topology')
+            monitor[0]['pos']=.5;clock[0]+=.12;w.update();check('create' not in canvas.calls and 'delete' not in canvas.calls,'moving playhead reuses topology')
 check(not w.jobs,'Roll creates no polling jobs')
 check(w.rows==4,'Roll uses full widget height')
 # Gear icon opens/closes Settings overlay and segmented toggles update sync/grid/rec_trig/launch.
 w.width,w.height=800,400
 control.zcontrollers=[]
 monitor[0]={'state':0,'run':0,'layers':0,'pos':0.0,'bars':0,'bpm':120,'beat':0,'mute':0,'confirm':0,'slots':0,'msg':0}
-w.update()
+clock[0]+=.3;w.update()
 gear_hit=[h for h in w.hits if h[4]=='gear']
 check(bool(gear_hit),'top-right gear icon hit zone exists')
 if gear_hit:
@@ -231,7 +231,7 @@ if len(tab_hits)==6:
 # No "Loading loop" text while recording (state=2).
 w._snapshot_next=0; w._snapshot_identity=(1, 2000); w._snapshot_buffer=bytearray(100)
 monitor[0]={'state':2,'run':1,'layers':1,'pos':0.2,'bars':0.5,'bpm':120,'beat':1,'mute':0,'confirm':0,'slots':0,'msg':0}
-w.update()
+clock[0]+=.12;w.update()
 rec_texts=[it.get('text','') for it in w.widget_canvas.canvas.items.values() if it['kind']=='text']
 check(not any('Loading loop' in t for t in rec_texts),'no Loading loop flicker while recording')
 w._snapshot_next=None; w._snapshot_identity=None
@@ -240,7 +240,7 @@ control.zcontrollers=[Ctrl('eapply')]
 w.data={'loop_len':3840,'bpb':4,'mute':0,'transp':[0]*8,'vel':[100]*8,'layers':[[(0,480,60)]],'ccs':[],'fnotes':[[(0,480,0x90,60,100)]],'opens':[]}
 w._snapshot_source=w._source_version=9
 monitor[0]={'state':4,'run':1,'layers':1,'pos':0.0,'bars':1.0,'bpm':120,'beat':0,'mute':0,'confirm':0,'slots':0,'msg':0}
-w.update()
+clock[0]+=.3;w.update()
 trim_btn=[h for h in w.hits if h[4]=='trim_toggle']
 check(bool(trim_btn),'Edit page shows Trim button')
 if trim_btn:
@@ -254,7 +254,7 @@ if trim_btn:
         check(proc.controllers_dict['ui_trim_a'].value==960 and proc.controllers_dict['ui_trim_b'].value==2880 and not w.trim_mode,'Crop sends trim_a/trim_b and exits Trim mode')
 # WAIT NOTE text & seconds display in Grid=Free, plus slot note thumbnails.
 monitor[0]={'state':1,'run':1,'layers':1,'pos':0.0,'bars':1.5,'bpm':120,'beat':0,'mute':0,'confirm':0,'slots':1,'msg':0}
-w.update()
+clock[0]+=.3;w.update()
 texts=[it.get('text','') for it in w.widget_canvas.canvas.items.values() if it['kind']=='text']
 check(any('WAIT NOTE' in t and 'FREE' in t for t in texts),'WAIT NOTE and FREE shown when armed with 1st Note + Sync Free')
 check(any('3.0 s' in t for t in texts),'Grid=Free displays duration in seconds')
@@ -262,7 +262,7 @@ control.zcontrollers=[Ctrl('sdel')]
 w.slot_thumbs=[None]*16
 w.slot_thumbs[0]=(4,bytes([0x18 if c%4==0 else 0 for c in range(24)]))
 w._thumb_ver=1
-w.update()
+clock[0]+=.3;w.update()
 slot_rects=[it for it in w.widget_canvas.canvas.items.values() if it['kind']=='rect' and it.get('fill')=='#141414']
 check(len(slot_rects)>=6,'recorded slot renders mini piano-roll note thumbnails')
 proc.controllers_dict['sync'].set_value(0); proc.controllers_dict['grid'].set_value(0); proc.controllers_dict['rec_trig'].set_value(0)
@@ -288,8 +288,44 @@ w._cc_sequence=10;p[2]=11;w._follow_cc(p)
 check(received==[99],'CC reaches a learned controller once, never own binding')
 w._follow_cc(p);check(received==[99],'unchanged CC packet does not replay')
 p[2]=12;w._follow_cc(p);check(received==[99,99],'later loop repeats the same CC value')
-w.hide();old_polls=w.ipc_polls;w.update();check(w.ipc_polls==old_polls,'hidden widget does not poll/follow CC')
+w.hide();old_polls=w.ipc_polls;clock[0]+=.5;w.update();check(w.ipc_polls==old_polls,'hidden widget does not poll/follow CC')
 w.show();w._follow_cc(p);check(received==[99,99],'show establishes CC baseline without replaying old values')
+# Jalv monitor IPC backoff: 10 Hz idle, 4 Hz while turning knobs (immediate redraw without IPC), visibility guard, fast 40 Hz during paged transfers.
+control.zcontrollers=[Ctrl('eapply')]
+w.data={'loop_len':3840,'bpb':4,'mute':0,'transp':[0]*8,'vel':[100]*8,'layers':[[(0,480,60)]],'ccs':[],'fnotes':[[(0,480,0x90,60,100)]],'opens':[]}
+w._snapshot_source=w._source_version=9
+w._clear_transfer();w._view_pending=-2
+clock[0]+=.5;w.update()
+polls0=w.ipc_polls
+for _ in range(300):
+    clock[0]+=1.0/30.0;w.update()
+idle_polls=w.ipc_polls-polls0
+check(70<=idle_polls<=110,'idle monitor IPC throttled to ~10 Hz (got %d)'%idle_polls)
+# Knob move redraws immediately without blocking on monitor IPC and backs off to 4 Hz.
+polls1=w.ipc_polls
+canvas=w.widget_canvas.canvas;canvas.calls.clear()
+proc.controllers_dict['transp'].set_value(3)
+clock[0]+=.033;w.update()
+check(w.ipc_polls==polls1,'knob turn does not trigger immediate monitor IPC')
+check(bool(canvas.calls),'knob turn redraws immediately during IPC backoff')
+clock[0]+=.12;w.update()
+check(w.ipc_polls==polls1,'monitor IPC stays backed off to 250 ms while knob is active')
+clock[0]+=.15;w.update()
+check(w.ipc_polls==polls1+1,'monitor IPC resumes after 250 ms knob backoff interval')
+# Screen hidden (zyngui_control.shown=False) stops monitor IPC.
+polls2=w.ipc_polls
+control.shown=False;clock[0]+=.5;w.update()
+check(w.ipc_polls==polls2,'zyngui_control.shown=False blocks monitor IPC')
+control.shown=True;clock[0]+=.3;w.update()
+check(w.ipc_polls==polls2+1,'zyngui_control.shown=True resumes monitor IPC')
+# Paged transfer keeps fast 40 Hz (0.025 s) monitor polling even after a knob change.
+w._snapshot_next=0
+polls3=w.ipc_polls
+for _ in range(10):
+    clock[0]+=.03;w.update()
+check(w.ipc_polls==polls3+10,'in-flight snapshot transfer polls at fast 0.025 s cadence')
+w._snapshot_next=None;w._view_pending=-2
+control.zcontrollers=[]
 # Real C snapshot publisher -> Python decoder, with asynchronous CC/history mode multiplexing.
 server_path=os.environ.get('EKA_ROLL_NATIVE_SERVER')
 if server_path:
@@ -302,9 +338,11 @@ if server_path:
             m=dict(zip(W.VIEW_KEYS,values));m.update(state=4,run=1,layers=2,pos=.25,bars=1,bpm=120,beat=1,mute=0,confirm=0,slots=0,msg=0)
             return m
         w.set_processor(Processor());proc=w.processor;w.show()
+        check(w._last_monitor_ts==0.0 and w._last_param_ts==0.0 and w._last_update_params is None,'set_processor resets IPC backoff state')
         for i in range(150):
             request=int(proc.controllers_dict['view_page'].value)
             monitor[0]=reply(request)
+            clock[0]+=.033 if w._transfer_in_flight() else .11
             w.update()
             if w.data is not None and w._snapshot_source==w._source_version and w._snapshot_next is None:break
         check(w.data is not None and [len(x) for x in w.data['layers']]==[97,97],'complete exact native note snapshot assembled')
@@ -314,18 +352,20 @@ if server_path:
             check(w.data['ccs']==[(i*240,0xB2,74,20+i*20) for i in range(3)],'all recorded CC events survive')
         # Completed unchanged data keeps CC mode and does not request another history capture.
         for i in range(5):
-            monitor[0]=reply(int(proc.controllers_dict['view_page'].value));w.update()
+            monitor[0]=reply(int(proc.controllers_dict['view_page'].value));clock[0]+=.11;w.update()
         check(w._view_pending==-2,'settled widget stays in live CC mode')
         writes=len(proc.controllers_dict['view_page'].writes)
-        for i in range(10):monitor[0]=reply(-2);w.update()
+        for i in range(10):monitor[0]=reply(-2);clock[0]+=.11;w.update()
         check(len(proc.controllers_dict['view_page'].writes)==writes,'no repeated controller commands for idle CC mode')
         last=w.data;bad=dict(monitor[0]);bad['view_a']=bad['view_b']=-1;w.monitors=bad;w._receive_view()
         check(w.data is last,'busy publication cannot corrupt snapshot')
         bad=dict(monitor[0]);bad['view_b']+=1;w.monitors=bad;check(w._view_packet() is None,'torn reply rejected')
         bad=dict(monitor[0]);bad['view_data1']=float('nan');w.monitors=bad;check(w._view_packet() is None,'NaN packet rejected')
-        monitor[0]=reply(-1000002);w.update()
+        monitor[0]=reply(-1000002);clock[0]+=.11;w.update()
         for i in range(150):
-            monitor[0]=reply(int(proc.controllers_dict['view_page'].value));w.update()
+            monitor[0]=reply(int(proc.controllers_dict['view_page'].value))
+            clock[0]+=.033 if w._transfer_in_flight() else .11
+            w.update()
             if w.data['fnotes'][0][0][3]==72:break
         check(w.data['fnotes'][0][0][3]==72,'changed source requests fresh snapshot')
         # Actual Export command -> worker SMF plus exact snapshot -> explicit host sequencer action.
@@ -333,13 +373,15 @@ if server_path:
         def write_pattern(notes,ccs,length,bpb,chan):
             patterns.append((notes,ccs,length,bpb,chan));return 17
         w._write_pattern=write_pattern
-        monitor[0]=reply(-1000003);w.update()
+        monitor[0]=reply(-1000003);clock[0]+=.11;w.update()
         for i in range(150):
-            monitor[0]=reply(int(proc.controllers_dict['view_page'].value));w.update()
+            monitor[0]=reply(int(proc.controllers_dict['view_page'].value))
+            clock[0]+=.033 if w._transfer_in_flight() else .11
+            w.update()
             if patterns:break
         check(len(patterns)==1 and len(patterns[0][0])==194 and len(patterns[0][1])==3,'native Export reaches sequencer once with complete notes/CC')
         check(patterns and patterns[0][0][0][3]==72,'sequencer export uses frozen exact current pitch')
-        for i in range(10):monitor[0]=reply(int(proc.controllers_dict['view_page'].value));w.update()
+        for i in range(10):monitor[0]=reply(int(proc.controllers_dict['view_page'].value));clock[0]+=.11;w.update()
         check(len(patterns)==1,'unchanged export sequence cannot export twice')
         w.set_processor(Processor());check(w.data is None and w.monitors is None and not w._snapshot_buffer,'new processor discards prior instance data')
     finally:
@@ -367,7 +409,7 @@ source=open(os.path.join(ROOT,'ui/zynthian_widget_eka_roll.py')).read();tree=ast
 imports=[x.names[0].name for x in ast.walk(tree) if isinstance(x,ast.Import)]
 check(not set(imports)&{'mmap','glob','threading','ctypes','os'},'no private transport imports')
 check('/dev/shm' not in source and '.after(' not in source and 'open(' not in source,'no polling, private files or widget I/O')
-check('update' not in W.zynthian_widget_eka_roll.__dict__ and 'get_monitors' not in W.zynthian_widget_eka_roll.__dict__,'host owns refresh')
+check('get_monitors' not in W.zynthian_widget_eka_roll.__dict__,'host owns monitor retrieval')
 w.destroy();check(not w.jobs and W.ROLL_WIDGETS.get(42) is not w,'destroy drops gestures and registry ownership')
 print('OK: Roll widget, %d failed'%fails)
 sys.exit(bool(fails))

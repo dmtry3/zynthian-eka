@@ -47,6 +47,11 @@ from zyngui import zynthian_widget_base
 
 MULTI_INSTANCE = True
 
+REFRESH_SEC = 0.10
+KNOB_ACTIVE_HOLD_SEC = 0.30
+KNOB_MONITOR_SEC = 0.25
+WAVE_POLL_SEC = 0.025
+
 NPEAKS = 1024                   # min/max pairs over the whole file
 ST_EMPTY, ST_LOADING, ST_LOADED, ST_ERROR = range(4)
 WAVE_COLOR = "#4dabf7"
@@ -291,6 +296,9 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
         self._building = {}
         self._reorder = {}
         self._layer_order = {}
+        self._last_monitor_ts = 0.0
+        self._last_param_ts = 0.0
+        self._last_update_params = None
         self.peaks = None            # peaks of the file in peaks_path
         self.peaks_path = None
         self._wave_gen = None
@@ -391,6 +399,64 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
         self._layer_order.update(self._building)
         self._building.clear()
 
+    def _read_param_snapshot(self):
+        proc = self.processor
+        if proc is None:
+            return None
+        ctrls = getattr(proc, "controllers_dict", None)
+        if not ctrls:
+            return None
+        return (
+            self._current_group(),
+            self._page_title(),
+            tuple((sym, ctrl.value) for sym, ctrl in ctrls.items() if sym != "wave_page"),
+        )
+
+    def _wave_paging(self):
+        monitors = self.monitors
+        if not monitors or "wave_a" not in monitors:
+            return False
+        status = monitors.get("status", ST_EMPTY)
+        return status == ST_LOADING or (status == ST_LOADED and not self._wave_ready)
+
+    def update(self):
+        if not getattr(self, "shown", True):
+            return
+        zc = getattr(self, "zyngui_control", None)
+        if zc is not None and not getattr(zc, "shown", True):
+            return
+        if self.processor is None:
+            return
+
+        now = time.monotonic()
+        snap = self._read_param_snapshot()
+        if self._last_update_params is None:
+            self._last_update_params = snap
+            params_changed = False
+        else:
+            params_changed = (snap != self._last_update_params)
+            if params_changed:
+                self._last_update_params = snap
+                self._last_param_ts = now
+
+        if self._wave_paging():
+            interval = WAVE_POLL_SEC
+        elif (now - self._last_param_ts) < KNOB_ACTIVE_HOLD_SEC:
+            interval = KNOB_MONITOR_SEC
+        else:
+            interval = REFRESH_SEC
+
+        if self._last_monitor_ts <= 0.0 or (now - self._last_monitor_ts) >= interval:
+            self._last_monitor_ts = now
+            super().update()
+        elif params_changed:
+            # Fast incremental redraw without blocking on Jalv monitor IPC
+            self.refresh_gui()
+
+    def show(self):
+        self._last_monitor_ts = 0.0
+        super().show()
+
     def hide(self):
         self.drag = None
         self.last_tap = (None, 0.0)
@@ -411,6 +477,9 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
             self._wave_parts.clear()
             self.drag = None
             self.last_tap = (None, 0.0)
+        self._last_monitor_ts = 0.0
+        self._last_param_ts = 0.0
+        self._last_update_params = None
         super().set_processor(processor)
 
     def on_size(self, event):

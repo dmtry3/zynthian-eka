@@ -2,7 +2,8 @@
 # -*- coding: utf-8 -*-
 # Eka Fold widget. Tabs (top left): Osc, Mod, Fold, Gate, Env, Delay, Play, Matrix.
 # The skeleton follows the Eka Mist widget:
-# - Zynthian owns update() and monitor polling; retained canvas items receive only changed values.
+# - update() respects widget/screen visibility and throttles Jalv monitor IPC (~10 Hz idle, ~4 Hz while knobs move);
+#   parameter changes redraw immediately without blocking on monitor IPC; retained canvas items receive only changed values.
 # - Curves are computed here from the parameters and redrawn only when a parameter changed, at most every
 #   CURVE_PERIOD; only small marks (notes, level) move with the live data, and only when they changed.
 # - Live data from the plugin's output ports (self.monitors): note1..4 = MIDI note of each voice, -1 = idle;
@@ -133,6 +134,9 @@ MARK_COLOR = "#ffd43b"
 LABEL_COLOR = "#909090"
 MARK_MAX_HZ = 8.0                # the phase mark is shown up to this Mod frequency
 CURVE_PERIOD = 0.15              # s: curves redrawn at most this often
+REFRESH_SEC = 0.10               # s: normal Jalv monitor poll (~10 Hz)
+KNOB_ACTIVE_HOLD_SEC = 0.30      # s: keep reduced monitor poll rate after a parameter change
+KNOB_MONITOR_SEC = 0.25          # s: monitor poll while encoders are moving (~4 Hz)
 METER_DB = 48.0                  # the meter shows -48..0 dB
 NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 MOD_SHAPES = ["Triangle", "Sine", "Saw", "Square"]   # Mod Shape knob, as FC_MOD_* in fold_core.h
@@ -756,6 +760,9 @@ class zynthian_widget_eka_fold(zynthian_widget_base.zynthian_widget_base):
         self.hdrag = None            # the same with x, on a slider (Delay tab)
         self.last_tap = (None, 0.0)  # (symbol, time) for a double tap
         self.mx_sel = None           # Matrix: the cell touched last (si, di)
+        self._last_monitor_ts = 0.0
+        self._last_param_ts = 0.0
+        self._last_update_params = None
         self._clear()
 
     def _coords(self, item, *coords):
@@ -827,10 +834,51 @@ class zynthian_widget_eka_fold(zynthian_widget_base.zynthian_widget_base):
         self.hide()
         super().destroy()
 
+    def _read_param_snapshot(self):
+        proc = self.processor
+        if proc is None:
+            return None
+        ctrls = getattr(proc, "controllers_dict", None)
+        if not ctrls:
+            return None
+        return tuple((sym, ctrl.value) for sym, ctrl in ctrls.items())
+
+    def update(self):
+        if not getattr(self, "shown", True):
+            return
+        zc = getattr(self, "zyngui_control", None)
+        if zc is not None and not getattr(zc, "shown", True):
+            return
+        if self.processor is None:
+            return
+
+        now = time.monotonic()
+        snap = self._read_param_snapshot()
+        params_changed = (snap != self._last_update_params)
+        if params_changed:
+            self._last_update_params = snap
+            self._last_param_ts = now
+
+        knob_active = (now - self._last_param_ts) < KNOB_ACTIVE_HOLD_SEC
+        interval = KNOB_MONITOR_SEC if knob_active else REFRESH_SEC
+
+        if self._last_monitor_ts <= 0.0 or (now - self._last_monitor_ts) >= interval:
+            self._last_monitor_ts = now
+            super().update()
+            return
+
+        want_title = self._page_title() if getattr(self, "title_shown", True) else ""
+        page_changed = (self._current_group() != self.last_group or want_title != self.title or self.tabs_drawn is None)
+        if params_changed or page_changed:
+            self.refresh_gui()
+
     def set_processor(self, processor):
         if self.processor is not processor:
             self.drag = self.hdrag = None
             self.last_tap = (None, 0.0)
+        self._last_monitor_ts = 0.0
+        self._last_param_ts = 0.0
+        self._last_update_params = None
         super().set_processor(processor)
 
     def on_size(self, event):

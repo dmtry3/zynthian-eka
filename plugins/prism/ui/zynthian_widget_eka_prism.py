@@ -20,7 +20,9 @@ from zyngui import zynthian_widget_base
 
 MULTI_INSTANCE = True
 
-REFRESH_SEC = 0.06
+REFRESH_SEC = 0.10
+KNOB_ACTIVE_HOLD_SEC = 0.30
+KNOB_MONITOR_SEC = 0.25
 DRAG_INTERVAL = 0.033
 DOUBLE_TAP_SEC = 0.35
 LONG_PRESS_SEC = 0.45
@@ -333,6 +335,9 @@ class zynthian_widget_eka_prism(zynthian_widget_base.zynthian_widget_base):
     def __init__(self, parent):
         super().__init__(parent)
         self._next_sample = 0.0
+        self._last_monitor_ts = 0.0
+        self._last_param_ts = 0.0
+        self._last_update_params = None
         self._render_key = None
         self._effective = None
         self._effect_params = None
@@ -477,12 +482,50 @@ class zynthian_widget_eka_prism(zynthian_widget_base.zynthian_widget_base):
         self._settle_returns()
         super().hide()
 
+    def _read_param_snapshot(self):
+        proc = self.processor
+        if proc is None:
+            return None
+        ctrls = getattr(proc, "controllers_dict", None)
+        if not ctrls:
+            return None
+        return tuple(ctrls[sym].value if sym in ctrls else None for sym in PARAM_KEYS)
+
+    def update(self):
+        if not getattr(self, "shown", True):
+            return
+        zc = getattr(self, "zyngui_control", None)
+        if zc is not None and not getattr(zc, "shown", True):
+            return
+        if self.processor is None:
+            return
+
+        now = time.monotonic()
+        snap = self._read_param_snapshot()
+        params_changed = (snap != self._last_update_params)
+        if params_changed:
+            self._last_update_params = snap
+            self._last_param_ts = now
+
+        knob_active = (now - self._last_param_ts) < KNOB_ACTIVE_HOLD_SEC
+        interval = KNOB_MONITOR_SEC if knob_active else REFRESH_SEC
+
+        if self._last_monitor_ts <= 0.0 or (now - self._last_monitor_ts) >= interval:
+            self._last_monitor_ts = now
+            super().update()
+        elif (params_changed or self._spring) and self._scene_key is not None:
+            # Fast incremental redraw without blocking on Jalv monitor IPC
+            self.refresh_gui(sample_telemetry=False)
+
     def set_processor(self, processor):
         if hasattr(super(), "set_processor"):
             super().set_processor(processor)
         else:
             self.processor = processor
         self._next_sample = 0.0
+        self._last_monitor_ts = 0.0
+        self._last_param_ts = 0.0
+        self._last_update_params = None
 
     def on_size(self, event):
         if not super().on_size(event):
@@ -1051,8 +1094,11 @@ class zynthian_widget_eka_prism(zynthian_widget_base.zynthian_widget_base):
         eff_res_a = _clamp(res_a + scr_norm * (93.0 - res_a) * 0.85, 0.0, 100.0)
         eff_res_b = _clamp(res_b + scr_norm * (93.0 - res_b) * (0.85 if fx_link else 0.35), 0.0, 100.0)
 
-        response_key = (model_a, model_b, eff_ca, eff_cb, eff_res_a, eff_res_b,
-                        eff_ma, eff_mb, routing, ab_bal, inv_b, mix, self.graph_box)
+        q_ca = int(round(math.log2(eff_ca) * 140.0))
+        q_cb = int(round(math.log2(eff_cb) * 140.0))
+        response_key = (model_a, model_b, q_ca, q_cb, round(eff_res_a, 1), round(eff_res_b, 1),
+                        round(eff_ma, 1), round(eff_mb, 1), routing, round(ab_bal, 1), inv_b,
+                        round(mix, 1), self.graph_box)
         if self._cache.get("response_key") != response_key:
             db_a = _eval_model_db(model_a, _CURVE_FREQS, eff_ca, eff_res_a, eff_ma)
             db_b = _eval_model_db(model_b, _CURVE_FREQS, eff_cb, eff_res_b, eff_mb)

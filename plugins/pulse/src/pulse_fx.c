@@ -1122,6 +1122,8 @@ void px_process(PulseFx* x, const PxParams* p,
     x->transport_beats += (double)nframes * beats_per_sample;
   }
 
+  if (in_pk < 1e-4f) in_pk = 0.0f;
+  if (out_pk < 1e-4f) out_pk = 0.0f;
   x->in_peak = in_pk;
   x->out_peak = out_pk;
   x->env_val = env_v;

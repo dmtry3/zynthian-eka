@@ -206,6 +206,9 @@ typedef struct {
   float* view_out[53];
   float view_last[51];
   uint8_t view_published, view_last_invalid;
+  uint32_t out_interval, out_frames;
+  float out_last[N_OUT];
+  uint8_t out_published;
   UiIn ui;
   int view_request;
   uint32_t view_capture, view_sequence, source_version;
@@ -2022,34 +2025,67 @@ static void handle_midi(Looper* L, const LV2_Atom_Event* ev, uint32_t f) {
   }
 }
 
-static void update_outputs(Looper* L) {
-  double bt = bar_ticks(L), pos = 0, bars = 0;
-  if (L->state == ST_REC || L->state == ST_ARM_STOP) {
-    double el = (L->clk - L->rec_start) / bt;
-    if (el < 0) el = 0;
-    bars = el;
-    if (L->auto_clk > L->rec_start) pos = (L->clk - L->rec_start) / (L->auto_clk - L->rec_start);
-    else pos = el - floor(el);
-  } else if (L->loop_len > 0) {
-    bars = L->loop_len / bt;
-    if (L->state == ST_STOP && (L->sync_mode == 1 || free_launch(L))) pos = 0.0;
-    else pos = pmod(L->clk - L->loop_anchor, (double)L->loop_len) / L->loop_len;
+static inline float quantize_step(float v, float inv_step, float step) {
+  float q = roundf(v * inv_step) * step;
+  return (q == 0.0f) ? 0.0f : q;
+}
+
+static inline void write_out(Looper* L, int idx, float val) {
+  if (!L->out_published || val != L->out_last[idx]) {
+    if (L->outp[idx]) *L->outp[idx] = val;
+    L->out_last[idx] = val;
   }
-  if (pos > 1) pos = 1;
+}
+
+static void update_outputs(Looper* L) {
+  const float state_v   = (float)L->state;
+  const float layers_v  = (float)L->nlayers;
   int mask = 0;
   for (int i = 0; i < L->nlayers && i < 8; i++) if (L->layers[i].muted) mask |= (1 << i);
   if (L->cc_muted) mask |= (1 << 8);
-  *L->outp[O_STATE] = (float)L->state;
-  *L->outp[O_POS] = (float)pos;
-  *L->outp[O_BARS] = (float)bars;
-  *L->outp[O_LAYERS] = (float)L->nlayers;
-  *L->outp[O_MUTE] = (float)mask;
-  *L->outp[O_CONFIRM] = (float)L->confirm;
-  *L->outp[O_BPM] = (float)L->bpm;
-  *L->outp[O_BEAT] = (float)(pmod(L->clk, bt) / PPQN);
-  *L->outp[O_RUN] = advancing(L) ? 1.0f : 0.0f;
-  *L->outp[O_SLOTS] = (float)atomic_load(&L->slot_mask);
-  *L->outp[O_MSG] = (float)(L->msg_seq * 100 + L->msg_code);
+  const float mute_v    = (float)mask;
+  const float confirm_v = (float)L->confirm;
+  const float run_v     = advancing(L) ? 1.0f : 0.0f;
+  const float slots_v   = (float)atomic_load(&L->slot_mask);
+  const float msg_v     = (float)(L->msg_seq * 100 + L->msg_code);
+
+  const int flush_cont = !L->out_published
+                         || state_v != L->out_last[O_STATE]
+                         || run_v   != L->out_last[O_RUN];
+
+  /* Discrete state ports: responsive and diff-gated */
+  write_out(L, O_STATE,   state_v);
+  write_out(L, O_LAYERS,  layers_v);
+  write_out(L, O_MUTE,    mute_v);
+  write_out(L, O_CONFIRM, confirm_v);
+  write_out(L, O_RUN,     run_v);
+  write_out(L, O_SLOTS,   slots_v);
+  write_out(L, O_MSG,     msg_v);
+
+  /* Continuous ports: throttled to ~25 Hz, quantized, flushed on state/run transitions */
+  L->out_frames += L->nframes;
+  if (flush_cont || L->out_frames >= L->out_interval) {
+    double bt = bar_ticks(L), pos = 0, bars = 0;
+    if (L->state == ST_REC || L->state == ST_ARM_STOP) {
+      double el = (L->clk - L->rec_start) / bt;
+      if (el < 0) el = 0;
+      bars = el;
+      if (L->auto_clk > L->rec_start) pos = (L->clk - L->rec_start) / (L->auto_clk - L->rec_start);
+      else pos = el - floor(el);
+    } else if (L->loop_len > 0) {
+      bars = L->loop_len / bt;
+      if (L->state == ST_STOP && (L->sync_mode == 1 || free_launch(L))) pos = 0.0;
+      else pos = pmod(L->clk - L->loop_anchor, (double)L->loop_len) / L->loop_len;
+    }
+    if (pos > 1) pos = 1;
+    write_out(L, O_POS,  quantize_step((float)pos,  500.0f, 0.002f));
+    write_out(L, O_BARS, quantize_step((float)bars, 100.0f, 0.01f));
+    write_out(L, O_BEAT, quantize_step((float)(pmod(L->clk, bt) / PPQN), 100.0f, 0.01f));
+    write_out(L, O_BPM,  quantize_step((float)L->bpm, 10.0f, 0.1f));
+    L->out_frames = 0;
+  }
+
+  L->out_published = 1;
 }
 
 /* Safety net: a sounding loop note must always have a pending note-off; otherwise release it. */
@@ -2199,6 +2235,10 @@ static LV2_Handle instantiate(const LV2_Descriptor* d, double rate, const char* 
   L->par_rec_trig   = m->map(m->handle, LOOPER_URI "#rec_trig");
   L->st_loop        = m->map(m->handle, LOOPER_URI "#loop");
   L->sr = rate; L->bpm = 120.0; L->bpb = 4;
+  long interval = lround(rate * 0.04);
+  L->out_interval = (interval > 1) ? (uint32_t)interval : 1u;
+  L->out_frames = 0;
+  L->out_published = 0;
   L->state = ST_EMPTY; L->arm_clk = -1; L->auto_clk = -1;
   reset_layers(L);
 
@@ -2233,13 +2273,19 @@ static void connect_port(LV2_Handle h, uint32_t port, void* data) {
   if (port == 0) L->in = (const LV2_Atom_Sequence*)data;
   else if (port == 1) L->out = (LV2_Atom_Sequence*)data;
   else if (port >= 2 && port < 2 + N_IN) L->ctl[port - 2] = (const float*)data;
-  else if (port >= OUT_BASE && port < OUT_BASE + N_OUT) L->outp[port - OUT_BASE] = (float*)data;
+  else if (port >= OUT_BASE && port < OUT_BASE + N_OUT) { L->outp[port - OUT_BASE] = (float*)data; L->out_published = 0; }
   else if (port == P_SHIFT) L->shift_p = (const float*)data;
   else if (port == P_LVEL) L->lvel_p = (const float*)data;
   else if (port >= 48 && port < 101) { L->view_out[port - 48] = (float*)data; L->view_published = 0; }
 }
 
-static void activate(LV2_Handle h) { (void)h; }
+static void activate(LV2_Handle h) {
+  Looper* L = (Looper*)h;
+  if (!L) return;
+  L->out_frames = 0;
+  L->out_published = 0;
+  L->view_published = 0;
+}
 static void deactivate(LV2_Handle h) { (void)h; }
 
 static void run(LV2_Handle h, uint32_t n) {

@@ -214,6 +214,10 @@ def main():
     def texts(tag):
         return [c.itemcget(i, "text") for i in visible_items(tag) if c.type(i) == "text"]
 
+    def sync_update():
+        wdg._last_monitor_ts = 0.0
+        wdg.update()
+
     # tabs, title, tiles, waveform
     check("tabs Osc, Mod, Fold, Gate, Env, Delay, Play, Matrix drawn", texts("tabs") == [
         "Osc", "Mod", "Fold", "Gate", "Env", "Delay", "Play", "Matrix"])
@@ -243,7 +247,7 @@ def main():
     check("idle: no notes line", texts("notes") == [""])
     proc.engine.notes = [64, 60, 67]
     proc.engine.peak = -10.0
-    wdg.update()
+    sync_update()
     check("sounding notes shown in order", texts("notes") == ["C4 261.6 Hz   E4 329.6 Hz   G4 392.0 Hz"])
     meter = [i for i in visible_items("meter") if c.itemcget(i, "fill")]
     check("meter shows the level", len(meter) == 1)
@@ -251,13 +255,13 @@ def main():
     proc.controllers_dict["pitch"].value = 12
     proc.controllers_dict["fine"].value = -50.0
     proc.engine.notes = [69]
-    wdg.update()
+    sync_update()
     check("frequency with Pitch and Fine", texts("notes") == ["A4 854.9 Hz"])
     proc.engine.peak = -2.0
-    wdg.update()
+    sync_update()
     check("meter red near 0 dB", any(c.itemcget(i, "fill") == mod.METER_HOT for i in visible_items("meter")))
     proc.engine.notes, proc.engine.peak = [], -100.0
-    wdg.update()
+    sync_update()
     check("meter empty in silence", not [i for i in visible_items("meter") if c.itemcget(i, "fill")])
 
     # tab <-> knob page: a tap on the tab selects its page, turning to a page shows its tab
@@ -500,7 +504,7 @@ def main():
     wdg.update()
     check("a second change at once waits", "45%" in texts("mod"))
     time.sleep(mod.CURVE_PERIOD)
-    wdg.update()
+    sync_update()
     check("then it is drawn", "80%" in texts("mod"))
     ids = visible_items("mod")
     for _ in range(5):
@@ -509,27 +513,27 @@ def main():
 
     # the phase mark: only in Free mode at LFO rates; moved, not recreated
     proc.engine.mod_phase = 0.25
-    wdg.update()
+    sync_update()
     check("no phase mark in Ratio mode", not visible_items("modmark"))
     proc.controllers_dict["mod_mode"].value = 0
     proc.controllers_dict["mod_freq"].value = 50.0           # 10 Hz: too fast for a mark
     time.sleep(mod.CURVE_PERIOD)
-    wdg.update()
+    sync_update()
     check("Free 10 Hz: no mark", not visible_items("modmark") and "Free 10.0 Hz · Sine" in texts("mod"))
     check("Free mode: the result is drawn for C4", "Principal at C4" in texts("mod"))
     proc.controllers_dict["mod_freq"].value = 33.3333        # 1 Hz
     time.sleep(mod.CURVE_PERIOD)
-    wdg.update()
+    sync_update()
     marks = visible_items("modmark")
     x0, y0, x1, y1 = wdg._curve_box(wdg._mod_layout()[0])
     check("Free 1 Hz: the mark at the phase", len(marks) == 1 and
           abs((c.coords(marks[0])[0] + c.coords(marks[0])[2]) / 2 - (x0 + 0.25 * (x1 - x0))) <= 1.0)
     proc.engine.mod_phase = 0.6
-    wdg.update()
+    sync_update()
     check("the mark moves (same item)", visible_items("modmark") == marks and
           abs((c.coords(marks[0])[0] + c.coords(marks[0])[2]) / 2 - (x0 + 0.6 * (x1 - x0))) <= 1.0)
     proc.engine.mod_phase = -1.0
-    wdg.update()
+    sync_update()
     check("no voice: no mark", not visible_items("modmark"))
     proc.controllers_dict["mod_mode"].value = 2
     proc.controllers_dict["mod_freq"].value = 30.0
@@ -667,7 +671,7 @@ def main():
     check("VCA: flat curves", all(max(cv[1::2]) - min(cv[1::2]) < 0.5 for cv in curves))
     # live: the vactrol bar and the cutoff mark
     proc.engine.gate_level = 0.5
-    wdg.update()
+    sync_update()
     buttons, plot, bar, bottom = wdg._gate_layout()
     live = visible_items("gatelive")
     rects = [c.coords(i) for i in live if c.type(i) == "rectangle"]
@@ -675,12 +679,12 @@ def main():
     check("VCA: no cutoff mark", not [i for i in live if c.type(i) == "polygon"])
     b = wdg.gate_buttons[2]
     wdg._on_press(Tap((b[0] + b[2]) / 2, (b[1] + b[3]) / 2))
-    wdg.update()
+    sync_update()
     marks = [c.coords(i) for i in visible_items("gatelive") if c.type(i) == "polygon"]
     want = wdg._fx(mod.lpg_cutoff(0.5, 2), plot[0], plot[2])
     check("Combo: the cutoff mark at g 1/2", len(marks) == 1 and abs(marks[0][4] - want) <= 1)
     proc.engine.gate_level = -1.0
-    wdg.update()
+    sync_update()
     check("no voice: no bar, no mark", not visible_items("gatelive"))
 
     # ---------- Env tab ----------
@@ -722,7 +726,7 @@ def main():
     check("tap on Cycle: fg2_mode 2, two cycles", proc.controllers_dict["fg2_mode"].value == 2 and len(env_curve(1)) == 10)
     # the running point
     proc.engine.fg = [0.5, -1.0]
-    wdg.update()
+    sync_update()
     pts = visible_items("envpt0")
     x0, y0, x1, y1 = wdg.env_curves[0]
     want = mod.fg_point(0.5, 5.0, 300.0, 0)
@@ -731,10 +735,10 @@ def main():
           abs((c.coords(pts[0])[1] + c.coords(pts[0])[3]) / 2 - (y1 - 0.5 * (y1 - y0))) <= 1)
     check("FG2 idle: no point", not visible_items("envpt1"))
     proc.engine.fg = [2.5, 0.2]
-    wdg.update()
+    sync_update()
     check("the point moves (same item)", visible_items("envpt0") == pts and len(visible_items("envpt1")) == 1)
     proc.engine.fg = [3.0, -1.0]
-    wdg.update()
+    sync_update()
     check("ended: no points", not visible_items("envpt"))
     # FG2 -> Timbre: a finger up, then a double tap
     bx = wdg.depth_box
@@ -832,7 +836,7 @@ def main():
     wdg._on_press(Tap((b[0] + b[2]) / 2, (b[1] + b[3]) / 2))
     proc.engine.notes = [57]
     wdg.dl_drawn = 0.0                                   # the curves are redrawn at most every CURVE_PERIOD
-    wdg.update()
+    sync_update()
     dt = texts("delay")
     check("tap on Tuned: delay_mode 1, Time for the sounding note", proc.controllers_dict["delay_mode"].value == 1 and
           any(t.startswith("+0.0 st: 220") and "(A3)" in t and "Fb +50%" in t for t in dt))
@@ -896,14 +900,14 @@ def main():
     wdg.dl_view = None
     wdg.dl_drawn = 0.0
     proc.engine.delay_level = 0.1
-    wdg.update()
+    sync_update()
     bar = [i for i in visible_items("delaylive")]
     b0 = wdg._delay_layout()[3]
     check("the line's level bar: -20 dB = 2/3 up", len(bar) == 1 and
           abs((b0[3] - c.coords(bar[0])[1]) - (b0[3] - b0[1]) * 2 / 3) <= 2)
     proc.engine.delay_level = -1.0
     proc.engine.notes = []
-    wdg.update()
+    sync_update()
     check("no voice: no bar", not visible_items("delaylive"))
     for sym_, v in (("delay_mode", 0), ("delay_time", 50.0), ("delay_eq_gain", 0)):
         proc.controllers_dict[sym_].value = v
@@ -925,7 +929,7 @@ def main():
         r = [j for j in visible_items("playslots") if c.type(j) == "rectangle" and c.coords(j)[0] == x0]
         return c.itemcget(r[0], "fill")
     proc.engine.notes = [60, -1, 64]
-    wdg.update()
+    sync_update()
     check("Play: the sounding voices lit with their notes", slot_fill(0) == mod.NOTE_COLOR and
           slot_fill(2) == mod.NOTE_COLOR and slot_fill(1) != mod.NOTE_COLOR and
           "C4" in texts("playslots") and "E4" in texts("playslots"))
@@ -945,11 +949,12 @@ def main():
     ctl.select(1)
     wdg.update()
 
-    # The host requests monitors and refreshes on every visible tick.
+    # Monitor IPC is throttled to ~10 Hz (REFRESH_SEC) rather than polling on every host tick.
+    sync_update()
     n = getattr(wdg, "refreshes", 0)
     wdg.update()
     wdg.update()
-    check("host updates are not throttled", wdg.refreshes == n + 2)
+    check("monitor IPC is throttled between ticks", wdg.refreshes == n)
 
     # sizes: Zynthian V5 (800x480 screen, widget smaller), a small one
     for geo in ("800x400", "320x180", "480x300"):

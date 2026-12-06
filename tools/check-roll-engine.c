@@ -818,6 +818,30 @@ int main(int argc, char** argv) {
     run_cmd(L, C_REDO);
     check("redo trim re-applies crop", L->loop_len == 1920 && L->layers[0].n == 2 && L->msg_code == 82);
     check("trim_loop allocates no RT heap", heap_calls == 0);
+
+    /* ---- Output throttling, quantization, immediate flush on state/run, activate() reset ---- */
+    make_loop();
+    set_patch(L->par_sync, 1);
+    activate(L);
+    check("activate resets output publish state", L->out_published == 0 && L->out_frames == 0 && L->view_published == 0);
+    begin_block(); end_block_run();
+    const float pos0 = outv[O_POS];
+    const float beat0 = outv[O_BEAT];
+    /* One 256-frame block (~5.3 ms) is below the 40 ms throttle: continuous outputs must not change yet. */
+    begin_block(); end_block_run();
+    check("continuous outputs throttled below 40 ms", outv[O_POS] == pos0 && outv[O_BEAT] == beat0);
+    /* After ~50 ms, continuous outputs update and are quantized (0.002 for pos, 0.01 for beat, 0.1 for bpm). */
+    run_secs(0.05);
+    check("continuous outputs update after 40 ms and are quantized",
+          outv[O_POS] != pos0 &&
+          fabsf(outv[O_POS] * 500.0f - roundf(outv[O_POS] * 500.0f)) < 1e-4f &&
+          fabsf(outv[O_BEAT] * 100.0f - roundf(outv[O_BEAT] * 100.0f)) < 1e-4f &&
+          fabsf(outv[O_BPM] * 10.0f - roundf(outv[O_BPM] * 10.0f)) < 1e-4f);
+    /* State transition flushes continuous outputs immediately (e.g. PLAY -> STOP resets pos to 0 in Sync=Free). */
+    L->state = ST_STOP;
+    begin_block(); end_block_run();
+    check("state transition flushes discrete and continuous outputs immediately",
+          outv[O_STATE] == (float)ST_STOP && outv[O_POS] == 0.0f);
   }
 
   cleanup(L);

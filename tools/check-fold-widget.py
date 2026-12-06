@@ -238,17 +238,17 @@ def tap(box):
     w._on_press(event)
     w._on_release(event)
 
-check("update" not in W.zynthian_widget_eka_fold.__dict__, "Fold inherits host update")
 for width, height in ((800,480), (560,380), (480,240), (800,300)):
     w.width, w.height = width, height
     for tab in range(8):
         open_tab(tab)
+        clock[0] += 0.35
         tick()
         canvas.calls.clear()
         polls = w.ipc_polls
         for _ in range(10): tick()
         check(not canvas.calls, "Fold static tab %d at %dx%d sends no Tk calls: %s" % (tab,width,height,canvas.calls[:5]))
-        check(w.ipc_polls == polls + 10, "Fold polls each visible host tick")
+        check(1 <= w.ipc_polls - polls <= 4, "Fold throttles monitor IPC to ~10 Hz on static tab %d: %d" % (tab, w.ipc_polls - polls))
         # Warm the visible/silent forms, then repeat without creating/deleting.
         proc.controllers_dict["mod_mode"].value = 0
         proc.controllers_dict["mod_freq"].value = 10
@@ -261,7 +261,7 @@ for width, height in ((800,480), (560,380), (480,240), (800,300)):
                 proc.engine.gate_level = i/12 if i % 2 else -1
                 proc.engine.fg = [i/6 if i % 2 else -1, 2+i/12 if i % 2 else -1]
                 proc.engine.delay_level = i/12 if i % 2 else -1
-                clock[0] += 0.2
+                clock[0] += 0.25
                 tick()
             if round_index:
                 check("create" not in canvas.calls and "delete" not in canvas.calls,
@@ -270,6 +270,34 @@ for width, height in ((800,480), (560,380), (480,240), (800,300)):
         proc.engine.peak=-100
         proc.engine.mod_phase=proc.engine.gate_level=proc.engine.delay_level=-1
         proc.engine.fg=[-1,-1]
+
+# Jalv monitor IPC throttling and encoder backoff.
+w.width, w.height = 800, 300
+open_tab(0)
+clock[0] += 0.35
+tick()
+canvas.calls.clear()
+polls = w.ipc_polls
+for _ in range(300):
+    tick()
+check(not canvas.calls, "Fold idle 300 ticks make no Tk calls")
+check(70 <= w.ipc_polls - polls <= 110, "Fold idle monitor IPC ~10 Hz (got %d)" % (w.ipc_polls - polls))
+# Knob change redraws immediately without blocking on Jalv monitor IPC, and backs off polling to ~4 Hz.
+polls = w.ipc_polls
+canvas.calls.clear()
+proc.controllers_dict["pitch"].value = 7
+w.update()
+check(w.ipc_polls == polls, "Fold knob move does not trigger immediate monitor IPC")
+check(bool(canvas.calls), "Fold knob move redraws immediately without waiting for monitor IPC")
+for _ in range(6):                                      # 6 * 32 ms = 192 ms < KNOB_MONITOR_SEC (250 ms)
+    tick()
+check(w.ipc_polls == polls, "Fold holds off monitor IPC during knob backoff (got +%d)" % (w.ipc_polls - polls))
+clock[0] += 0.10
+tick()
+check(w.ipc_polls == polls + 1, "Fold resumes monitor IPC after KNOB_MONITOR_SEC")
+proc.controllers_dict["pitch"].value = 0
+clock[0] += 0.35
+tick()
 
 # Tab/page links and the existing edit gestures.
 w.width,w.height=800,300
@@ -291,6 +319,7 @@ check(proc.controllers_dict["gate_mode"].value == 1, "Fold gate mode button")
 # A phase marker must hide when switching away from a slow Mod OSC.
 open_tab(1)
 proc.engine.mod_phase=.3
+clock[0]+=.35
 tick()
 proc.controllers_dict["mod_mode"].value=2
 clock[0]+=.2
@@ -298,10 +327,11 @@ tick()
 check(canvas.itemcget(w.mark_item,"state") == "hidden", "Fold hides Mod mark when mode changes")
 open_tab(4)
 proc.engine.fg=[.5,.7]
+clock[0]+=.35
 tick()
 proc.engine.fg=[-1,-1]
 proc.controllers_dict["fg1_mode"].value=2
-clock[0]+=.2
+clock[0]+=.35
 tick()
 check(all(canvas.itemcget(item,"state")=="hidden" for item in canvas.find_withtag("envpt")),
       "Fold hides finished FG points during curve rebuild")
@@ -348,6 +378,9 @@ w.drag=("pitch",0,100,-48,48,6)
 w.set_processor(None)
 check(w.drag is None,"Fold processor replacement cancels drag")
 w.set_processor(proc)
+polls=w.ipc_polls
+w.update()
+check(w.ipc_polls==polls+1,"Fold set_processor resets monitor backoff so next update polls immediately")
 w.destroy()
 polls=w.ipc_polls
 canvas.calls.clear()

@@ -15,9 +15,22 @@ from zyngui import zynthian_widget_base
 MULTI_INSTANCE = True
 
 REFRESH_SEC = 0.10
+KNOB_ACTIVE_HOLD_SEC = 0.30
+KNOB_MONITOR_SEC = 0.25
 DRAG_INTERVAL = 0.033
 TRAIL_STEPS = 40
 PHASER_STEPS = 36
+
+PARAM_KEYS = (
+    "mode", "depth", "feedback", "mix",
+    "shape", "rate", "sync", "stereo",
+    "delay_ms", "spread", "diffuse", "overmod",
+    "low_cut", "high_cut", "drive", "env_mod",
+    "rate_fx", "warp_fx", "comb_fx", "fx_zero",
+    "width", "lfo_freeze", "output_db", "bypass",
+    "tap_slope", "diff_size", "fb_mode", "delay_sync",
+    "fast_rate", "fast_depth", "tap_mode", "character",
+)
 
 RATE_MIN = 0.02
 RATE_MAX = 20.0
@@ -158,6 +171,9 @@ class zynthian_widget_eka_modls(zynthian_widget_base.zynthian_widget_base):
     def __init__(self, parent):
         super().__init__(parent)
         self._next_sample = 0.0
+        self._last_monitor_ts = 0.0
+        self._last_param_ts = 0.0
+        self._last_update_params = None
         self._render_key = None
         self.trail = deque(maxlen=TRAIL_STEPS)  # (lfo_l, lfo_r)
         self._trail_ver = 0
@@ -203,12 +219,50 @@ class zynthian_widget_eka_modls(zynthian_widget_base.zynthian_widget_base):
         self.widget_canvas.bind("<B1-Motion>", self._on_motion)
         self.widget_canvas.bind("<ButtonRelease-1>", self._on_release)
 
+    def _read_param_snapshot(self):
+        proc = self.processor
+        if proc is None:
+            return None
+        ctrls = getattr(proc, "controllers_dict", None)
+        if not ctrls:
+            return None
+        return tuple(ctrls[sym].value if sym in ctrls else None for sym in PARAM_KEYS)
+
+    def update(self):
+        if not getattr(self, "shown", True):
+            return
+        zc = getattr(self, "zyngui_control", None)
+        if zc is not None and not getattr(zc, "shown", True):
+            return
+        if self.processor is None:
+            return
+
+        now = time.monotonic()
+        snap = self._read_param_snapshot()
+        params_changed = (snap != self._last_update_params)
+        if params_changed:
+            self._last_update_params = snap
+            self._last_param_ts = now
+
+        knob_active = (self.drag_mode is not None) or ((now - self._last_param_ts) < KNOB_ACTIVE_HOLD_SEC)
+        interval = KNOB_MONITOR_SEC if knob_active else REFRESH_SEC
+
+        if self._last_monitor_ts <= 0.0 or (now - self._last_monitor_ts) >= interval:
+            self._last_monitor_ts = now
+            super().update()
+        elif params_changed and self._scene_key is not None:
+            # Fast incremental redraw without blocking on Jalv monitor IPC
+            self.refresh_gui(sample_telemetry=False)
+
     def set_processor(self, processor):
         if hasattr(super(), "set_processor"):
             super().set_processor(processor)
         else:
             self.processor = processor
         self._next_sample = 0.0
+        self._last_monitor_ts = 0.0
+        self._last_param_ts = 0.0
+        self._last_update_params = None
 
     def on_size(self, event):
         if not super().on_size(event):

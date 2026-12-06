@@ -3,8 +3,10 @@
 This step changes display performance and profile timing. The LV2 URI, symbols,
 ports, DSP, presets and existing gestures remain compatible.
 
-- The host owns `update()`, monitor requests and visibility. Read the existing
-  output monitors without an additional polling loop.
+- `update()` respects widget/screen visibility (`shown` / `zyngui_control.shown`)
+  and throttles Jalv `get_monitors()` IPC to ~10 Hz (100 ms) normally and ~4 Hz
+  (250 ms) while encoders are actively turned, redrawing parameter changes
+  immediately without blocking on monitor IPC.
 - Keep stream tabs and header items through selection, Freeze and active-grain
   count changes. Rebuild them only with the containing layout/view.
 - Level columns, grains, offsets and LFO/Env markers send changed coordinates or

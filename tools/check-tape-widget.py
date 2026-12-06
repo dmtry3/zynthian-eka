@@ -179,14 +179,38 @@ for width,height in ((800,300),(480,240),(320,180),(1024,500)):
             w.settings_open=view=='settings';w.speed_slot=0 if view=='speed' else None
             w.filter_slot=0 if view=='filter' else None;w.trim_slot=0 if view=='trim' else None
             m={'o_grid':n,'o_widget':int(view=='mixer'),'o_st1':3,'o_len1':8,'o_bpm':120,'o_bpb':4,'o_part':0}
-            w.last_widget=m['o_widget'];monitor[0]=m;w.update()
+            w.last_widget=m['o_widget'];monitor[0]=m;clock[0]+=0.15;w.update()
             ids=tuple(w.widget_canvas.items)
-            w.widget_canvas.calls.clear();w.update()
+            w.widget_canvas.calls.clear();clock[0]+=0.15;w.update()
             check(not w.widget_canvas.calls,'Tape idle %s/%s/%s makes no Tk calls'%(width,n,view))
             check(tuple(w.widget_canvas.items)==ids,'Tape retains item IDs')
 w.settings_open=False;w.speed_slot=w.filter_slot=w.trim_slot=None
-w.last_widget=0;monitor[0]={'o_grid':4,'o_widget':0};w.update()
+w.last_widget=0;monitor[0]={'o_grid':4,'o_widget':0};clock[0]+=0.15;w.update()
 check(not w.jobs,'Tape has no polling jobs')
+# Jalv monitor IPC backoff: ~10 Hz idle, ~4 Hz during knob turns with immediate redraw, fast during rec/peak-paging.
+clock[0]+=0.5;w.update()
+polls0=w.ipc_polls
+for _ in range(30):
+    clock[0]+=0.033;w.update()
+idle_polls=w.ipc_polls-polls0
+check(7<=idle_polls<=11,'idle 30 Hz host ticks poll monitors at ~10 Hz (got %d)'%idle_polls)
+polls0=w.ipc_polls
+proc.controllers_dict['mst_db'].value=-3.0
+w.update()
+check(w.ipc_polls==polls0,'knob turn redraws immediately without blocking monitor IPC')
+for _ in range(10):
+    clock[0]+=0.033;proc.controllers_dict['mst_db'].value-=0.5;w.update()
+knob_polls=w.ipc_polls-polls0
+check(1<=knob_polls<=2,'active knob turns back off monitor IPC to ~4 Hz (got %d)'%knob_polls)
+clock[0]+=0.4;monitor[0]={'o_grid':4,'o_widget':0,'o_st1':2,'o_len1':1.0};w.update()
+polls0=w.ipc_polls
+for _ in range(10):
+    clock[0]+=0.033;w.update()
+check(w.ipc_polls-polls0==10,'recording keeps fast monitor polling on every host tick')
+monitor[0]={'o_grid':4,'o_widget':0};clock[0]+=0.15;w.update()
+polls0=w.ipc_polls;control.shown=False;clock[0]+=0.5;w.update()
+check(w.ipc_polls==polls0,'hidden zyngui_control skips monitor IPC')
+control.shown=True
 # Pulse ownership: finish ours, preserve later external values and cancel pre-rise on hide.
 w._zpulse('rec');check(proc.controllers_dict['rec'].value==1,'record pulse starts')
 w.hide();check(proc.controllers_dict['rec'].value==0,'hide ends owned pulse')
@@ -216,6 +240,7 @@ if server_path:
         for i in range(1200):
             request=int(proc.controllers_dict['peak_page'].value)
             monitor[0]=reply(request)
+            clock[0]+=0.03
             w.update()
             if w._peak_pending is None and len(w._peak_waves)==44: break
         check(len(w._peak_waves)==44,'all four tracks and all 11 waves acquired')
@@ -228,7 +253,7 @@ if server_path:
                     check(d[2]==tuple((j*3+wave+tr)%128 for j in range(512)),'exact native maximum')
                     if wave>=3:check(d[3]==1024+wave-3,'layer number survives float packing')
         writes=len(proc.controllers_dict['peak_page'].writes)
-        for i in range(20): w.update()
+        for i in range(20): clock[0]+=0.03;w.update()
         check(len(proc.controllers_dict['peak_page'].writes)==writes,'completed unchanged waves stop requesting')
         before=w.peaks[0]
         bad=dict(monitor[0]);bad['peak_a']=-1;bad['peak_b']=-1;w.monitors=bad;w._receive_peaks()
@@ -257,7 +282,7 @@ source=open(os.path.join(ROOT,'widget/zynthian_widget_eka_tape.py')).read();tree
 imports=[x.names[0].name for x in ast.walk(tree) if isinstance(x,ast.Import)]
 check(not set(imports)&{'mmap','glob','threading','os','struct'},'no private transport imports')
 check('/dev/shm' not in source and 'def _tick(' not in source,'no private files or polling loop')
-check('update' not in W.zynthian_widget_eka_tape.__dict__ and 'get_monitors' not in W.zynthian_widget_eka_tape.__dict__,'host owns refresh')
+check('get_monitors' not in W.zynthian_widget_eka_tape.__dict__,'host owns monitor transport')
 w.destroy();check(not w.jobs,'destroy cancels all touch callbacks')
 print('OK: Tape widget, %d failed'%fails)
 sys.exit(bool(fails))

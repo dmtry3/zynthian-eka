@@ -105,7 +105,20 @@ typedef struct {
   float* wave_out[GS_WAVE_PAGE];
   float* wave_b;
   unsigned wave_gen, wave_page;
+  unsigned wave_pub_gen, wave_pub_page;
+  int      wave_published;
   LV2_URID p_wave_page;
+
+  uint32_t meter_interval;
+  uint32_t meter_frames;
+  float    acc_peak;
+  float    last_playhead;
+  float    last_grain[N_GRAIN_PORTS];
+  float    last_peak;
+  float    last_pitch_val;
+  float    last_filter_fc;
+  int      meter_published;
+  int      meter_force;
 
   LV2_URID_Map* map;
   LV2_Worker_Schedule* sched;
@@ -137,9 +150,21 @@ typedef struct {
   GrainCore core;
 } Sampler;
 
+static inline float quantize_step(float v, float step) {
+  float q = roundf(v / step) * step;
+  return (q == 0.0f) ? 0.0f : q;
+}
+
+static void reset_meter_accum(Sampler* S) {
+  S->meter_frames = 0;
+  S->acc_peak = -100.0f;
+}
+
 /* The engine plays the current sample (audio thread, or restore() which is not concurrent with run()). */
 static uint32_t use_sample(Sampler* S) {
   S->wave_gen = S->wave_gen % 262143u + 1u;
+  S->acc_peak = -100.0f;
+  S->meter_force = 1;
   const GsSample* s = S->sample;
   if (!s) return gc_set_source(&S->core, NULL);
   GcSource src;
@@ -238,6 +263,12 @@ static LV2_Handle instantiate(const LV2_Descriptor* d, double rate, const char* 
   atomic_init(&S->req_seq, 0);
   S->sr = rate;
   S->level = -1.0f;
+  const long interval = lround(rate * 0.04);
+  S->meter_interval = (interval > 1) ? (uint32_t)interval : 1u;
+  S->meter_published = 0;
+  S->meter_force = 0;
+  S->wave_published = 0;
+  reset_meter_accum(S);
   gc_init(&S->core, (float)rate, (uint32_t)(uintptr_t)S ^ 0x5EEDu);
   gc_default_params(&S->params);
   apply_iparams(S);                                  /* parameter defaults into the engine */
@@ -253,20 +284,27 @@ static void connect_port(LV2_Handle h, uint32_t port, void* data) {
   else if (port == P_NOTIFY) S->notify = (LV2_Atom_Sequence*)data;
   else if (port == P_STATUS) S->status_out = (float*)data;
   else if (port == P_SECONDS) S->seconds_out = (float*)data;
-  else if (port == P_PLAYHEAD) S->playhead_out = (float*)data;
-  else if (port >= P_GRAIN0 && port < P_GRAIN0 + N_GRAIN_PORTS) S->grain_out[port - P_GRAIN0] = (float*)data;
+  else if (port == P_PLAYHEAD) { S->playhead_out = (float*)data; S->meter_published = 0; }
+  else if (port >= P_GRAIN0 && port < P_GRAIN0 + N_GRAIN_PORTS) { S->grain_out[port - P_GRAIN0] = (float*)data; S->meter_published = 0; }
   else if (port >= P_NOTE0 && port < P_NOTE0 + GC_VOICES) S->note_out[port - P_NOTE0] = (float*)data;
   else if (port == P_DETECTED) S->detected_out = (float*)data;
-  else if (port == P_PEAK) S->peak_out = (float*)data;
-  else if (port == P_LAST_PITCH) S->last_pitch_out = (float*)data;
-  else if (port == P_FILTER_FC) S->filter_fc_out = (float*)data;
-  else if (port == P_WAVE_A) S->wave_a = (float*)data;
-  else if (port == P_WAVE_SCALE) S->wave_scale = (float*)data;
-  else if (port >= P_WAVE0 && port < P_WAVE0 + GS_WAVE_PAGE) S->wave_out[port - P_WAVE0] = (float*)data;
-  else if (port == P_WAVE_B) S->wave_b = (float*)data;
+  else if (port == P_PEAK) { S->peak_out = (float*)data; S->meter_published = 0; }
+  else if (port == P_LAST_PITCH) { S->last_pitch_out = (float*)data; S->meter_published = 0; }
+  else if (port == P_FILTER_FC) { S->filter_fc_out = (float*)data; S->meter_published = 0; }
+  else if (port == P_WAVE_A) { S->wave_a = (float*)data; S->wave_published = 0; }
+  else if (port == P_WAVE_SCALE) { S->wave_scale = (float*)data; S->wave_published = 0; }
+  else if (port >= P_WAVE0 && port < P_WAVE0 + GS_WAVE_PAGE) { S->wave_out[port - P_WAVE0] = (float*)data; S->wave_published = 0; }
+  else if (port == P_WAVE_B) { S->wave_b = (float*)data; S->wave_published = 0; }
 }
 
-static void activate(LV2_Handle h) { (void)h; }
+static void activate(LV2_Handle h) {
+  Sampler* S = (Sampler*)h;
+  if (!S) return;
+  S->meter_published = 0;
+  S->meter_force = 0;
+  S->wave_published = 0;
+  reset_meter_accum(S);
+}
 static void deactivate(LV2_Handle h) { (void)h; }
 
 /* ---------- worker (non-realtime thread) ---------- */
@@ -504,31 +542,80 @@ static void render(Sampler* S, uint32_t from, uint32_t to) {
   if (to > from) gc_process(&S->core, &S->params, S->out_l + from, S->out_r + from, to - from);
 }
 
-/* Read positions for the widget: 0..1 of the sample, -1 = none. */
-static void write_monitors(Sampler* S) {
+/* Read positions for the widget: 0..1 of the sample, -1 = none.
+ * Discrete note ports update immediately; continuous telemetry ports throttle to ~25 Hz
+ * and quantize to avoid flooding jalv with per-block control output updates. */
+static void write_monitors(Sampler* S, uint32_t n) {
   const GrainCore* g = &S->core;
   const int64_t f0 = g->src.frames[0];
   const GcVoice* v = &g->voices[g->last_voice];                  /* the newest note's voice */
-  if (S->playhead_out)
-    *S->playhead_out = (f0 && v->stage != GC_V_IDLE) ? (float)(v->playhead / (double)f0) : -1.0f;
-  int k = 0;
-  for (int i = 0; i < GC_POOL && k < N_GRAIN_PORTS; i++) {
-    const GcGrain* gr = &g->grains[i];
-    if (gr->active && gr->gen == g->gen && gr->frames) {      /* grains of the current sample, on any level */
-      if (S->grain_out[k]) *S->grain_out[k] = (float)((double)gr->idx / (double)gr->frames);
-      k++;
-    }
-  }
-  for (; k < N_GRAIN_PORTS; k++)
-    if (S->grain_out[k]) *S->grain_out[k] = -1.0f;
+
   for (int i = 0; i < GC_VOICES; i++)
     if (S->note_out[i])
       *S->note_out[i] = g->voices[i].stage != GC_V_IDLE && g->voices[i].stage != GC_V_STEAL ?
                         (float)g->voices[i].note : -1.0f;
-  if (S->last_pitch_out)
-    *S->last_pitch_out = (g->nactive > 0 && g->born > 0) ? g->last_pitch : -1.0f;
-  if (S->filter_fc_out)
-    *S->filter_fc_out = (v->stage != GC_V_IDLE && v->filter_on) ? v->fc_hz : -1.0f;
+
+  const float pk = S->sample && S->sample->peak > 1e-5f ? 20.0f * log10f(S->sample->peak) : -100.0f;
+  if (pk > S->acc_peak) S->acc_peak = pk;
+  S->meter_frames += n;
+
+  const int ph_active = (f0 && v->stage != GC_V_IDLE);
+  const int lp_active = (g->nactive > 0 && g->born > 0);
+  const int fc_active = (v->stage != GC_V_IDLE && v->filter_on);
+  const int state_flip = S->meter_published && (
+      (ph_active != (S->last_playhead >= 0.0f)) ||
+      (lp_active != (S->last_pitch_val >= 0.0f)) ||
+      (fc_active != (S->last_filter_fc >= 0.0f)) ||
+      (g->nactive == 0 && S->last_grain[0] >= 0.0f));
+
+  if (!S->meter_published || S->meter_force || state_flip || S->meter_frames >= S->meter_interval) {
+    const float q_ph = ph_active ? quantize_step((float)(v->playhead / (double)f0), 0.002f) : -1.0f;
+    if (!S->meter_published || q_ph != S->last_playhead) {
+      if (S->playhead_out) *S->playhead_out = q_ph;
+      S->last_playhead = q_ph;
+    }
+
+    int k = 0;
+    for (int i = 0; i < GC_POOL && k < N_GRAIN_PORTS; i++) {
+      const GcGrain* gr = &g->grains[i];
+      if (gr->active && gr->gen == g->gen && gr->frames) {      /* grains of the current sample, on any level */
+        const float q_gr = quantize_step((float)((double)gr->idx / (double)gr->frames), 0.002f);
+        if (!S->meter_published || q_gr != S->last_grain[k]) {
+          if (S->grain_out[k]) *S->grain_out[k] = q_gr;
+          S->last_grain[k] = q_gr;
+        }
+        k++;
+      }
+    }
+    for (; k < N_GRAIN_PORTS; k++) {
+      if (!S->meter_published || -1.0f != S->last_grain[k]) {
+        if (S->grain_out[k]) *S->grain_out[k] = -1.0f;
+        S->last_grain[k] = -1.0f;
+      }
+    }
+
+    const float q_pk = S->acc_peak <= -100.0f ? -100.0f : quantize_step(S->acc_peak, 0.005f);
+    if (!S->meter_published || q_pk != S->last_peak) {
+      if (S->peak_out) *S->peak_out = q_pk;
+      S->last_peak = q_pk;
+    }
+
+    const float q_lp = lp_active ? quantize_step(g->last_pitch, 0.05f) : -1.0f;
+    if (!S->meter_published || q_lp != S->last_pitch_val) {
+      if (S->last_pitch_out) *S->last_pitch_out = q_lp;
+      S->last_pitch_val = q_lp;
+    }
+
+    const float q_fc = fc_active ? quantize_step(v->fc_hz, 1.0f) : -1.0f;
+    if (!S->meter_published || q_fc != S->last_filter_fc) {
+      if (S->filter_fc_out) *S->filter_fc_out = q_fc;
+      S->last_filter_fc = q_fc;
+    }
+
+    S->meter_published = 1;
+    S->meter_force = 0;
+    reset_meter_accum(S);
+  }
 }
 
 /* Smooth-knee soft limiter above 0.9 (-0.9 dBFS) so resonant chords never hard-clip the DAC. */
@@ -578,26 +665,30 @@ static void run(LV2_Handle h, uint32_t n) {
   S->level = target;
 
   if (S->status_out) *S->status_out = (float)S->status;
-  if (S->peak_out)
-    *S->peak_out = S->sample && S->sample->peak > 1e-5f ? 20.0f * log10f(S->sample->peak) : -100.0f;
   if (S->detected_out) *S->detected_out = gs_region_pitch(S->sample, S->params.mark_start, S->params.mark_end);
   if (S->seconds_out) *S->seconds_out = S->sample ? (float)(S->sample->frames[0] / S->sample->rate) : 0.0f;
   if (S->nretired) free_retired(S);
-  write_monitors(S);
+  write_monitors(S, n);
   /* Bounded, allocation-free publication. The requested page remains fixed until
-   * acknowledged by the widget. Tokens bracket an asynchronous jalv monitor reply. */
-  const float token = (float)((S->wave_gen << 6) | S->wave_page);
-  if (S->wave_a) *S->wave_a = -1;
-  if (S->wave_b) *S->wave_b = -1;
-  atomic_thread_fence(memory_order_release);
-  if (S->wave_scale) *S->wave_scale = S->sample ? S->sample->wave_scale : 1;
-  for (unsigned i = 0; i < GS_WAVE_PAGE; i++) {
-    const unsigned bin = S->wave_page * GS_WAVE_PAGE + i;
-    if (S->wave_out[i]) *S->wave_out[i] = S->sample && bin < GS_WAVE_BINS ? S->sample->wave[bin] : 0;
+   * acknowledged by the widget. Tokens bracket an asynchronous jalv monitor reply,
+   * and are only rewritten when generation or page changes. */
+  if (!S->wave_published || S->wave_pub_gen != S->wave_gen || S->wave_pub_page != S->wave_page) {
+    const float token = (float)((S->wave_gen << 6) | S->wave_page);
+    if (S->wave_a) *S->wave_a = -1;
+    if (S->wave_b) *S->wave_b = -1;
+    atomic_thread_fence(memory_order_release);
+    if (S->wave_scale) *S->wave_scale = S->sample ? S->sample->wave_scale : 1;
+    for (unsigned i = 0; i < GS_WAVE_PAGE; i++) {
+      const unsigned bin = S->wave_page * GS_WAVE_PAGE + i;
+      if (S->wave_out[i]) *S->wave_out[i] = S->sample && bin < GS_WAVE_BINS ? S->sample->wave[bin] : 0;
+    }
+    atomic_thread_fence(memory_order_release);
+    if (S->wave_a) *S->wave_a = token;
+    if (S->wave_b) *S->wave_b = token;
+    S->wave_pub_gen = S->wave_gen;
+    S->wave_pub_page = S->wave_page;
+    S->wave_published = 1;
   }
-  atomic_thread_fence(memory_order_release);
-  if (S->wave_a) *S->wave_a = token;
-  if (S->wave_b) *S->wave_b = token;
 }
 
 static void cleanup(LV2_Handle h) {

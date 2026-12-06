@@ -3,7 +3,10 @@
 Preserve the LV2 URI, existing symbols/ports, arpeggiator parameters, presets and
 note history. Transport behavior follows the explicit decision below.
 
-- The host drives drawing and monitor refreshes. Retain all four views' Canvas items
+- `update()` respects widget/screen visibility (`shown` / `zyngui_control.shown`)
+  and throttles Jalv `get_monitors()` IPC to ~10 Hz (100 ms) normally and ~4 Hz
+  (250 ms) while encoders are actively turned, redrawing parameter/page changes
+  immediately without blocking on monitor IPC. Retain all four views' Canvas items
   until size/view changes. Hide unused topology variants and keep caches bounded.
   Cache complete unchanged frames; write changed coordinates/options only.
 - Preserve five lane editors, interpolated swipes, polyrhythm, ratchets/drift, roll
@@ -57,5 +60,9 @@ real C publisher into the Python widget over test-only pipes using jalv
 `%f` formatting, including 16-beat meters and clock wrapping. `make test` and
 ARM64/x86_64 CI run it; `SAN=1` enables ASan/UBSan.
 
-Publication marks both guard ports busy (-1) before changing payload, uses release
-fences on ARM and commits matching tokens afterward. Widgets reject busy tokens.
+Publication throttles roll updates to ~25 Hz (`lround(rate * 0.04)`), flushing
+immediately when `roll_head`, `roll_meta`, `roll_held*` or page cursor changes,
+and diff-gates all roll, `step_count` and `dev1..16` outputs so paused/idle blocks
+never increment `roll_seq` or rewrite unchanged ports. Publication marks both guard
+ports busy (-1) before changing payload, uses release fences on ARM and commits
+matching tokens afterward. Widgets reject busy tokens.

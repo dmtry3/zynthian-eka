@@ -345,6 +345,22 @@ struct Plugin {
   uint32_t peak_seq[6] = {}, peak_live[6] = {}, peak_rev[6] = {};
   uint32_t peak_snapshot_rev = 0, peak_info = 0, peak_layer = 0, peak_publication = 0;
   float peak_seconds = 0;
+  uint32_t peak_capture_gen = 0;
+  bool peak_published = false, last_peak_ready = false;
+  int last_peak_request = -1, last_peak_context = -1;
+  uint32_t last_peak_capture_gen = 0, last_peak_snapshot_rev = 0, last_peak_info = 0, last_peak_layer = 0;
+  float last_peak_seconds = -1.0f;
+  uint32_t last_peak_rev[6] = {};
+  // Diff-gated output port cache and ~25 Hz continuous telemetry throttling.
+  float last_out[P_COUNT] = {};
+  bool out_valid[P_COUNT] = {};
+  uint32_t meter_interval = 1920;
+  uint32_t meter_frames = 0;
+  bool meter_published = false;
+  float acc_pk[kMaxSlots] = {};
+  float acc_mpk_l = 0.0f, acc_mpk_r = 0.0f;
+  int last_st[kMaxSlots] = {};
+  bool last_st_valid = false;
   Button buttons[kButtons];
   TempoClock clock;
   MidiClock midi_clock;
@@ -371,6 +387,27 @@ struct Plugin {
   float in(uint32_t p) const { return ports[p] ? *static_cast<const float*>(ports[p]) : 0.0f; }
   void out(uint32_t p, float v) {
     if (ports[p]) *static_cast<float*>(ports[p]) = v;
+  }
+  void out_changed(uint32_t p, float v) {
+    if (!ports[p]) return;
+    if (!out_valid[p] || last_out[p] != v) {
+      *static_cast<float*>(ports[p]) = v;
+      last_out[p] = v;
+      out_valid[p] = true;
+    }
+  }
+  void reset_meter_accum() {
+    meter_frames = 0;
+    for (int i = 0; i < kMaxSlots; ++i) acc_pk[i] = 0.0f;
+    acc_mpk_l = 0.0f;
+    acc_mpk_r = 0.0f;
+  }
+  void reset_outputs() {
+    for (uint32_t i = 0; i < P_COUNT; ++i) out_valid[i] = false;
+    meter_published = false;
+    last_st_valid = false;
+    peak_published = false;
+    reset_meter_accum();
   }
   bool clock_is_source() const { return clock.messages() == 0 && midi_clock.active(now); }
 
@@ -897,6 +934,9 @@ Plugin* create_plugin(double rate, LV2_URID_Map* map, LV2_Worker_Schedule* sched
 
   pl->clock.set_sample_rate(rate);
   pl->midi_clock.set_sample_rate(rate);
+  const long interval = std::lround(rate * 0.04);
+  pl->meter_interval = interval > 1 ? (uint32_t)interval : 1u;
+  pl->reset_outputs();
   pl->apply_settings();  // пороги жестов и долей в такте — с известной частотой
   pl->saver.th = std::thread(save_worker, pl);
   return pl;
@@ -917,6 +957,20 @@ LV2_Handle instantiate(const LV2_Descriptor*, double rate, const char*, const LV
 void connect_port(LV2_Handle h, uint32_t port, void* data) {
   if (port < P_COUNT) static_cast<Plugin*>(h)->ports[port] = data;
 }
+
+void activate(LV2_Handle h) {
+  if (auto* pl = static_cast<Plugin*>(h)) pl->reset_outputs();
+}
+
+inline float quantize_step(float v, float inv_step, float step) {
+  const float q = std::round(v * inv_step) * step;
+  return q == 0.0f ? 0.0f : q;
+}
+inline float quantize_peak(float v) {
+  return v < 1e-4f ? 0.0f : quantize_step(v, 200.0f, 0.005f);
+}
+inline float quantize_pos(float v) { return quantize_step(v, 200.0f, 0.005f); }
+inline float quantize_beat(float v) { return quantize_step(v, 100.0f, 0.01f); }
 
 // Fixed 64-float display packet. Each packed word is exactly representable in float.
 // A capture is at most 1 KiB; a busy worker is retried once on the next audio block.
@@ -952,9 +1006,19 @@ void publish_peaks(Plugin* pl) {
       if (__atomic_load_n(&t.seq, __ATOMIC_ACQUIRE) == seq) {
         pl->peak_snapshot_rev = pl->peak_rev[track]; pl->peak_capture_request = pl->peak_request;
         pl->peak_valid = true; pl->peak_capture_pending = false;
+        ++pl->peak_capture_gen;
       }
     }
   }
+  const bool ready = pl->peak_valid && !pl->peak_capture_pending;
+  const bool changed = !pl->peak_published || ready != pl->last_peak_ready ||
+                       pl->peak_request != pl->last_peak_request || context != pl->last_peak_context ||
+                       pl->peak_capture_gen != pl->last_peak_capture_gen ||
+                       pl->peak_snapshot_rev != pl->last_peak_snapshot_rev ||
+                       pl->peak_info != pl->last_peak_info || pl->peak_layer != pl->last_peak_layer ||
+                       pl->peak_seconds != pl->last_peak_seconds ||
+                       std::memcmp(pl->peak_rev, pl->last_peak_rev, sizeof(pl->peak_rev)) != 0;
+  if (!changed) return;
   pl->out(O_PEAK_A, -1); pl->out(O_PEAK_B, -1);
   std::atomic_thread_fence(std::memory_order_release);
   pl->out(O_PEAK_REQUEST, (float)pl->peak_request);
@@ -975,8 +1039,18 @@ void publish_peaks(Plugin* pl) {
     pl->out(O_PEAK_DATA + i, (float)packed);
   }
   std::atomic_thread_fence(std::memory_order_release);
-  const float token = pl->peak_valid && !pl->peak_capture_pending ? (float)(++pl->peak_publication & 16777215u) : -1;
+  const float token = ready ? (float)(++pl->peak_publication & 16777215u) : -1;
   pl->out(O_PEAK_A, token); pl->out(O_PEAK_B, token);
+  pl->peak_published = true;
+  pl->last_peak_ready = ready;
+  pl->last_peak_request = pl->peak_request;
+  pl->last_peak_context = context;
+  pl->last_peak_capture_gen = pl->peak_capture_gen;
+  pl->last_peak_snapshot_rev = pl->peak_snapshot_rev;
+  pl->last_peak_info = pl->peak_info;
+  pl->last_peak_layer = pl->peak_layer;
+  pl->last_peak_seconds = pl->peak_seconds;
+  std::memcpy(pl->last_peak_rev, pl->peak_rev, sizeof(pl->peak_rev));
 }
 
 void run(LV2_Handle h, uint32_t n) {
@@ -1048,35 +1122,40 @@ void run(LV2_Handle h, uint32_t n) {
   const int bpb = pl->clock.bpb();
   const double bar = std::floor(gb / bpb);
   int src = pl->clock.messages() > 0 ? SRC_POSITION : (pl->midi_clock.active(pl->now) ? SRC_CLOCK : SRC_NONE);
-  pl->out(O_TRACK, (float)lp->active());
-  pl->out(O_PART, (float)lp->part());
-  pl->out(O_PEND, (float)lp->pending_part());
-  pl->out(O_PARTS, (float)lp->parts_mask());
-  pl->out(O_WIDGET, (float)pl->widget);
-  pl->out(O_ACTION, (float)pl->last_action);
-  pl->out(O_ACT_CNT, (float)(pl->action_count % 1000000));
-  pl->out(O_HELD, (float)held);
-  pl->out(O_BPM, (float)pl->clock.bpm());
-  pl->out(O_BAR, (float)std::fmod(bar, 1000000.0));
-  pl->out(O_BEAT, (float)(gb - bar * bpb));
-  pl->out(O_BPB, (float)bpb);
-  pl->out(O_ROLLING, pl->clock.rolling() ? 1.0f : 0.0f);
-  pl->out(O_TSRC, (float)src);
-  pl->out(O_CLK_BPM, (float)pl->midi_clock.bpm());
-  pl->out(O_POS_CNT, (float)(pl->clock.messages() % 1000000));
+  pl->out_changed(O_TRACK, (float)lp->active());
+  pl->out_changed(O_PART, (float)lp->part());
+  pl->out_changed(O_PEND, (float)lp->pending_part());
+  pl->out_changed(O_PARTS, (float)lp->parts_mask());
+  pl->out_changed(O_WIDGET, (float)pl->widget);
+  pl->out_changed(O_ACTION, (float)pl->last_action);
+  pl->out_changed(O_ACT_CNT, (float)(pl->action_count % 1000000));
+  pl->out_changed(O_HELD, (float)held);
+  pl->out_changed(O_BPM, (float)pl->clock.bpm());
+  pl->out_changed(O_BAR, (float)std::fmod(bar, 1000000.0));
+  pl->out_changed(O_BPB, (float)bpb);
+  pl->out_changed(O_ROLLING, pl->clock.rolling() ? 1.0f : 0.0f);
+  pl->out_changed(O_TSRC, (float)src);
+  pl->out_changed(O_CLK_BPM, (float)pl->midi_clock.bpm());
   // дорожки текущего парта; места за краем сетки — пустые
   const int n_grid = lp->grid();
   uint32_t flags = 0, mutes = 0, revs = 0, stops = 0, locks = 0, solos = 0;
+  float cur_pos[kMaxSlots] = {};
+  bool st_changed = false;
   for (int i = 0; i < kMaxSlots; ++i) {
     TrackView v{};
     v.speed = v.espeed = 1.0f;
     if (i < n_grid) v = lp->view(i);
-    pl->out(kOutSt[i], (float)v.state);
-    pl->out(kOutPos[i], v.pos);
-    pl->out(kOutLen[i], v.len_s);
-    pl->out(kOutPk[i], i < n_grid ? lp->peak(i) : 0.0f);
-    pl->out(kOutSpd[i], v.speed);
-    pl->out(kOutEspd[i], v.espeed);
+    if (!pl->last_st_valid || v.state != pl->last_st[i]) {
+      pl->last_st[i] = v.state;
+      st_changed = true;
+    }
+    pl->out_changed(kOutSt[i], (float)v.state);
+    pl->out_changed(kOutLen[i], v.len_s);
+    pl->out_changed(kOutSpd[i], v.speed);
+    pl->out_changed(kOutEspd[i], v.espeed);
+    cur_pos[i] = v.pos;
+    const float pk = i < n_grid ? lp->peak(i) : 0.0f;
+    if (pk > pl->acc_pk[i]) pl->acc_pk[i] = pk;
     if (v.muted) mutes |= 1u << i;
     if (v.mute_pending) mutes |= 1u << (6 + i);
     if (v.reversed) revs |= 1u << i;
@@ -1094,23 +1173,41 @@ void run(LV2_Handle h, uint32_t n) {
       if (v.locked) flags |= 1u << (20 + i);
     }
   }
+  pl->last_st_valid = true;
   if (lp->rec_after_switch()) flags |= 1u << 24;  // запись взведена на новый парт
   stops |= (uint32_t)(lp->playstop_pending() & 3) << 6;
-  pl->out(O_FLAGS, (float)flags);
-  pl->out(O_MUTES, (float)mutes);
-  pl->out(O_REVS, (float)revs);
-  pl->out(O_STOPS, (float)stops);
-  pl->out(O_LOCKS, (float)locks);
-  pl->out(O_GRID, (float)n_grid);
-  pl->out(O_POOL_MB, (float)(lp->pool_bytes() >> 20));
-  pl->out(O_SESS, (float)lp->session_status());
-  pl->out(O_SESS_PROG, lp->session_progress());
-  pl->out(O_COUNT, (float)lp->view(lp->active()).count);
-  pl->out(O_PSTAT, lp->pitch_latency() <= 0 ? 2.0f : (lp->pitch_overload() ? 1.0f : 0.0f));
-  pl->out(O_SOLOS, (float)solos);
-  pl->out(O_POOL, lp->pool_fill());
-  pl->out(O_MPK_L, lp->master_peak(0));
-  pl->out(O_MPK_R, lp->master_peak(1));
+  pl->out_changed(O_FLAGS, (float)flags);
+  pl->out_changed(O_MUTES, (float)mutes);
+  pl->out_changed(O_REVS, (float)revs);
+  pl->out_changed(O_STOPS, (float)stops);
+  pl->out_changed(O_LOCKS, (float)locks);
+  pl->out_changed(O_GRID, (float)n_grid);
+  pl->out_changed(O_POOL_MB, (float)(lp->pool_bytes() >> 20));
+  pl->out_changed(O_SESS, (float)lp->session_status());
+  pl->out_changed(O_SESS_PROG, lp->session_progress());
+  pl->out_changed(O_COUNT, (float)lp->view(lp->active()).count);
+  pl->out_changed(O_PSTAT, lp->pitch_latency() <= 0 ? 2.0f : (lp->pitch_overload() ? 1.0f : 0.0f));
+  pl->out_changed(O_SOLOS, (float)solos);
+  pl->out_changed(O_POOL, lp->pool_fill());
+
+  // Непрерывная телеметрия (~25 Гц) с удержанием пиков за окно и немедленным сбросом при смене состояния дорожек.
+  const float mpk_l = lp->master_peak(0);
+  const float mpk_r = lp->master_peak(1);
+  if (mpk_l > pl->acc_mpk_l) pl->acc_mpk_l = mpk_l;
+  if (mpk_r > pl->acc_mpk_r) pl->acc_mpk_r = mpk_r;
+  pl->meter_frames += n;
+  if (!pl->meter_published || st_changed || pl->meter_frames >= pl->meter_interval) {
+    pl->out_changed(O_BEAT, quantize_beat((float)(gb - bar * bpb)));
+    pl->out_changed(O_POS_CNT, (float)(pl->clock.messages() % 1000000));
+    for (int i = 0; i < kMaxSlots; ++i) {
+      pl->out_changed(kOutPos[i], quantize_pos(cur_pos[i]));
+      pl->out_changed(kOutPk[i], quantize_peak(pl->acc_pk[i]));
+    }
+    pl->out_changed(O_MPK_L, quantize_peak(pl->acc_mpk_l));
+    pl->out_changed(O_MPK_R, quantize_peak(pl->acc_mpk_r));
+    pl->meter_published = true;
+    pl->reset_meter_accum();
+  }
   publish_peaks(pl);
 }
 
@@ -1633,7 +1730,7 @@ const void* extension_data(const char* uri) {
   return nullptr;
 }
 
-const LV2_Descriptor kDescriptor = {AL_URI, instantiate, connect_port, nullptr, run, nullptr, cleanup, extension_data};
+const LV2_Descriptor kDescriptor = {AL_URI, instantiate, connect_port, activate, run, nullptr, cleanup, extension_data};
 
 }  // namespace
 

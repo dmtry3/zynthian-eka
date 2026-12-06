@@ -52,7 +52,9 @@ establishes a new CC baseline; it does not replay cached controller changes.
   while shown. Hidden widgets do not later replay old export requests.
 - Retain all Canvas items in `dyn`/`roll` groups. Skip unchanged frames, preserve
   drawing order, and cancel owned Undo pulses, drags and deferred layout on hide,
-  destroy or processor changes. The host owns refresh and monitor requests.
+  destroy or processor changes. `update()` enforces visibility guards and throttles
+  Jalv monitor IPC (10 Hz idle, 4 Hz while turning knobs with immediate redraws, and
+  40 Hz while paged view transfers are in flight) without own timers or threads.
 
 Validation: `tools/check-roll-engine.py` promotes the existing Undo/Redo/edit/slot/
 State regression checks and adds native Shift, JACK stop/start, guarded snapshots,

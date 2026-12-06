@@ -89,6 +89,8 @@ int main(int argc,char** argv) {
   p->peaks->t[0].seq++; publish(p); assert(outputs[O_PEAK_A]>=0);
   request(p,767); publish(p); assert(outputs[O_PEAK_A]==-1);
   request(p,0); publish(p); assert(outputs[O_PEAK_A]>=0);
+  const uint32_t pub_before=p->peak_publication; const float tok_before=outputs[O_PEAK_A];
+  publish(p); assert(p->peak_publication==pub_before && outputs[O_PEAK_A]==tok_before); // idle publish does not spam
   auto other=create_plugin(48000,&map,&sched,64); assert(other && other->peaks!=p->peaks);
   assert(other->peaks->t[0].sum.mn[0]==0); publish(other); cleanup(other);
   for(unsigned i=O_PEAK_A;i<P_COUNT;++i) connect_port(p,i,nullptr);

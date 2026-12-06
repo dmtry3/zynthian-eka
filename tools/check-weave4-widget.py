@@ -194,6 +194,8 @@ class Control:
         self.screen_title=self.screen_info[2]
         if self.widget: self.widget.set_processor(self.processor)
 
+clock = [100.0]
+W.time = types.SimpleNamespace(monotonic=lambda: clock[0])
 proc=Processor()
 control=Control(proc)
 w=W.zynthian_widget_eka_weave4(control)
@@ -204,18 +206,19 @@ canvas=w.widget_canvas
 ctl=proc.controllers_dict
 mon=proc.engine.values
 mon.update(bpm=120,sample_rate=48000,available_mask=15,active_mask=15)
-def tick(): w.update()
+def tick(dt=0.033):
+    clock[0] += dt
+    w.update()
 def page(name):
     w._page(name)
     w.drain_jobs()
-    tick()
+    tick(0.0)
 def tap(key):
     box=w.boxes[key]
     event=types.SimpleNamespace(x=(box[0]+box[2])/2,y=(box[1]+box[3])/2)
     w._on_press(event); w._on_release(event)
     return event
 
-check("update" not in W.zynthian_widget_eka_weave4.__dict__, "Weave-4 inherits host update")
 check(getattr(W,"zynthian_widget_eka_weave-4") is W.zynthian_widget_eka_weave4,"Weave-4 name alias preserved")
 check(proc.engine.writes==[],"page binding does not write audio controls")
 check(list(proc.ctrl_screens_dict)==["Harmony","Voice","Time","Character","Tone","Output","Scenes"],"all controller pages bound")
@@ -223,20 +226,38 @@ for width,height in ((800,480),(560,380),(480,240),(800,300)):
     w.width,w.height=width,height
     for view_page in ("Harmony","Voice","Time","Character","Tone","Output","Scenes"):
         page(view_page)
-        tick()
+        tick(0.35)
         canvas.calls.clear()
         polls=w.ipc_polls
-        for _ in range(10): tick()
+        for _ in range(10): tick(0.033)
         check(not canvas.calls,"Weave-4 static %s at %dx%d sends no Tk calls: %s" %(view_page,width,height,canvas.calls[:5]))
-        check(w.ipc_polls==polls+10,"Weave-4 polls every visible host tick")
+        check(2 <= w.ipc_polls - polls <= 4,
+              "Weave-4 throttles idle monitor IPC to ~10 Hz (%s %dx%d: %d)" % (view_page, width, height, w.ipc_polls - polls))
         # Meter, pan/interval/target and delay-tail updates preserve existing objects.
         canvas.calls.clear()
         ids=set(canvas.items)
         for i in range(10):
             mon.update(peak1=i/12,limiter_gr=i/30,interval1=i,delay_ms1=100+i)
-            tick()
+            tick(0.11)
         check(set(canvas.items)==ids and "create" not in canvas.calls and "delete" not in canvas.calls,
               "Weave-4 telemetry retains %s items" % view_page)
+
+# Monitor IPC backs off to ~4 Hz during knob turns while redrawing params immediately.
+w.width,w.height=800,300
+page("Harmony")
+tick(0.35)
+polls=w.ipc_polls
+canvas.calls.clear()
+ctl["wet"].value = -3
+tick(0.033)
+check(w.ipc_polls == polls, "Knob turn redraws immediately without blocking monitor IPC")
+check(bool(canvas.calls) and "create" not in canvas.calls and "delete" not in canvas.calls,
+      "Knob turn updates canvas incrementally")
+tick(0.12)
+check(w.ipc_polls == polls, "Monitor IPC stays backed off (< 250 ms) while knob active")
+tick(0.15)
+check(w.ipc_polls == polls + 1, "Monitor IPC resumes at ~4 Hz (>= 250 ms) during knob turns")
+ctl["wet"].value = -6
 
 w.width,w.height=800,300
 ctl["voices"].value=4
@@ -305,7 +326,7 @@ w.drain_jobs()
 check(control.screen_title=="Tone","first visible tick retries page binding")
 control.shown=False
 polls=w.ipc_polls
-tick()
+tick(0.35)
 check(w.ipc_polls==polls,"hidden control screen skips monitors")
 control.shown=True
 w._bind_pages("Tone")

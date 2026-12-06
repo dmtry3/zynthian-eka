@@ -3,14 +3,16 @@
 This step changes display performance and animation scheduling. The LV2 URI,
 symbols, ports, DSP, factory presets and existing gestures remain compatible.
 
-- The host owns `update()` and monitor requests. Use the existing LV2 output
-  monitors; no extra polling, threads or animation timers.
+- `update()` respects widget/screen visibility (`shown` / `zyngui_control.shown`)
+  and throttles Jalv `get_monitors()` IPC to ~10 Hz (100 ms) normally and ~4 Hz
+  (250 ms) while encoders are actively turned, redrawing parameter changes and
+  stepping active FX springs immediately without blocking on monitor IPC.
 - Allocate 388 canvas items for Main and FX once, including all 48 stereo history
   columns, 16 taps per stereo channel and 18 ping-pong taps. Reuse them across
   routing changes, view switches, live telemetry and resizes; hide unused items.
 - Send coordinates / appearance to Tk only when changed. Skip drawing entirely
   when the display state is unchanged.
-- Sample peak holds and wet-envelope history about every 80 ms. Touch redraws
+- Sample peak holds and wet-envelope history about every 100 ms. Touch redraws
   and FX spring animation must not add extra history samples.
 - Advance the existing elastic spring in `refresh_gui()` using elapsed time.
   An encoder / MIDI edit retains ownership of its parameter. Completing a return

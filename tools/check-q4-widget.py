@@ -225,7 +225,6 @@ def main():
 
 def performance_check():
     cls = mod.zynthian_widget_eka_q4
-    assert "update" not in cls.__dict__, "Let the host own its update/monitor lifecycle"
     clock = [100.0]
     mod.time = types.SimpleNamespace(monotonic=lambda: clock[0])
     w = cls(None)
@@ -241,30 +240,45 @@ def performance_check():
         evaluations.append(1)
         return evaluate(*args, **kwargs)
     mod.eval_stages_db = counted
-    def tick(n=1):
+    def tick(n=1, dt=.096):
         for _ in range(n):
-            clock[0] += .096
+            clock[0] += dt
             w.update()
     tick()
     ids = set(cv.items)
     assert len(ids) > 60 and evaluations
     cv.calls.clear()
     evaluations.clear()
-    tick(300)
+    tick(300, dt=.033)
     assert not cv.calls and not evaluations, "Idle widget must leave Tk and EQ curves alone"
-    assert w.monitor_requests == 301, "Every host tick still requests monitors"
+    # Monitor IPC is throttled to ~10 Hz (MONITOR_REFRESH_SEC=0.10), not 30 Hz
+    assert 70 <= w.monitor_requests <= 110, f"Unexpected monitor poll count: {w.monitor_requests}"
 
     w.monitors = {"in_peak": -12.3, "out_peak": -10.7, "spec_0": -21.1}
-    tick()
+    tick(1, dt=.11)
     assert cv.calls and not evaluations, "Live telemetry must not recalculate EQ"
     assert {kind for kind, _ in cv.calls} <= {"coords", "configure"}
     w.monitors = {"in_peak": -33.7, "out_peak": -37.9, "spec_0": -35.3}
-    tick(60)
+    tick(60, dt=.11)
     assert w.spec_smooth[0] == -35.3
     assert w.hold_in == -33.7 and w.hold_out == -37.9
     cv.calls.clear()
-    tick(100)
+    tick(100, dt=.11)
     assert not cv.calls and not evaluations, "Decay must settle, without oscillating"
+
+    # Knob turn redraws immediately without triggering blocking monitor IPC.
+    polls = w.monitor_requests
+    cv.calls.clear()
+    evaluations.clear()
+    w.processor.controllers_dict["b1_gain"].value = 4.5
+    w.update()  # same timestamp: immediate redraw, no monitor IPC
+    assert w.monitor_requests == polls, "Knob move should not trigger immediate monitor IPC"
+    assert cv.calls and evaluations, "Knob move must immediately redraw EQ response"
+    assert all(kind not in {"create", "delete"} for kind, _ in cv.calls)
+    w.processor.controllers_dict["b1_gain"].value = 0.0
+    clock[0] += .31
+    w.update()
+    assert w.monitor_requests == polls + 1
 
     # Every mode, conditional highlight and resize reuses the initial items.
     for band, spec in enumerate(mod.BAND_SPECS):
@@ -299,6 +313,7 @@ def performance_check():
     tick(10)
     assert not cv.calls and w.monitor_requests == requests
     w.zyngui_control.shown = True
+    clock[0] += .3
     tick()
     assert w.monitor_requests == requests + 1
     print(f"Q-4 retained canvas: {len(ids)} fixed items; idle, telemetry, modes, resize and host lifecycle OK")

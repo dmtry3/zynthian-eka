@@ -222,11 +222,27 @@ int main(int argc, char** argv) {
   run_secs(0.2);
   check("actual JACK stop clears Latch without UI/input-port writes", !A->core.latch && latch == 1);
   double stopped_clock = A->clk;
+  unsigned seq_idle_start = A->roll_seq;
+  float token_idle_start = roll_packet[0];
+  float step_out = -1.0f;
+  float dev_out[ARP_MAX_STEPS];
+  for (int i = 0; i < ARP_MAX_STEPS; i++) { dev_out[i] = -1.0f; connect_port(A, P_DEV0 + i, &dev_out[i]); }
+  connect_port(A, P_STEP_COUNT, &step_out);
   run_secs(0.2);
   check("JACK stop freezes the clock", A->clk == stopped_clock);
+  check("paused/idle run does not spam roll_seq or roll_a/b", A->roll_seq == seq_idle_start && roll_packet[0] == token_idle_start);
+  step_out = -999.0f; dev_out[0] = -999.0f;
+  begin_block(); end_block_run();
+  check("step_count and dev outputs are diff-gated when unchanged", step_out == -999.0f && dev_out[0] == -999.0f);
+  activate(A);
+  begin_block(); end_block_run();
+  check("activate resets publish state", step_out >= 0.0f && dev_out[0] >= 0.0f && A->roll_seq == seq_idle_start + 1);
   begin_block(); position(1, 9, 0); end_block_run();
-  ons = 0; run_secs(0.4);
+  ons = 0; unsigned seq_roll_start = A->roll_seq;
+  run_secs(0.4);
   check("JACK restart immediately plays from step one", ons >= 2);
+  check("rolling publish_roll is throttled (~25 Hz + note flushes, not every block)",
+        A->roll_seq - seq_roll_start > 0 && A->roll_seq - seq_roll_start < 30);
   latch = 0; begin_block(); end_block_run();
   latch = 1; begin_block(); end_block_run();
   check("Latch can be enabled again", A->core.latch);

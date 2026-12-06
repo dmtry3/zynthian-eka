@@ -14,7 +14,10 @@ from zyngui import zynthian_widget_base
 
 MULTI_INSTANCE = True
 
-PEAK_PERIOD = 0.064     # s (peak history only; host owns monitor polling)
+REFRESH_SEC = 0.10           # s (10 Hz normal Jalv monitor poll)
+KNOB_ACTIVE_HOLD_SEC = 0.30  # s (hold IPC backoff after last controller change)
+KNOB_MONITOR_SEC = 0.25      # s (4 Hz monitor poll while encoders are turning)
+PEAK_PERIOD = 0.064          # s (peak history sampling interval)
 CURVE_PERIOD = 0.15      # s (curve overlay throttle)
 LONG_PRESS = 0.6         # s (toggle slot ON/OFF)
 SLOTS = 4
@@ -167,6 +170,10 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
         self._layer_items = {}
         self._layer_cursor = {}
         self.next_curve = 0.0
+        self._last_monitor_ts = 0.0
+        self._last_param_ts = 0.0
+        self._last_update_params = None
+        self._monitor_urgent = False
         self.drawn = None
         self.view = 0                     # 0=Steps, 1=Perform, 2=Flow
         self.levels_hist = [0.0] * NCOLS  # rolling input peak history
@@ -304,10 +311,55 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
         self._release_performance()
         super().destroy()
 
+    def _read_param_snapshot(self):
+        proc = self.processor
+        if proc is None:
+            return None
+        ctrls = getattr(proc, "controllers_dict", None)
+        if not ctrls:
+            return None
+        return tuple(zc.value for zc in ctrls.values())
+
+    def update(self):
+        if not getattr(self, "shown", True):
+            return
+        zc = getattr(self, "zyngui_control", None)
+        if zc is not None and not getattr(zc, "shown", True):
+            return
+        if self.processor is None:
+            return
+
+        now = time.monotonic()
+        snap = self._read_param_snapshot()
+        if self._last_update_params is None:
+            self._last_update_params = snap
+            params_changed = False
+        else:
+            params_changed = (snap != self._last_update_params)
+            if params_changed:
+                self._last_update_params = snap
+                self._last_param_ts = now
+
+        knob_active = (now - self._last_param_ts) < KNOB_ACTIVE_HOLD_SEC
+        interval = KNOB_MONITOR_SEC if knob_active else REFRESH_SEC
+
+        if self._monitor_urgent or self._last_monitor_ts <= 0.0 or (now - self._last_monitor_ts) >= interval:
+            self._monitor_urgent = False
+            self._last_monitor_ts = now
+            super().update()
+            self._last_update_params = self._read_param_snapshot()
+        elif params_changed or self.drawn is None:
+            # Fast incremental redraw without blocking on Jalv monitor IPC
+            self.refresh_gui(sample_telemetry=False)
+
     def set_processor(self, processor):
         if self.processor is not processor:
             self._release_performance()
         super().set_processor(processor)
+        self._last_monitor_ts = 0.0
+        self._last_param_ts = 0.0
+        self._last_update_params = None
+        self._monitor_urgent = False
 
     def on_size(self, event):
         if not super().on_size(event):
@@ -1398,6 +1450,7 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
             else:
                 self._zset("slot", s)
                 self._show_slot_page()
+            self._monitor_urgent = True
             self.slot_view = None
             self.steps_view = None
             self.refresh_gui(sample_telemetry=False)
@@ -1423,6 +1476,7 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
                 if not (self._scene_mask() & (1 << arg)):
                     return
                 self._zset("scene", arg)
+            self._monitor_urgent = True
             self.bottom_view = None
             self.steps_view = None
             self.refresh_gui(sample_telemetry=False)

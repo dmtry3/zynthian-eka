@@ -323,7 +323,6 @@ def main():
 
 def performance_check():
     cls = mod.zynthian_widget_eka_echo
-    assert "update" not in cls.__dict__, "The host owns monitor/update scheduling"
     assert "_schedule_spring" not in cls.__dict__
     clock = [100.0]
     mod.time = types.SimpleNamespace(monotonic=lambda: clock[0])
@@ -352,22 +351,31 @@ def performance_check():
     cv.calls.clear()
     tick(300)
     assert not cv.calls, "Idle display must leave Tk alone"
-    assert w.monitor_requests == 301, "Every host tick still requests monitors"
+    # Monitor IPC is throttled to ~10 Hz (REFRESH_SEC=0.10), not 30 Hz
+    assert 70 <= w.monitor_requests <= 110, f"Unexpected monitor poll count: {w.monitor_requests}"
 
     w.monitors = {"in_peak": -12.3, "out_peak": -10.7, "duck_db": 3.5,
                   "wet_l_db": -9.1, "wet_r_db": -18.3}
     tick(4)
     assert cv.calls and w.wet_l_ring[-1] == -9.1
     fixed_items()
-    tick(160)  # let the scrolling history fill with a constant signal
+    tick(220)  # let the scrolling history fill with a constant signal
     cv.calls.clear()
     tick(100)
     assert not cv.calls, "A constant history must stop redrawing"
+
+    # Knob turn redraws immediately without triggering immediate monitor IPC or advancing history
     history = w.wet_l_ring.copy(), w.wet_r_ring.copy()
+    polls = w.monitor_requests
+    ctrls["feedback"].value = 65.0
+    w.update()
+    assert w.monitor_requests == polls, "Knob move should not trigger immediate monitor IPC"
+    assert cv.calls, "Knob move should redraw immediately"
+    assert history == (w.wet_l_ring, w.wet_r_ring), "Knob redraw must not advance history"
     for _ in range(20): w.refresh_gui()
     assert history == (w.wet_l_ring, w.wet_r_ring), "Touch redraws must not advance history"
     w.monitors = {}
-    tick(200)
+    tick(220)
     assert w.hold_in == w.hold_out == mod.FLOOR_DB and w.hold_duck == 0
     cv.calls.clear()
     tick(100)
@@ -393,7 +401,7 @@ def performance_check():
                     for view in (False, True):
                         w.fx_view = view
                         w.fx_snap = not view
-                        tick(1, .096)
+                        tick(1, .26)
                         fixed_items()
                         if not view:
                             prefix, count = ("pp_dot_", 18) if routing == 1 else ("tap_dot_", 32)

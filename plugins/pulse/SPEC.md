@@ -3,8 +3,12 @@
 This step changes display performance and momentary touch cleanup. Existing LV2
 URI, port symbols, DSP, presets and layout stay compatible.
 
-- The host owns `update()`, monitor requests and visibility. No additional polling
-  loop or timer; live values come from the existing output monitors.
+- `update()` respects widget/screen visibility (`shown` / `zyngui_control.shown`)
+  and throttles Jalv `get_monitors()` IPC to ~10 Hz (100 ms) normally and ~4 Hz
+  (250 ms) while encoders are actively turned, redrawing parameter changes
+  immediately without blocking on monitor IPC. Touch scene/slot actions request a
+  prompt monitor refresh. No additional polling loop or timer; live values come
+  from the existing output monitors.
 - Reuse slot cards, tabs and scene/action buttons through parameter and scene
   changes. Rebuild the canvas only on resize/view changes; Help text may rebuild
   on a selected-slot change. Write only changed coordinates and options.

@@ -12,6 +12,9 @@ from zyngui import zynthian_widget_base
 MULTI_INSTANCE = True
 
 REFRESH_SEC = 0.08
+MONITOR_REFRESH_SEC = 0.10
+KNOB_ACTIVE_HOLD_SEC = 0.30
+KNOB_MONITOR_SEC = 0.25
 F_MIN = 20.0
 F_MAX = 20000.0
 DB_RANGE = 18.0
@@ -22,6 +25,16 @@ SPEC_FLOOR = -60.0
 LONG_PRESS_SEC = 0.45
 DOUBLE_TAP_SEC = 0.35
 SAMPLE_RATE = 48000.0
+
+PARAM_KEYS = (
+    "b1_freq", "b1_gain", "b1_q", "b1_type",
+    "b2_freq", "b2_gain", "b2_q", "b2_type",
+    "b3_freq", "b3_gain", "b3_q", "b3_type",
+    "b4_freq", "b4_gain", "b4_q", "b4_type",
+    "hpf_freq", "lpf_freq", "tilt_db", "slope",
+    "scale_pct", "solo_band", "auto_gain", "output_db",
+    "bypass",
+)
 
 BAND_SPECS = (
     # (idx, color, freq_min, freq_max, q_min, q_max, types, off_idx)
@@ -229,6 +242,9 @@ class zynthian_widget_eka_q4(zynthian_widget_base.zynthian_widget_base):
     def __init__(self, parent):
         super().__init__(parent)
         self._next_sample = 0.0
+        self._last_monitor_ts = 0.0
+        self._last_param_ts = 0.0
+        self._last_update_params = None
         self._levels = (SPEC_FLOOR, SPEC_FLOOR)
         self._items = {}
         self._render_key = None
@@ -271,6 +287,51 @@ class zynthian_widget_eka_q4(zynthian_widget_base.zynthian_widget_base):
             if changed:
                 self.widget_canvas.itemconfigure(item, **changed)
         self._items[key] = (item, coords, options)
+
+    def _read_param_snapshot(self):
+        proc = self.processor
+        if proc is None:
+            return None
+        ctrls = getattr(proc, "controllers_dict", None)
+        if not ctrls:
+            return None
+        return (
+            tuple(ctrls[sym].value if sym in ctrls else None for sym in PARAM_KEYS),
+            self._current_group(),
+        )
+
+    def update(self):
+        if not getattr(self, "shown", True):
+            return
+        zc = getattr(self, "zyngui_control", None)
+        if zc is not None and not getattr(zc, "shown", True):
+            return
+        if self.processor is None:
+            return
+
+        now = time.monotonic()
+        snap = self._read_param_snapshot()
+        params_changed = (snap != self._last_update_params)
+        if params_changed:
+            self._last_update_params = snap
+            self._last_param_ts = now
+
+        knob_active = (now - self._last_param_ts) < KNOB_ACTIVE_HOLD_SEC
+        interval = KNOB_MONITOR_SEC if knob_active else MONITOR_REFRESH_SEC
+
+        if self._last_monitor_ts <= 0.0 or (now - self._last_monitor_ts) >= interval:
+            self._last_monitor_ts = now
+            super().update()
+        elif params_changed and self._items:
+            # Fast incremental redraw without blocking on Jalv monitor IPC
+            self.refresh_gui(sample_telemetry=False)
+
+    def set_processor(self, processor):
+        super().set_processor(processor)
+        self._next_sample = 0.0
+        self._last_monitor_ts = 0.0
+        self._last_param_ts = 0.0
+        self._last_update_params = None
 
     def on_size(self, event):
         if not super().on_size(event):
@@ -396,7 +457,7 @@ class zynthian_widget_eka_q4(zynthian_widget_base.zynthian_widget_base):
             self.spec_smooth[i] = raw if raw >= prev else max(raw, prev - 2.2)
         return in_db, out_db
 
-    def refresh_gui(self):
+    def refresh_gui(self, sample_telemetry=True):
         if not self.processor:
             return
         self._follow_page()
@@ -405,13 +466,18 @@ class zynthian_widget_eka_q4(zynthian_widget_base.zynthian_widget_base):
         h = max(180, int(self.height or cv.winfo_height() or 380))
         st = self._read_state()
         bypassed = st["bypass"] >= 0.5
-        now = time.monotonic()
-        if now >= self._next_sample:
-            self._next_sample = now + REFRESH_SEC
-            self._levels = self._pull_telemetry()
+        if sample_telemetry:
+            now = time.monotonic()
+            if now >= self._next_sample:
+                self._next_sample = now + REFRESH_SEC
+                self._levels = self._pull_telemetry()
         in_db, out_db = self._levels
-        render_key = (w, h, self.selected_band, tuple(st.values()),
-                      tuple(self.spec_smooth), self.hold_in, self.hold_out, in_db, out_db)
+        render_key = (
+            w, h, self.selected_band, tuple(st.values()),
+            tuple(round(v, 1) for v in self.spec_smooth),
+            round(self.hold_in, 1), round(self.hold_out, 1),
+            round(in_db, 1), round(out_db, 1),
+        )
         if render_key == self._render_key:
             return
 
@@ -450,9 +516,9 @@ class zynthian_widget_eka_q4(zynthian_widget_base.zynthian_widget_base):
         ratio = (SPEC_F_MAX / SPEC_F_MIN) ** (1.0 / (SPEC_BINS - 1))
         for i in range(SPEC_BINS):
             fc = SPEC_F_MIN * (ratio ** i)
-            xx = self._freq_to_x(fc, gx0, gx1)
+            xx = int(round(self._freq_to_x(fc, gx0, gx1)))
             norm = _clamp((self.spec_smooth[i] - SPEC_FLOOR) / (0.0 - SPEC_FLOOR), 0.0, 1.0)
-            yy = gy1 - norm * (gy1 - gy0) * 0.92
+            yy = int(round(gy1 - norm * (gy1 - gy0) * 0.92))
             spec_pts.extend((xx, yy))
             spec_line.extend((xx, yy))
         spec_pts.extend((gx1, gy1))
@@ -558,15 +624,15 @@ class zynthian_widget_eka_q4(zynthian_widget_base.zynthian_widget_base):
             ("IN", in_db, self.hold_in, BYP_METER if bypassed else IN_COL),
             ("OUT", out_db, self.hold_out, BYP_METER if bypassed else OUT_COL),
         )):
-            bx0 = mx0 + mi * (mw + 4)
-            bx1 = bx0 + mw
+            bx0 = int(round(mx0 + mi * (mw + 4)))
+            bx1 = int(round(bx0 + mw))
             self._item(f"meter_bg_{mi}", "rectangle", bx0, gy0, bx1, gy1 - 12, fill=PANEL_BG, outline=LINE_DIM, width=1)
             norm = _clamp((val - SPEC_FLOOR) / (6.0 - SPEC_FLOOR), 0.0, 1.0)
-            my = (gy1 - 12) - norm * (gy1 - 12 - gy0)
+            my = int(round((gy1 - 12) - norm * (gy1 - 12 - gy0)))
             bar_col = BYP_METER if bypassed else (HOT_RED if val > -0.5 else col)
             self._item(f"meter_bar_{mi}", "rectangle", bx0 + 1, my, bx1 - 1, gy1 - 13, fill=bar_col, outline="")
             hnorm = _clamp((hold - SPEC_FLOOR) / (6.0 - SPEC_FLOOR), 0.0, 1.0)
-            hy = (gy1 - 12) - hnorm * (gy1 - 12 - gy0)
+            hy = int(round((gy1 - 12) - hnorm * (gy1 - 12 - gy0)))
             self._item(f"meter_hold_{mi}", "line", bx0 + 1, hy, bx1 - 1, hy, fill=BYP_HI if bypassed else LABEL_HI, width=2)
             self._item(f"meter_label_{mi}", "text", (bx0 + bx1) * 0.5, gy1 - 5, text=lbl, fill=LABEL_DIM, font=("TkDefaultFont", 7, "bold"))
 

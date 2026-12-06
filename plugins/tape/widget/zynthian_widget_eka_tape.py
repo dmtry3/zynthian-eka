@@ -17,6 +17,11 @@ from zyngui import zynthian_widget_base
 
 MULTI_INSTANCE = True
 
+MONITOR_REFRESH_SEC = 0.10
+KNOB_ACTIVE_HOLD_SEC = 0.30
+KNOB_MONITOR_SEC = 0.25
+PEAK_FAST_MONITOR_SEC = 0.025
+
 # ---------- палитра (цвета состояний из ТЗ, оттенки как у Aeros) ----------
 BG = "#000000"
 TAB = "#262626"
@@ -419,6 +424,9 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
         self._peak_wait = 0
         self._peak_revisions = [0] * 6
         self._pulse_jobs = {}
+        self._last_monitor_ts = 0.0
+        self._last_param_ts = 0.0
+        self._last_update_params = None
 
     def on_size(self, event):
         if not super().on_size(event):
@@ -1137,12 +1145,74 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
         c.create_oval(cx - r * 0.3, cy - r * 0.3, cx + r * 0.3, cy + r * 0.3, fill=BG, width=0)
 
     # ---------- кадр ----------
-    def refresh_gui(self):
+    def _read_param_snapshot(self):
+        proc = self.processor
+        if proc is None:
+            return None
+        ctrls = getattr(proc, "controllers_dict", None)
+        if not ctrls:
+            return None
+        return tuple((k, c.value) for k, c in ctrls.items() if k != "peak_page")
+
+    def _peaks_active(self):
+        if self._peak_pending is not None:
+            return True
+        m = self.monitors
+        if not m:
+            return False
+        n = int(round(m.get("o_grid", 4)))
+        if n not in (2, 4, 6):
+            n = 4
+        for i in range(1, n + 1):
+            if int(m.get("o_st%d" % i, 0)) in (ST_REC, ST_DUB):
+                return True
+        return False
+
+    def update(self):
+        if not getattr(self, "shown", True):
+            return
+        zc = getattr(self, "zyngui_control", None)
+        if zc is not None and not getattr(zc, "shown", True):
+            return
+        if self.processor is None:
+            return
+
+        now = time.monotonic()
+        snap = self._read_param_snapshot()
+        if self._last_update_params is None:
+            self._last_update_params = snap
+            params_changed = False
+        else:
+            params_changed = (snap != self._last_update_params)
+            if params_changed:
+                self._last_update_params = snap
+                self._last_param_ts = now
+
+        knob_active = (now - self._last_param_ts) < KNOB_ACTIVE_HOLD_SEC
+        if knob_active:
+            interval = KNOB_MONITOR_SEC
+        elif self._peaks_active():
+            interval = PEAK_FAST_MONITOR_SEC
+        else:
+            interval = MONITOR_REFRESH_SEC
+
+        if self._last_monitor_ts <= 0.0 or (now - self._last_monitor_ts) >= interval:
+            self._last_monitor_ts = now
+            super().update()
+            self._last_update_params = self._read_param_snapshot()
+        elif params_changed:
+            # Fast incremental redraw without blocking on Jalv monitor IPC
+            self.refresh_gui(poll_peaks=False)
+        elif self._pulse_jobs:
+            self._advance_pulses()
+
+    def refresh_gui(self, poll_peaks=True):
         if not self.shown:
             return
         self.mon_t = time.monotonic()
         self._advance_pulses()
-        self._receive_peaks()
+        if poll_peaks:
+            self._receive_peaks()
         self._draw()
 
     def set_processor(self, processor):
@@ -1150,6 +1220,9 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
             self._cancel_gestures()
             self.monitors = None
             self._reset_peaks()
+        self._last_monitor_ts = 0.0
+        self._last_param_ts = 0.0
+        self._last_update_params = None
         super().set_processor(processor)
 
     def show(self):

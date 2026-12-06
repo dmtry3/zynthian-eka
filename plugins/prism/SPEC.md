@@ -3,9 +3,11 @@
 This step changes display performance and animation scheduling. The LV2 URI,
 symbols, ports, DSP, factory presets and existing gestures remain compatible.
 
-- The host owns `update()`, monitor requests and visibility. Do not pause monitor
-  requests during knob turns or schedule independent animation/polling timers.
-- Sample existing monitors and peak decay about every 60 ms. Event redraws may
+- `update()` respects widget/screen visibility (`shown` / `zyngui_control.shown`)
+  and throttles Jalv `get_monitors()` IPC to ~10 Hz (100 ms) normally and ~4 Hz
+  (250 ms) while encoders are actively turned, redrawing parameter changes and
+  active FX springs immediately without blocking on monitor IPC.
+- Sample existing monitors and peak decay about every 100 ms. Event redraws may
   raise a held peak but do not add extra decay steps.
 - Keep the latest displayed effective cutoffs/morphs between samples. Use the
   existing local preview for parameter edits, then reconcile with fresh host data;

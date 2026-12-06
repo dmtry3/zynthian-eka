@@ -19,6 +19,10 @@ from zyngui import zynthian_widget_base
 
 MULTI_INSTANCE = True
 
+REFRESH_SEC = 0.10
+KNOB_ACTIVE_HOLD_SEC = 0.30
+KNOB_MONITOR_SEC = 0.25
+
 NSTEPS = 16
 GATE_VALUES = [0] + list(range(5, 101, 5)) + [101]      # Global, 5..100 %, Tie
 # key, tab title, min, max, default; each row has its own length port len_<key> (polyrhythm)
@@ -116,6 +120,9 @@ class zynthian_widget_eka_bloom(zynthian_widget_base.zynthian_widget_base):
         self._roll_visible = False
         self._scale_visible = False
         self._scale_data = ([], None)
+        self._last_monitor_ts = 0.0
+        self._last_param_ts = 0.0
+        self._last_update_params = None
         self._reset_roll()
         self.rows = max(2, self.rows - 1)
         self.lane = 0
@@ -210,7 +217,43 @@ class zynthian_widget_eka_bloom(zynthian_widget_base.zynthian_widget_base):
             self._scale_visible = False
             self._latch_need_fresh = True
             self._latch_await_token = None
+            self._last_monitor_ts = 0.0
         super().show()
+
+    def _read_param_snapshot(self):
+        proc = self.processor
+        if proc is None:
+            return None
+        ctrls = getattr(proc, "controllers_dict", None)
+        if not ctrls:
+            return None
+        return tuple((key, ctrl.value) for key, ctrl in ctrls.items() if key != "roll_cursor")
+
+    def update(self):
+        if not getattr(self, "shown", True):
+            return
+        zc = getattr(self, "zyngui_control", None)
+        if zc is not None and not getattr(zc, "shown", True):
+            return
+        if self.processor is None:
+            return
+
+        now = time.monotonic()
+        snap = self._read_param_snapshot()
+        params_changed = (snap != self._last_update_params)
+        if params_changed:
+            self._last_update_params = snap
+            self._last_param_ts = now
+
+        knob_active = (now - self._last_param_ts) < KNOB_ACTIVE_HOLD_SEC
+        interval = KNOB_MONITOR_SEC if knob_active else REFRESH_SEC
+
+        if self._last_monitor_ts <= 0.0 or (now - self._last_monitor_ts) >= interval:
+            self._last_monitor_ts = now
+            super().update()
+        elif params_changed or self._current_group() != self.last_group:
+            # Fast incremental redraw without blocking on Jalv monitor IPC
+            self.refresh_gui()
 
     def set_processor(self, processor):
         if self.processor is not processor:
@@ -224,6 +267,9 @@ class zynthian_widget_eka_bloom(zynthian_widget_base.zynthian_widget_base):
             self._latch_await_token = None
             self._reset_roll()
             self._rendered = None
+        self._last_monitor_ts = 0.0
+        self._last_param_ts = 0.0
+        self._last_update_params = None
         super().set_processor(processor)
 
     def on_size(self, event):

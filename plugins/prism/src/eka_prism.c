@@ -106,9 +106,36 @@ typedef struct {
     PrismURIDs               urids;
     double                   host_bpm;
     int                      active_note;
+
+    uint32_t                 meter_interval;
+    uint32_t                 meter_frames;
+    float                    acc_in_db;
+    float                    acc_out_db;
+    float                    acc_env_lvl;
+    float                    last_out[10];
+    int                      meter_published;
+
     PrismCore                core;
     PrismParams              params;
 } EkaPrism;
+
+static inline float quantize_step(float v, float step) {
+    float q = roundf(v / step) * step;
+    return (q == 0.0f) ? 0.0f : q;
+}
+
+static inline float quantize_cutoff(float hz) {
+    if (hz <= 20.0f) return 20.0f;
+    float oct = roundf(log2f(hz) * 140.0f) * (1.0f / 140.0f);
+    return roundf(exp2f(oct) * 2.0f) * 0.5f;
+}
+
+static void reset_meter_accum(EkaPrism *self) {
+    self->meter_frames = 0;
+    self->acc_in_db    = -60.0f;
+    self->acc_out_db   = -60.0f;
+    self->acc_env_lvl  = 0.0f;
+}
 
 static inline float read_port(const float *ptr, float fallback) {
     if (!ptr) return fallback;
@@ -205,6 +232,10 @@ static LV2_Handle instantiate(const LV2_Descriptor *descriptor,
         free(self);
         return NULL;
     }
+    long interval = lround(rate * 0.04);
+    self->meter_interval = (interval > 1) ? (uint32_t)interval : 1u;
+    self->meter_published = 0;
+    reset_meter_accum(self);
     return (LV2_Handle)self;
 }
 
@@ -235,6 +266,8 @@ static void activate(LV2_Handle instance) {
     if (self) {
         self->active_note = -1;
         prism_core_reset(&self->core);
+        self->meter_published = 0;
+        reset_meter_accum(self);
     }
 }
 
@@ -287,16 +320,33 @@ static void run(LV2_Handle instance, uint32_t nframes) {
 
     prism_core_process(&self->core, p, self->in_l, self->in_r, self->out_l, self->out_r, nframes);
 
-    if (self->out_ctrl[0]) *self->out_ctrl[0] = self->core.meters.in_peak_db;
-    if (self->out_ctrl[1]) *self->out_ctrl[1] = self->core.meters.out_peak_db;
-    if (self->out_ctrl[2]) *self->out_ctrl[2] = self->core.meters.eff_cut_a;
-    if (self->out_ctrl[3]) *self->out_ctrl[3] = self->core.meters.eff_cut_b;
-    if (self->out_ctrl[4]) *self->out_ctrl[4] = self->core.meters.eff_morph_a;
-    if (self->out_ctrl[5]) *self->out_ctrl[5] = self->core.meters.eff_morph_b;
-    if (self->out_ctrl[6]) *self->out_ctrl[6] = self->core.meters.lfo_a;
-    if (self->out_ctrl[7]) *self->out_ctrl[7] = self->core.meters.lfo_b;
-    if (self->out_ctrl[8]) *self->out_ctrl[8] = self->core.meters.env_lvl;
-    if (self->out_ctrl[9]) *self->out_ctrl[9] = self->core.meters.host_bpm;
+    if (self->core.meters.in_peak_db  > self->acc_in_db)   self->acc_in_db   = self->core.meters.in_peak_db;
+    if (self->core.meters.out_peak_db > self->acc_out_db)  self->acc_out_db  = self->core.meters.out_peak_db;
+    if (self->core.meters.env_lvl     > self->acc_env_lvl) self->acc_env_lvl = self->core.meters.env_lvl;
+    self->meter_frames += nframes;
+
+    if (!self->meter_published || self->meter_frames >= self->meter_interval) {
+        float vals[10] = {
+            quantize_step(self->acc_in_db, 0.1f),
+            quantize_step(self->acc_out_db, 0.1f),
+            quantize_cutoff(self->core.meters.eff_cut_a),
+            quantize_cutoff(self->core.meters.eff_cut_b),
+            quantize_step(self->core.meters.eff_morph_a, 0.5f),
+            quantize_step(self->core.meters.eff_morph_b, 0.5f),
+            quantize_step(self->core.meters.lfo_a, 0.005f),
+            quantize_step(self->core.meters.lfo_b, 0.005f),
+            quantize_step(self->acc_env_lvl, 0.005f),
+            quantize_step(self->core.meters.host_bpm, 0.1f),
+        };
+        for (int k = 0; k < 10; ++k) {
+            if (self->out_ctrl[k] && (!self->meter_published || vals[k] != self->last_out[k])) {
+                *self->out_ctrl[k] = vals[k];
+                self->last_out[k] = vals[k];
+            }
+        }
+        self->meter_published = 1;
+        reset_meter_accum(self);
+    }
 }
 
 static void deactivate(LV2_Handle instance) {

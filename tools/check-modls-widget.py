@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Modls gestures, retained rendering and host-owned update/monitor lifecycle, without Tk or JACK."""
+"""Modls gestures, retained rendering and IPC-throttled update/monitor lifecycle, without Tk or JACK."""
 import importlib.util
 import sys
 import time
@@ -307,7 +307,7 @@ def main():
     assert w.processor.controllers_dict["comb_fx"].value == 0.0
     assert w.processor.controllers_dict["warp_fx"].value == 0.0
 
-    # Every host update requests monitors; a knob still redraws immediately without new samples.
+    # Monitor IPC is throttled (100 ms idle, 250 ms while turning knobs) so encoders stay smooth.
     w.fx_view = False
     w.ipc_polls = 0
     w.update()
@@ -315,7 +315,7 @@ def main():
     w.widget_canvas.reset_counters()
     w.processor.controllers_dict["depth"].value = 72.0
     w.update()
-    assert w.ipc_polls == 2  # the host owns IPC cadence even during knob turns
+    assert w.ipc_polls == 1  # knob move redraws immediately without blocking on monitor IPC
     assert w.widget_canvas.delete_all_count == 0
     assert w.widget_canvas.create_count == 0
     assert w.widget_canvas.coords_count > 0  # puck moved immediately
@@ -325,7 +325,6 @@ def main():
 
 def performance_check():
     cls = mod.zynthian_widget_eka_modls
-    assert "update" not in cls.__dict__, "The host owns monitor/update scheduling"
     clock = [100.0]
     mod.time = types.SimpleNamespace(monotonic=lambda: clock[0])
     w = cls(None)
@@ -354,7 +353,8 @@ def performance_check():
     tick(300)
     idle_canvas()
     assert not layers, "An unchanged frame must skip layer calculations too"
-    assert w.ipc_polls == 500, "Every host tick still requests monitors"
+    # Monitor IPC is throttled to ~10 Hz (REFRESH_SEC=0.10), not 30 Hz
+    assert 120 <= w.ipc_polls <= 170, f"Unexpected monitor poll count: {w.ipc_polls}"
 
     w.monitors = {"lfo_l": .7, "lfo_r": -.5, "in_peak": -9, "out_peak": -8,
                   "eff_mod": .8, "fb_energy": .4, "env_lvl": .7, "host_bpm": 120}
@@ -363,13 +363,13 @@ def performance_check():
     before_trail, version = tuple(w.trail), w._trail_ver
     for _ in range(20): w.refresh_gui(sample_telemetry=False)
     assert tuple(w.trail) == before_trail and w._trail_ver == version
-    # A knob edit must move the puck immediately, without changing history or pausing IPC.
+    # A knob edit must move the puck immediately, without changing history or blocking on monitor IPC.
     cv.reset_counters()
     before_puck = list(cv.items[w._ui["puck_out"]]["coords"])
     polls = w.ipc_polls
     ctrls["depth"].value = 72
     w.update()
-    assert w.ipc_polls == polls + 1 and w._trail_ver == version
+    assert w.ipc_polls == polls and w._trail_ver == version
     assert cv.items[w._ui["puck_out"]]["coords"] != before_puck
     assert cv.create_count == cv.delete_all_count == 0
     tick(200)
@@ -393,7 +393,7 @@ def performance_check():
                 ctrls["rate_fx"].value = i * 5 - 45
                 ctrls["warp_fx"].value = i * 4
                 ctrls["comb_fx"].value = i * 5 - 45
-                tick(1, .128)
+                tick(1, .26)
             assert set(cv.items) == ids and cv.create_count == cv.delete_all_count == 0
             # After telemetry settles, each view does no Tk work while idle.
             tick(200)
@@ -431,6 +431,7 @@ def performance_check():
         idle_canvas()
         assert w.ipc_polls == polls and tuple(w.trail) == trail
     w.shown = w.zyngui_control.shown = True
+    clock[0] += .3
     tick()
     assert w.ipc_polls == polls + 1
     print("Modls: idle frame cache, all engines/views, live layers, drag history and host visibility/monitor lifecycle OK")

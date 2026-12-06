@@ -242,7 +242,6 @@ def main():
 
 def performance_check():
     cls = mod.zynthian_widget_eka_space
-    assert "update" not in cls.__dict__, "The host owns monitor/update scheduling"
     clock = [100.0]
     mod.time = types.SimpleNamespace(monotonic=lambda: clock[0])
     w = cls(None)
@@ -268,12 +267,25 @@ def performance_check():
                    if cv.items[item][2]["state"] == "normal"}
         assert visible == w._visible
         cv.calls.clear()
-    tick(100)  # fill the 28-position trail
+    tick(125)  # fill the 28-position trail
     assert len(w.trail) == mod.TRAIL_STEPS
     fixed_items()
     tick(300)
     assert not cv.calls, "An unchanged stage must leave Tk alone"
-    assert w.monitor_requests == 400, "Every host tick still requests monitors"
+    # Monitor IPC is throttled to ~10 Hz (REFRESH_SEC=0.10), not 30 Hz
+    assert 90 <= w.monitor_requests <= 130, f"Unexpected monitor poll count: {w.monitor_requests}"
+
+    # Knob turn redraws immediately without blocking monitor IPC or adding trail history.
+    polls = w.monitor_requests
+    trail_before = list(w.trail)
+    ctrls["pan"].value = 35.0
+    w.update()
+    assert w.monitor_requests == polls, "Knob move should not trigger immediate monitor IPC"
+    assert cv.calls, "Knob move must still redraw immediately"
+    assert w.trail == trail_before, "Knob redraw must not append trail history"
+    fixed_items()
+    ctrls["pan"].value = 0.0
+    clock[0] += 0.35  # let knob-active backoff expire
 
     w.monitors = {"in_peak": -12.3, "out_peak": -10.7, "mid_db": -14.1,
                   "side_db": -18.3, "eff_pan": 45, "eff_depth": 60,
@@ -286,7 +298,7 @@ def performance_check():
     for _ in range(20): w.refresh_gui()
     assert w.trail == trail, "Touch redraws must not add movement history"
     assert not cv.calls
-    tick(100)
+    tick(120)
     fixed_items()
     tick(100)
     assert not cv.calls, "A constant full trail must stop redrawing"
@@ -319,7 +331,7 @@ def performance_check():
                                       "eff_depth": 30, "corr": (audition - 1.5) / 1.5}
                         for view in (False, True):
                             w.fx_view = view
-                            tick(1, .096)
+                            tick(1, .26)
                             fixed_items()
                             if view:
                                 assert "fx_bg" in w._visible and "stage_bg" not in w._visible
@@ -386,6 +398,7 @@ def performance_check():
     tick(10)
     assert not cv.calls and w.monitor_requests == requests
     w.zyngui_control.shown = True
+    clock[0] += .3
     tick()
     assert w.monitor_requests == requests + 1
     fixed_items()

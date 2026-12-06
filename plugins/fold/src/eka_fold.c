@@ -78,8 +78,37 @@ typedef struct {
   int report_next;                       /* next parameter to tell the host, -1 = none */
   float bend;                            /* pitch bend -1..1 */
   float bend_range;                      /* semitones */
+
+  uint32_t meter_interval;               /* frames between continuous telemetry publishes (~40 ms) */
+  uint32_t meter_frames;
+  float acc_peak;
+  float acc_gate_level;
+  float acc_delay_level;
+  float last_note[FC_VOICES];
+  float last_out[6];                     /* out_peak, mod_phase, gate_level, fg1, fg2, delay_level */
+  int notes_published;
+  int meter_published;
+  int had_voice;
+
   FoldCore core;
 } Fold;
+
+static inline float quantize_tenth(float v) {
+  float q = roundf(v * 10.0f) * 0.1f;
+  return (q == 0.0f) ? 0.0f : q;
+}
+
+static inline float quantize_005(float v) {
+  float q = roundf(v * 200.0f) * 0.005f;
+  return (q == 0.0f) ? 0.0f : q;
+}
+
+static void reset_meter_accum(Fold* S) {
+  S->meter_frames = 0;
+  S->acc_peak = 0.0f;
+  S->acc_gate_level = -1.0f;
+  S->acc_delay_level = -1.0f;
+}
 
 static LV2_Handle instantiate(const LV2_Descriptor* d, double rate, const char* bundle,
                               const LV2_Feature* const* f) {
@@ -117,6 +146,12 @@ static LV2_Handle instantiate(const LV2_Descriptor* d, double rate, const char* 
   S->report_next = -1;
   lv2_atom_forge_init(&S->forge, m);
   fc_init(&S->core, (float)rate);
+  long interval = lround(rate * 0.04);
+  S->meter_interval = interval > 1 ? (uint32_t)interval : 1u;
+  S->notes_published = 0;
+  S->meter_published = 0;
+  S->had_voice = 0;
+  reset_meter_accum(S);
   return S;
 }
 
@@ -140,6 +175,10 @@ static void activate(LV2_Handle h) {
   Fold* S = (Fold*)h;
   S->bend = 0.0f;
   fc_reset(&S->core);
+  S->notes_published = 0;
+  S->meter_published = 0;
+  S->had_voice = 0;
+  reset_meter_accum(S);
 }
 static void deactivate(LV2_Handle h) { (void)h; }
 
@@ -301,19 +340,66 @@ static void run(LV2_Handle h, uint32_t n) {
     lv2_atom_forge_pop(&S->forge, &seq);
   }
 
-  float peak = 0.0f;
+  for (int i = 0; i < FC_VOICES; i++) {
+    const float nv = (float)fc_voice_note(&S->core, i);
+    if (S->note_out[i] && (!S->notes_published || nv != S->last_note[i])) {
+      *S->note_out[i] = nv;
+      S->last_note[i] = nv;
+    }
+  }
+  S->notes_published = 1;
+
   for (uint32_t i = 0; i < n; i++) {
     const float a = fabsf(S->out_l[i]);
-    peak = a > peak ? a : peak;
+    if (a > S->acc_peak) S->acc_peak = a;
   }
-  if (S->peak_out) *S->peak_out = peak > 1e-5f ? 20.0f * log10f(peak) : -100.0f;
-  for (int i = 0; i < FC_VOICES; i++)
-    if (S->note_out[i]) *S->note_out[i] = (float)fc_voice_note(&S->core, i);
-  if (S->mod_phase_out) *S->mod_phase_out = fc_mod_phase(&S->core);
-  if (S->gate_level_out) *S->gate_level_out = fc_gate_level(&S->core);
-  for (int i = 0; i < 2; i++)
-    if (S->fg_out[i]) *S->fg_out[i] = fc_fg_pos(&S->core, i);
-  if (S->delay_level_out) *S->delay_level_out = fc_delay_level(&S->core);
+  const float gl = fc_gate_level(&S->core);
+  if (gl > S->acc_gate_level) S->acc_gate_level = gl;
+  const float dl = fc_delay_level(&S->core);
+  if (dl > S->acc_delay_level) S->acc_delay_level = dl;
+  S->meter_frames += n;
+
+  const int has_voice = fc_active_voices(&S->core) > 0;
+  if (!S->meter_published || S->meter_frames >= S->meter_interval || has_voice != S->had_voice) {
+    const float peak_db = S->acc_peak > 1e-5f ? 20.0f * log10f(S->acc_peak) : -100.0f;
+    float mp = fc_mod_phase(&S->core);
+    if (mp >= 0.0f) {
+      mp = quantize_005(mp);
+      if (mp >= 1.0f) mp = 0.0f;
+    } else {
+      mp = -1.0f;
+    }
+    const float gl_raw = has_voice ? S->acc_gate_level : gl;
+    const float gl_q = gl_raw >= 0.0f ? quantize_005(gl_raw) : -1.0f;
+    float fg_q[2];
+    for (int i = 0; i < 2; i++) {
+      const float fg = fc_fg_pos(&S->core, i);
+      if (fg >= 0.0f) {
+        fg_q[i] = quantize_005(fg);
+        if (fg < 1.0f && fg_q[i] >= 1.0f) fg_q[i] = 0.995f;
+      } else {
+        fg_q[i] = -1.0f;
+      }
+    }
+    const float dl_raw = has_voice ? S->acc_delay_level : dl;
+    const float dl_q = dl_raw >= 0.0f ? quantize_005(dl_raw) : -1.0f;
+
+    float vals[6] = {
+      quantize_tenth(peak_db), mp, gl_q, fg_q[0], fg_q[1], dl_q
+    };
+    float* ports[6] = {
+      S->peak_out, S->mod_phase_out, S->gate_level_out, S->fg_out[0], S->fg_out[1], S->delay_level_out
+    };
+    for (int k = 0; k < 6; k++) {
+      if (ports[k] && (!S->meter_published || vals[k] != S->last_out[k])) {
+        *ports[k] = vals[k];
+        S->last_out[k] = vals[k];
+      }
+    }
+    S->meter_published = 1;
+    S->had_voice = has_voice;
+    reset_meter_accum(S);
+  }
 }
 
 static void cleanup(LV2_Handle h) { free(h); }

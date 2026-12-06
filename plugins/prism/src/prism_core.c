@@ -797,6 +797,9 @@ void prism_core_process(PrismCore *c,
 
     c->meter_in  = fmaxf(peak_in,  c->meter_in  * 0.85f);
     c->meter_out = fmaxf(peak_out, c->meter_out * 0.85f);
+    if (c->meter_in  < 1.0e-4f) c->meter_in  = 0.0f;
+    if (c->meter_out < 1.0e-4f) c->meter_out = 0.0f;
+    if (c->env_lvl   < 1.0e-4f) c->env_lvl   = 0.0f;
 
     c->meters.in_peak_db  = (c->meter_in  > 1.0e-3f) ? clampf(20.0f * log10f(c->meter_in),  -60.0f, 12.0f) : -60.0f;
     c->meters.out_peak_db = (c->meter_out > 1.0e-3f) ? clampf(20.0f * log10f(c->meter_out), -60.0f, 12.0f) : -60.0f;

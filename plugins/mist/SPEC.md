@@ -3,10 +3,14 @@
 This step changes display performance and touch cleanup. Preserve the LV2 URI,
 symbols, existing ports, DSP, presets, sample loading and existing six tabs/gestures.
 
-- Inherit the host update loop and monitor requests. Retain static/dynamic drawing
-  layers until resize/tab change; hide unused mode variants. Update changed
-  coordinates/options only. Do not query Canvas colors or force idle Tk processing
-  in the refresh loop.
+- `update()` respects widget/screen visibility (`shown` / `zyngui_control.shown`)
+  and throttles Jalv `get_monitors()` IPC to ~10 Hz (100 ms) normally and ~4 Hz
+  (250 ms) while encoders are actively turned, redrawing parameter changes
+  immediately without blocking on monitor IPC. While waveform pages are actively
+  loading/paging, monitor polling stays fast (~32 ms host ticks). Retain
+  static/dynamic drawing layers until resize/tab change; hide unused mode
+  variants. Update changed coordinates/options only. Do not query Canvas colors
+  or force idle Tk processing in the refresh loop.
 - Retain the waveform canvas image through gain/file changes; rebuild its pixels
   only when required. Preserve gain-drag throttling, trim controls and normalization.
 - Keep grain/playhead lines, pitch notes and live filter markers through silence;

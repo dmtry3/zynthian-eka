@@ -96,6 +96,9 @@ class WidgetBase(Frame):
         self.ipc_polls += 1
         self.monitors = self.processor.plugin.monitors()
 
+    def set_processor(self, processor):
+        self.processor = processor
+
     def on_size(self, event):
         return True
 
@@ -218,6 +221,7 @@ w.processor = proc
 
 def tick(n=1):
     for _ in range(n):
+        w._last_monitor_ts = 0.0
         w.update()
 
 
@@ -490,7 +494,6 @@ tick(50)
 check(time.monotonic() - t0 < 2.0, "50 refreshes take %.2f s" % (time.monotonic() - t0))
 
 def performance_check():
-    assert "update" not in W.zynthian_widget_eka_grain_flow.__dict__
     clock = [100.0]
     W.time = types.SimpleNamespace(monotonic=lambda: clock[0])
     ctl["freeze"].value = ctl["freeze_amount"].value = ctl["sync"].value = 0
@@ -499,7 +502,8 @@ def performance_check():
     cv = g.widget_canvas
     g.refresh_gui()
     assert not cv.items
-    g.processor = proc
+    g.set_processor(proc)
+    assert g._last_monitor_ts == 0.0 and g._last_param_ts == 0.0 and g._last_update_params is None
     def tick(n=1, dt=.032):
         for _ in range(n):
             clock[0] += dt
@@ -510,8 +514,31 @@ def performance_check():
     assert g.levels == [.5] * W.NCOLS
     cv.calls.clear()
     tick(100)
-    assert not cv.calls and g.ipc_polls == 251, "Constant data must leave Tk alone; host still polls"
+    assert not cv.calls and 55 <= g.ipc_polls <= 95, "Constant data must leave Tk alone; IPC throttled to ~10 Hz: %d" % g.ipc_polls
     ids = set(cv.items)
+    # Knob turn during IPC backoff redraws immediately without blocking on Jalv monitor IPC.
+    clock[0] += 0.12
+    g.update()  # fresh monitor poll at clock[0]
+    polls = g.ipc_polls
+    cv.calls.clear()
+    off_before = cv.items[cv._ids("offset")[0]]["coords"]
+    ctl["offset"].value = 600
+    g.update()
+    assert g.ipc_polls == polls, "Knob turn must not trigger immediate monitor IPC"
+    assert cv.items[cv._ids("offset")[0]]["coords"] != off_before
+    # Active knob turns back off monitor IPC to ~4 Hz (KNOB_MONITOR_SEC = 0.25).
+    for step in range(4):
+        clock[0] += 0.05
+        ctl["offset"].value = 600 + (step + 1) * 10
+        g.update()
+    assert g.ipc_polls == polls, "Monitor IPC backs off to 250 ms during active knob turns"
+    clock[0] += 0.06
+    g.update()
+    assert g.ipc_polls == polls + 1, "Monitor IPC resumes once 250 ms elapsed"
+    ctl["offset"].value = 100
+    clock[0] += 0.35
+    g.update()
+    cv.calls.clear()
     # Grain count changes update existing header text, without recreating it.
     g.monitors["active"] += 1
     g.refresh_gui(sample_telemetry=False)
@@ -520,6 +547,11 @@ def performance_check():
     g.monitors["grain1"] = .2
     g.refresh_gui(sample_telemetry=False)
     assert cv.calls == ["coords"] and set(cv.items) == ids
+    # Sub-pixel grain position jitter must not churn Tk coords().
+    cv.calls.clear()
+    g.monitors["grain1"] = .20001
+    g.refresh_gui(sample_telemetry=False)
+    assert not cv.calls, "Sub-pixel grain jitter must not invoke Tk coords()"
     cv.calls.clear()
     history, last = list(g.levels), g.last_sample
     clock[0] += .2
@@ -582,9 +614,10 @@ def performance_check():
     tick(10)
     assert not cv.calls and g.ipc_polls == polls
     control.shown = True
+    clock[0] += .3
     tick()
     assert g.ipc_polls == polls + 1
-    print("Grain Flow: retained header/markers, constant/frozen profiles, timing catch-up, both Mod views and host lifecycle OK")
+    print("Grain Flow: retained header/markers, IPC backoff, constant/frozen profiles, timing catch-up, both Mod views and host lifecycle OK")
 
 
 performance_check()

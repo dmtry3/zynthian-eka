@@ -291,20 +291,21 @@ def tick():
     clock[0]+=.032
     w.update()
 def open_tab(tab):
-    control.screen_info=None;w.last_group=None;w.tab=tab;w._clear();tick()
+    control.screen_info=None;w.last_group=None;w.tab=tab;w._clear();clock[0]+=.3;tick()
 
-check("update" not in W.zynthian_widget_eka_mist.__dict__,"Mist inherits host monitor polling")
+check("update" in W.zynthian_widget_eka_mist.__dict__,"Mist owns update() for Jalv monitor IPC backoff")
 for width,height in ((800,480),(560,380),(480,240),(800,300)):
  w.width,w.height=width,height
  w.wave_size=None
  for tab in range(6):
     open_tab(tab)
+    clock[0]+=.1
     tick()
     canvas.calls.clear()
     polls=w.ipc_polls
     for _ in range(10):tick()
     check(not canvas.calls,"Mist static tab %d at %dx%d sends no Tk calls: %s" %(tab,width,height,canvas.calls[:5]))
-    check(w.ipc_polls==polls+10,"Mist polls every visible host tick")
+    check(2<=w.ipc_polls-polls<=4,"Mist throttles idle monitor IPC to ~10 Hz (got %d)" %(w.ipc_polls-polls))
     for repeat in range(2):
         canvas.calls.clear()
         for i in range(12):
@@ -325,11 +326,19 @@ w.width,w.height=800,300
 open_tab(0)
 wave_ids=canvas.find_withtag("wave")
 canvas.calls.clear()
+polls=w.ipc_polls
 ctl["gain"].value=120
-clock[0]+=.2
 tick()
+check(w.ipc_polls==polls,"Mist knob change redraws immediately without blocking on monitor IPC")
 check(canvas.find_withtag("wave")==wave_ids,
       "Mist gain replaces the image on its retained canvas item")
+# While a knob was recently turned, monitor IPC backs off to ~4 Hz (250 ms)
+clock[0]+=.12
+tick()
+check(w.ipc_polls==polls,"Mist backs off monitor IPC during active knob turn")
+clock[0]+=.15
+tick()
+check(w.ipc_polls==polls+1,"Mist resumes monitor IPC after KNOB_MONITOR_SEC")
 open_tab(1)
 check(w.buttons,"Mist Grain buttons built")
 button=w.buttons[0]
@@ -345,12 +354,13 @@ tick()
 check(any(it.get("text")=="+37" for it in canvas.items.values()),"Mist matrix displays current depth")
 open_tab(3)
 proc.engine.filter_fc=1000
+clock[0]+=.1
 tick()
 ctl["ftype"].value=5
-clock[0]+=.2
+clock[0]+=.26
 tick()
 proc.engine.filter_fc=-1
-clock[0]+=.2
+clock[0]+=.26
 tick()
 check(all(canvas.itemcget(i,"state")=="hidden" for i in canvas.find_withtag("flive")),"Mist hides stale live cutoff after Filter rebuild")
 w.drag=("gain",0,100,-600,600,1)
@@ -358,9 +368,16 @@ w.hide()
 canvas.calls.clear();polls=w.ipc_polls
 ev=types.SimpleNamespace(x=100,y=100)
 w._on_press(ev);w._on_motion(ev);w._on_release(ev)
+clock[0]+=.3
 tick()
 check(w.drag is None and not canvas.calls and w.ipc_polls==polls,"Mist hidden touches and monitor updates do nothing")
 w.show()
+control.shown=False
+polls=w.ipc_polls
+clock[0]+=.3
+tick()
+check(w.ipc_polls==polls,"Mist skips monitor IPC when control screen is hidden")
+control.shown=True
 w.drag=("gain",0,100,-600,600,1)
 w.set_processor(None)
 check(w.drag is None,"Mist processor switch cancels drag")
@@ -445,13 +462,16 @@ state["page"]=None
 for _ in range(34):tick()
 check(w._wave_ready and abs(w.peaks[0][1]-1)<.001,"Mist new sample never mixes old scaled chunks")
 state["status"]=W.ST_ERROR
+clock[0]+=.1
 tick()
 check(not w.peaks and not w._wave_ready,"Mist failed load clears old waveform")
 state["status"]=W.ST_LOADED
 state["generation"]=262143
+clock[0]+=.1
 for _ in range(36):tick()
 check(w._wave_ready,"Mist accepts the largest exact-float generation")
 state["generation"]=1
+clock[0]+=.1
 tick()
 check(not w._wave_ready and ctl["wave_page"].value==0,"Mist generation wrap starts a new transfer")
 # A missing field or invalid float cannot publish a partially decoded page.

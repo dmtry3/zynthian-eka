@@ -127,9 +127,50 @@ typedef struct {
   float face[NFACES];
   int face_seen;
   float loads;
+  uint32_t meter_interval;
+  uint32_t meter_frames;
+  float acc_peak;
+  float acc_out_peak;
+  float acc_lim_gr;
+  int state_published;
+  int meter_published;
+  float last_out[P_END - P_PEAK];
   PxParams params;
   PulseFx fx;
 } Plugin;
+
+static inline float quantize_norm(float v) {
+  float q = roundf(v * 200.0f) * 0.005f;
+  return (q == 0.0f) ? 0.0f : q;
+}
+
+static inline float quantize_tenth(float v) {
+  float q = roundf(v * 10.0f) * 0.1f;
+  return (q == 0.0f) ? 0.0f : q;
+}
+
+static void reset_meter_accum(Plugin* P) {
+  P->meter_frames = 0;
+  P->acc_peak = 0.0f;
+  P->acc_out_peak = 0.0f;
+  P->acc_lim_gr = 0.0f;
+}
+
+static inline void write_state_port(Plugin* P, int port_idx, float v) {
+  int k = port_idx - P_PEAK;
+  if (P->port[port_idx] && (!P->state_published || v != P->last_out[k])) {
+    *P->port[port_idx] = v;
+    P->last_out[k] = v;
+  }
+}
+
+static inline void write_meter_port(Plugin* P, int port_idx, float v) {
+  int k = port_idx - P_PEAK;
+  if (P->port[port_idx] && (!P->meter_published || v != P->last_out[k])) {
+    *P->port[port_idx] = v;
+    P->last_out[k] = v;
+  }
+}
 
 static float clampf(float v, float lo, float hi) {
   return v < lo ? lo : (v > hi ? hi : v);
@@ -352,6 +393,11 @@ static LV2_Handle instantiate(const LV2_Descriptor* d, double rate, const char* 
   q_defaults(P);
   P->sel = PX_SLOT_GATE;
   P->report_next = -1;
+  long interval = lround(rate * 0.04);
+  P->meter_interval = (interval > 1) ? (uint32_t)interval : 1u;
+  P->state_published = 0;
+  P->meter_published = 0;
+  reset_meter_accum(P);
   return P;
 }
 
@@ -365,6 +411,9 @@ static void activate(LV2_Handle h) {
   px_reset(&P->fx);
   P->rolling = 0;
   P->face_seen = 0;
+  P->state_published = 0;
+  P->meter_published = 0;
+  reset_meter_accum(P);
 }
 
 static int q_by_urid(Plugin* P, LV2_URID u) {
@@ -561,31 +610,44 @@ static void run(LV2_Handle h, uint32_t n) {
   px_process(&P->fx, &P->params, P->port[P_IN_L], P->port[P_IN_R], P->port[P_OUT_L], P->port[P_OUT_R], n);
   write_notify(P);
 
-  if (P->port[P_PEAK])      *P->port[P_PEAK]      = P->fx.in_peak;
-  if (P->port[P_OUT_PEAK])  *P->port[P_OUT_PEAK]  = P->fx.out_peak;
-  if (P->port[P_LIM_GR])    *P->port[P_LIM_GR]    = P->fx.lim_gr;
-  if (P->port[P_LOADS])     *P->port[P_LOADS]     = P->loads;
-  if (P->port[P_BPM])       *P->port[P_BPM]       = P->fx.bpm;
-  if (P->port[P_SEL])        *P->port[P_SEL]        = (float)(P->sel + 1);
-  if (P->port[P_CUR_SCENE])  *P->port[P_CUR_SCENE]  = (float)P->cur_scene;
-  if (P->port[P_SCENE_MASK]) *P->port[P_SCENE_MASK] = (float)P->scene_mask;
+  write_state_port(P, P_LOADS, P->loads);
+  write_state_port(P, P_SEL, (float)(P->sel + 1));
+  write_state_port(P, P_CUR_SCENE, (float)P->cur_scene);
+  write_state_port(P, P_SCENE_MASK, (float)P->scene_mask);
 
   int mask = 0;
   for (int s = 0; s < PX_SLOTS; s++) {
     if (P->q[q_slot_idx(s, Q_SLOT_ON)] >= 0.5f) mask |= 1 << s;
-    if (P->port[P_PHASE0 + s]) *P->port[P_PHASE0 + s] = P->fx.st[s].phase;
-    if (P->port[P_VAL0 + s])   *P->port[P_VAL0 + s]   = P->fx.st[s].curve_smooth;
-    if (P->port[P_STEPS0 + s]) *P->port[P_STEPS0 + s] = P->q[q_slot_idx(s, Q_SLOT_FACE + F_STEPS)];
-    if (P->port[P_MODE0 + s])  *P->port[P_MODE0 + s]  = P->q[q_slot_idx(s, Q_SLOT_FACE + F_MODE)];
+    write_state_port(P, P_STEPS0 + s, P->q[q_slot_idx(s, Q_SLOT_FACE + F_STEPS)]);
+    write_state_port(P, P_MODE0 + s,  P->q[q_slot_idx(s, Q_SLOT_FACE + F_MODE)]);
   }
-  if (P->port[P_ON_MASK]) *P->port[P_ON_MASK] = (float)mask;
+  write_state_port(P, P_ON_MASK, (float)mask);
 
   for (int f = 0; f < NFACES; f++) {
-    if (P->port[P_CUR0 + f]) *P->port[P_CUR0 + f] = P->q[q_slot_idx(P->sel, Q_SLOT_FACE + f)];
+    write_state_port(P, P_CUR0 + f, P->q[q_slot_idx(P->sel, Q_SLOT_FACE + f)]);
   }
   for (int k = 0; k < PX_MAX_STEPS; k++) {
-    if (P->port[P_CUR_LVL0 + k]) *P->port[P_CUR_LVL0 + k] = P->q[q_slot_idx(P->sel, Q_SLOT_LVL + k)];
-    if (P->port[P_CUR_SHP0 + k]) *P->port[P_CUR_SHP0 + k] = P->q[q_slot_idx(P->sel, Q_SLOT_SHP + k)];
+    write_state_port(P, P_CUR_LVL0 + k, P->q[q_slot_idx(P->sel, Q_SLOT_LVL + k)]);
+    write_state_port(P, P_CUR_SHP0 + k, P->q[q_slot_idx(P->sel, Q_SLOT_SHP + k)]);
+  }
+  P->state_published = 1;
+
+  if (P->fx.in_peak  > P->acc_peak)     P->acc_peak     = P->fx.in_peak;
+  if (P->fx.out_peak > P->acc_out_peak) P->acc_out_peak = P->fx.out_peak;
+  if (P->fx.lim_gr   > P->acc_lim_gr)   P->acc_lim_gr   = P->fx.lim_gr;
+  P->meter_frames += n;
+
+  if (!P->meter_published || P->meter_frames >= P->meter_interval) {
+    write_meter_port(P, P_PEAK,     quantize_norm(P->acc_peak));
+    write_meter_port(P, P_OUT_PEAK, quantize_norm(P->acc_out_peak));
+    write_meter_port(P, P_LIM_GR,   quantize_norm(P->acc_lim_gr));
+    write_meter_port(P, P_BPM,      quantize_tenth(P->fx.bpm));
+    for (int s = 0; s < PX_SLOTS; s++) {
+      write_meter_port(P, P_PHASE0 + s, quantize_norm(P->fx.st[s].phase));
+      write_meter_port(P, P_VAL0 + s,   quantize_norm(P->fx.st[s].curve_smooth));
+    }
+    P->meter_published = 1;
+    reset_meter_accum(P);
   }
 }
 

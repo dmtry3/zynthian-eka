@@ -11,7 +11,9 @@ from zyngui import zynthian_widget_base
 
 MULTI_INSTANCE = True
 
-REFRESH_SEC = 0.08
+REFRESH_SEC = 0.10
+KNOB_ACTIVE_HOLD_SEC = 0.30
+KNOB_MONITOR_SEC = 0.25
 TRACE_STEPS = 48
 MIN_MS = 5.0
 MAX_MS = 2500.0
@@ -24,6 +26,35 @@ SPRING_XY_OMEGA = 8.2
 SPRING_XY_ZETA = 0.74
 SPRING_WASH_OMEGA = 6.5
 SPRING_WASH_ZETA = 1.0
+
+PARAM_KEYS = (
+    "time_l",
+    "time_r",
+    "feedback",
+    "mix",
+    "mode",
+    "routing",
+    "sync",
+    "width",
+    "hpf_hz",
+    "lpf_hz",
+    "drive_pct",
+    "diffuse_pct",
+    "mod_rate",
+    "mod_depth",
+    "duck_pct",
+    "duck_rel",
+    "freeze",
+    "trails",
+    "output_db",
+    "bypass",
+    "time_fx",
+    "time_link",
+    "filter_fx",
+    "wash_fx",
+    "fx_zero",
+    "time_smooth",
+)
 
 DIVISIONS = (
     ("1/64",   1.0 / 16.0),
@@ -121,6 +152,9 @@ class zynthian_widget_eka_echo(zynthian_widget_base.zynthian_widget_base):
     def __init__(self, parent):
         super().__init__(parent)
         self._next_sample = 0.0
+        self._last_monitor_ts = 0.0
+        self._last_param_ts = 0.0
+        self._last_update_params = None
         self._telemetry = None
         self._render_key = None
         self._items = {}
@@ -345,6 +379,48 @@ class zynthian_widget_eka_echo(zynthian_widget_base.zynthian_widget_base):
         self._cancel_spring()
         self.drag_mode = None
 
+    def _read_param_snapshot(self):
+        proc = self.processor
+        if proc is None:
+            return None
+        ctrls = getattr(proc, "controllers_dict", None)
+        if not ctrls:
+            return None
+        return tuple(ctrls[sym].value if sym in ctrls else None for sym in PARAM_KEYS)
+
+    def update(self):
+        if not getattr(self, "shown", True):
+            return
+        zc = getattr(self, "zyngui_control", None)
+        if zc is not None and not getattr(zc, "shown", True):
+            return
+        if self.processor is None:
+            return
+
+        now = time.monotonic()
+        snap = self._read_param_snapshot()
+        params_changed = (snap != self._last_update_params)
+        if params_changed:
+            self._last_update_params = snap
+            self._last_param_ts = now
+
+        knob_active = (now - self._last_param_ts) < KNOB_ACTIVE_HOLD_SEC
+        interval = KNOB_MONITOR_SEC if knob_active else REFRESH_SEC
+
+        if self._last_monitor_ts <= 0.0 or (now - self._last_monitor_ts) >= interval:
+            self._last_monitor_ts = now
+            super().update()
+        elif params_changed or self._spring:
+            # Fast incremental redraw / spring step without blocking on Jalv monitor IPC
+            self.refresh_gui(sample_telemetry=False)
+
+    def set_processor(self, processor):
+        super().set_processor(processor)
+        self._next_sample = 0.0
+        self._last_monitor_ts = 0.0
+        self._last_param_ts = 0.0
+        self._last_update_params = None
+
     def hide(self):
         self._settle_returns()
         super().hide()
@@ -481,7 +557,7 @@ class zynthian_widget_eka_echo(zynthian_widget_base.zynthian_widget_base):
         self.wet_r_ring.append(wr_db)
         return in_db, out_db, dk_db, bpm, act_l, act_r
 
-    def refresh_gui(self):
+    def refresh_gui(self, sample_telemetry=True):
         if not self.processor:
             return
         now = time.monotonic()
@@ -505,15 +581,19 @@ class zynthian_widget_eka_echo(zynthian_widget_base.zynthian_widget_base):
             st["wash_fx"] = 0.0
             st["fx_zero"] = False
         byp = st["bypass"]
-        if self._telemetry is None or now >= self._next_sample:
+        if self._telemetry is None or (sample_telemetry and now >= self._next_sample):
             self._next_sample = now + REFRESH_SEC
             self._telemetry = self._pull_telemetry(st)
         in_db, out_db, dk_db, bpm, act_l, act_r = self._telemetry
 
         self._sync_encoder_labels(st, bpm)
-        render_key = (w, h, self.fx_view, self.fx_snap, tuple(st.values()), self._telemetry,
-                      self.hold_in, self.hold_out, self.hold_duck,
-                      tuple(self.wet_l_ring), tuple(self.wet_r_ring))
+        render_key = (
+            w, h, self.fx_view, self.fx_snap, tuple(st.values()),
+            tuple(round(v * 10) for v in self._telemetry),
+            round(self.hold_in * 10), round(self.hold_out * 10), round(self.hold_duck * 10),
+            tuple(round(v * 10) for v in self.wet_l_ring),
+            tuple(round(v * 10) for v in self.wet_r_ring),
+        )
         if render_key == self._render_key:
             return
         self._seen = set()
@@ -589,15 +669,16 @@ class zynthian_widget_eka_echo(zynthian_widget_base.zynthian_widget_base):
 
         # Live scrolling wet envelope ribbon (L up, R down)
         step_x = (gx1 - gx0) / float(max(1, TRACE_STEPS - 1))
+        mid_yi = int(round(mid_y))
         for i in range(TRACE_STEPS):
-            xx = gx0 + i * step_x
+            xx = int(round(gx0 + i * step_x))
             nl = _clamp((self.wet_l_ring[i] - FLOOR_DB) / (0.0 - FLOOR_DB), 0.0, 1.0)
             nr = _clamp((self.wet_r_ring[i] - FLOOR_DB) / (0.0 - FLOOR_DB), 0.0, 1.0)
             if nl > 0.03:
-                self._item(f"main_wet_l_{i}", xx, mid_y, xx, mid_y - nl * half_h * 0.55,
+                self._item(f"main_wet_l_{i}", xx, mid_yi, xx, int(round(mid_y - nl * half_h * 0.55)),
                                fill=BYP_FILL if byp else "#1e3852", width=2)
             if nr > 0.03:
-                self._item(f"main_wet_r_{i}", xx, mid_y, xx, mid_y + nr * half_h * 0.55,
+                self._item(f"main_wet_r_{i}", xx, mid_yi, xx, int(round(mid_y + nr * half_h * 0.55)),
                                fill=BYP_FILL if byp else "#1a3c35", width=2)
 
         # Echo tap decay impulses (L above midline, R below midline)
@@ -748,29 +829,31 @@ class zynthian_widget_eka_echo(zynthian_widget_base.zynthian_widget_base):
         mx0 = gx1 + 6
         my1 = ty1
         mw = (w - pad - mx0 - 8) / 3.0
+        gy0_i = int(round(gy0))
+        bar_bot = int(round(my1 - 12))
+        lbl_y = int(round(my1 - 5))
         for mi, (lbl, val, hold, col, is_duck) in enumerate((
             ("IN",  in_db,  self.hold_in,   BYP_MID if byp else LEFT_COL,  False),
             ("DK",  dk_db,  self.hold_duck, BYP_MID if byp else DUCK_COL,  True),
             ("OUT", out_db, self.hold_out,  BYP_MID if byp else RIGHT_COL, False),
         )):
-            bx0 = mx0 + mi * (mw + 4)
-            bx1 = bx0 + mw
-            bar_bot = my1 - 12
-            self._item(f"meter_bg_{mi}", bx0, gy0, bx1, bar_bot, fill=PANEL_BG, outline=LINE_DIM, width=1)
+            bx0 = int(round(mx0 + mi * (mw + 4)))
+            bx1 = int(round(mx0 + mi * (mw + 4) + mw))
+            self._item(f"meter_bg_{mi}", bx0, gy0_i, bx1, bar_bot, fill=PANEL_BG, outline=LINE_DIM, width=1)
             if is_duck:
                 norm = _clamp(val / 24.0, 0.0, 1.0)
-                my = gy0 + norm * (bar_bot - gy0)
+                my = int(round(gy0_i + norm * (bar_bot - gy0_i)))
                 if norm > 0.01:
-                    self._item(f"meter_duck_{mi}", bx0 + 1, gy0 + 1, bx1 - 1, my, fill=col, outline="")
+                    self._item(f"meter_duck_{mi}", bx0 + 1, gy0_i + 1, bx1 - 1, my, fill=col, outline="")
             else:
                 norm = _clamp((val - FLOOR_DB) / (6.0 - FLOOR_DB), 0.0, 1.0)
-                my = bar_bot - norm * (bar_bot - gy0)
+                my = int(round(bar_bot - norm * (bar_bot - gy0_i)))
                 bcol = BYP_MID if byp else (HOT_RED if val > -0.5 else col)
                 self._item(f"meter_bar_{mi}", bx0 + 1, my, bx1 - 1, bar_bot - 1, fill=bcol, outline="")
                 hnorm = _clamp((hold - FLOOR_DB) / (6.0 - FLOOR_DB), 0.0, 1.0)
-                hy = bar_bot - hnorm * (bar_bot - gy0)
+                hy = int(round(bar_bot - hnorm * (bar_bot - gy0_i)))
                 self._item(f"meter_hold_{mi}", bx0 + 1, hy, bx1 - 1, hy, fill=BYP_HI if byp else LABEL_HI, width=2)
-            self._item(f"meter_label_{mi}", (bx0 + bx1) * 0.5, my1 - 5, text=lbl, fill=LABEL_DIM, font=("TkDefaultFont", 7, "bold"))
+            self._item(f"meter_label_{mi}", (bx0 + bx1) // 2, lbl_y, text=lbl, fill=LABEL_DIM, font=("TkDefaultFont", 7, "bold"))
 
     def _draw_buttons(self, cv, buttons, w, pad, by0, by1):
         gap = 5
@@ -825,15 +908,16 @@ class zynthian_widget_eka_echo(zynthian_widget_base.zynthian_widget_base):
 
         # Subtle live wet envelope ribbon in the background of the X-Y pad
         step_x = pw / float(max(1, TRACE_STEPS - 1))
+        cy_i = int(round(cy))
         for i in range(TRACE_STEPS):
-            xx = inner_x0 + i * step_x
+            xx = int(round(inner_x0 + i * step_x))
             nl = _clamp((self.wet_l_ring[i] - FLOOR_DB) / (0.0 - FLOOR_DB), 0.0, 1.0)
             nr = _clamp((self.wet_r_ring[i] - FLOOR_DB) / (0.0 - FLOOR_DB), 0.0, 1.0)
             if nl > 0.04:
-                self._item(f"fx_wet_l_{i}", xx, cy, xx, cy - nl * ph * 0.34,
+                self._item(f"fx_wet_l_{i}", xx, cy_i, xx, int(round(cy - nl * ph * 0.34)),
                                fill=BYP_FILL if byp else "#1c3044", width=2)
             if nr > 0.04:
-                self._item(f"fx_wet_r_{i}", xx, cy, xx, cy + nr * ph * 0.34,
+                self._item(f"fx_wet_r_{i}", xx, cy_i, xx, int(round(cy + nr * ph * 0.34)),
                                fill=BYP_FILL if byp else "#19352f", width=2)
 
         # Reference grid lines: 0.5x (-50%), 1x (0%), 2x (+50%) and FLAT (0%)

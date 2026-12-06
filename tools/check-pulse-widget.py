@@ -341,6 +341,7 @@ tap((scb[0] + scb[2]) / 2, (scb[1] + scb[3]) / 2)
 check(not w.store_armed and ctl["store_scene"].value == 2, "Store + B sends store_scene=2")
 tick(2)
 check(proc.plugin.cur_scene == 1 and ctl["scene"].value == 1, "cur_scene moved to B after Store")
+proc.plugin.run()  # audio thread observes synced scene port before next tap
 sca = w.scene_boxes[0]
 tap((sca[0] + sca[2]) / 2, (sca[1] + sca[3]) / 2)
 check(ctl["scene"].value == 0, "finger tap switches back to saved scene A without clobbering")
@@ -388,6 +389,7 @@ ctl["slot"].value = 1
 ctl["s1_mode"].value = 1
 proc.plugin.q[0][0] = 1
 ctl["s1_lvl1"].value = 0.0
+w._last_monitor_ts = 0.0
 tick(2)
 check(any(it.get("text") == "THRU" for it in w.widget_canvas.items.values()), "TIME: Chop shows THRU badge")
 shb0 = w.shape_boxes[0]
@@ -410,10 +412,14 @@ t0 = time.monotonic()
 tick(50)
 check(time.monotonic() - t0 < 2.0, "50 refreshes take %.2f s" % (time.monotonic() - t0))
 
-# Controlled host clock: gestures/layout must not consume input history.
+# Controlled host clock: gestures/layout must not consume input history,
+# and update() throttles Jalv monitor IPC (10 Hz idle, 4 Hz while turning knobs).
 clock = [1000.0]
 W.time = types.SimpleNamespace(monotonic=lambda: clock[0])
-check("update" not in W.zynthian_widget_eka_pulse.__dict__, "host owns update and monitor polling")
+check("update" in W.zynthian_widget_eka_pulse.__dict__, "widget implements update() IPC backoff")
+w._last_monitor_ts = 0.0
+w._last_param_ts = 0.0
+w._last_update_params = None
 static_monitors = dict(proc.plugin.monitors())
 proc.plugin.monitors = lambda: dict(static_monitors)
 w.local_steps_until = 0
@@ -430,6 +436,7 @@ W.eval_shape = counted_shape
 for view in range(4):
     w.view = view
     w.drawn = None
+    clock[0] += 0.3
     tick(2)
     canvas.calls.clear()
     polls = w.ipc_polls
@@ -437,18 +444,37 @@ for view in range(4):
     for _ in range(30):
         clock[0] += 0.032
         tick()
-    check(w.ipc_polls == polls + 30, "every visible host tick polls monitors in view %d" % view)
+    check(6 <= w.ipc_polls - polls <= 10, "10 Hz monitor poll in view %d: got %d" % (view, w.ipc_polls - polls))
     check(shape_calls[0] == 0, "static view %d does not recompute the curve" % view)
     check(not canvas.calls, "static view %d sends no Tk writes: %s" % (view, canvas.calls[:8]))
+
+# Knob movement backs off monitor IPC to ~4 Hz (250 ms) while redrawing immediately.
+w.view = 0
+w.drawn = None
+clock[0] += 0.35
+tick()
+polls = w.ipc_polls
+ctl["mix"].value = 50
+tick()
+check(w.ipc_polls == polls, "knob move redraws without immediate monitor IPC")
+for step in range(10):
+    clock[0] += 0.05
+    ctl["mix"].value = 50 + step + 1
+    tick()
+check(1 <= w.ipc_polls - polls <= 3, "active knob turning throttles monitor IPC to ~4 Hz: got %d" % (w.ipc_polls - polls))
+ctl["mix"].value = 100
+clock[0] += 0.35
+tick()
 
 # Changing telemetry updates retained geometry/badges instead of rebuilding items.
 w.view = 0
 w.drawn = None
+clock[0] += 0.35
 tick(2)
 item_ids = set(canvas.items)
 canvas.calls.clear()
 static_monitors.update(phase1=0.65, val1=0.75, bpm=137, lim_gr=0.3)
-clock[0] += 0.1
+clock[0] += 0.11
 tick()
 check("coords" in canvas.calls and "configure" in canvas.calls, "changed telemetry updates geometry and badges")
 check(set(canvas.items) == item_ids and "create" not in canvas.calls and "delete" not in canvas.calls,
@@ -457,18 +483,21 @@ check(set(canvas.items) == item_ids and "create" not in canvas.calls and "delete
 for key, value in (("on_mask", 15), ("cur_scene", 1), ("scene_mask", 3)):
     canvas.calls.clear()
     static_monitors[key] = value
+    clock[0] += 0.11
     tick()
     check("create" not in canvas.calls and "delete" not in canvas.calls, "%s does not rebuild cards/buttons" % key)
 
 canvas.calls.clear()
 ctl["slot"].value = 2
 static_monitors.update(sel=2, mode2=2, steps2=4)
+clock[0] += 0.26
 tick(2)
 check(set(canvas.items) == item_ids and "create" not in canvas.calls and "delete" not in canvas.calls,
       "slot/mode/step-count changes retain every item")
 check(len(w.step_boxes) == 4, "retained editor updates its touch targets")
 ctl["slot"].value = 1
 static_monitors["sel"] = 1
+clock[0] += 0.26
 tick(2)
 
 history = list(w.levels_hist)
@@ -555,6 +584,8 @@ w.show()
 hold_pad(9)
 w.set_processor(None)
 check(ctl["mix"].value == 42 and w.saved_mix is None, "processor switch releases old processor touch")
+check(w._last_monitor_ts == 0.0 and w._last_param_ts == 0.0 and w._last_update_params is None,
+      "set_processor resets IPC backoff state")
 w.set_processor(proc)
 hold_pad(1)
 w.destroy()

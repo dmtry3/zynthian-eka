@@ -485,6 +485,7 @@ static void chunk(GrainFx* x, const GxParams* p, const float* il, const float* i
   }
   x->in_peak *= expf(-(float)n / (PEAK_FALL_S * (float)x->sr));
   if (pk > x->in_peak) x->in_peak = pk;
+  if (x->in_peak < 1e-4f) x->in_peak = 0.0f;
   /* Independent envelope follower: changing sensitivity never changes audible input gain. */
   float attack = clampf(p->env_attack_ms, 0, 1000);
   float release = clampf(p->env_release_ms, 10, 5000);
@@ -583,6 +584,7 @@ static void chunk(GrainFx* x, const GxParams* p, const float* il, const float* i
     uint64_t j = ((x->w - 1) & mask) * 2;
     x->last_l = b[j]; x->last_r = b[j + 1];
   }
+  if (x->record_peak < 1e-4f) x->record_peak = 0.0f;
 
   modulate(x, p, n);
 

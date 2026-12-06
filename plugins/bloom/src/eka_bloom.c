@@ -92,6 +92,13 @@ typedef struct {
   uint32_t snapshot_head;
   VizNote snapshot[VIZ_NOTES];
   float* roll_out[47];
+  uint32_t roll_interval, roll_frames;
+  uint32_t last_roll_first;
+  float last_roll[47];
+  float last_step_count;
+  float last_dev[ARP_MAX_STEPS];
+  int roll_published, roll_cursor_dirty;
+  int step_published, dev_published;
   LV2_URID p_roll_cursor;
   int reset_prev;        /* last value of the reset port, -1 before the first run */
   ArpCore core;
@@ -223,7 +230,9 @@ static void handle_patch_set(Arp* A, const LV2_Atom_Object* obj) {
   const LV2_URID key = ((const LV2_Atom_URID*)prop)->body;
   if (key == A->p_roll_cursor) {
     const double value = numv(A, val, -1);
-    A->roll_cursor = !isfinite(value) ? -1 : value < -2 ? -2 : value > 65535 ? 65535 : (int)lrint(value);
+    const int next_cursor = !isfinite(value) ? -1 : value < -2 ? -2 : value > 65535 ? 65535 : (int)lrint(value);
+    if (next_cursor != A->roll_cursor || next_cursor == -2) A->roll_cursor_dirty = 1;
+    A->roll_cursor = next_cursor;
     if (A->roll_cursor == -2 && A->viz) {
       memcpy(A->snapshot, A->viz->ring, sizeof A->snapshot);
       A->snapshot_head = A->viz->head;
@@ -303,6 +312,13 @@ static LV2_Handle instantiate(const LV2_Descriptor* d, double rate, const char* 
   A->latch_input = -1;
   A->roll_cursor = -1;
   A->roll_epoch = 1;
+  long interval = lround(rate * 0.04);
+  A->roll_interval = (interval > 1) ? (uint32_t)interval : 1u;
+  A->roll_frames = 0;
+  A->roll_published = 0;
+  A->roll_cursor_dirty = 0;
+  A->step_published = 0;
+  A->dev_published = 0;
   A->p_roll_cursor = m->map(m->handle, ARP_URI "#roll_cursor");
   lv2_atom_forge_init(&A->forge, m);
   A->viz = (Viz*)calloc(1, sizeof(Viz));
@@ -333,7 +349,15 @@ static int ctl_int(const Arp* A, int port, int def) {
   return p ? (int)lrintf(*p) : def;
 }
 
-static void activate(LV2_Handle h) { (void)h; }
+static void activate(LV2_Handle h) {
+  Arp* A = (Arp*)h;
+  if (!A) return;
+  A->roll_frames = 0;
+  A->roll_published = 0;
+  A->roll_cursor_dirty = 0;
+  A->step_published = 0;
+  A->dev_published = 0;
+}
 static void deactivate(LV2_Handle h) { (void)h; }
 
 /* After patch:Get: tell the host the step values as patch:Set on midi_out, a few per run.
@@ -362,7 +386,7 @@ static float pack_dev(const int8_t* d) {
                  49 * (d[ARP_LANE_VEL] + ARP_MUT_MAX) + 343 * (d[ARP_LANE_GATE] + ARP_MUT_MAX_GATE));
 }
 
-static void publish_roll(Arp* A) {
+static void publish_roll_ex(Arp* A, int throttled) {
   const Viz* v = A->viz;
   const unsigned mode = A->roll_cursor == -1 ? 0u : A->roll_cursor == -2 ? 2u : 1u;
   if (mode && !A->snapshot_valid) {
@@ -377,8 +401,6 @@ static void publish_roll(Arp* A) {
   const uint32_t first = head - lag;
   const unsigned count = lag < ROLL_NOTES ? lag : ROLL_NOTES;
   float values[47] = { 0 };
-  const unsigned token = ((++A->roll_seq & 255u) << 16) | (first & 65535u);
-  values[0] = values[46] = (float)token;
   const double window = (double)A->bpb * 4 * ARP_PPQN;
   const double wrap = window * 64;
   values[1] = (float)fmod(fmod(v->clk, wrap) + wrap, wrap);
@@ -404,13 +426,46 @@ static void publish_roll(Arp* A) {
       : (unsigned)lrint(fmax(0, fmin(1, (note->off - on) / window)) * 1022);
     values[15 + i * 2] = (float)(note->note | ((unsigned)note->vel << 7) | (duration << 14));
   }
+
+  /* Flush immediately when roll_head, roll_meta, roll_held* or page cursor changes. */
+  int urgent = !A->roll_published || A->roll_cursor_dirty || first != A->last_roll_first
+               || values[2] != A->last_roll[2] || values[3] != A->last_roll[3];
+  for (unsigned i = 4; i < 14 && !urgent; i++)
+    if (values[i] != A->last_roll[i]) urgent = 1;
+
+  if (throttled && !urgent && A->roll_frames < A->roll_interval)
+    return;
+
+  int changed = !A->roll_published || first != A->last_roll_first;
+  for (unsigned i = 1; i < 46 && !changed; i++)
+    if (values[i] != A->last_roll[i]) changed = 1;
+
+  A->roll_cursor_dirty = 0;
+  if (!changed) {
+    if (throttled) A->roll_frames = 0;
+    return;
+  }
+
+  const unsigned token = ((++A->roll_seq & 255u) << 16) | (first & 65535u);
+  values[0] = values[46] = (float)token;
   if (A->roll_out[0]) *A->roll_out[0] = -1;
   if (A->roll_out[46]) *A->roll_out[46] = -1;
   atomic_thread_fence(memory_order_release);
-  for (unsigned i = 1; i < 46; i++) if (A->roll_out[i]) *A->roll_out[i] = values[i];
+  for (unsigned i = 1; i < 46; i++) {
+    if (A->roll_out[i] && (!A->roll_published || values[i] != A->last_roll[i]))
+      *A->roll_out[i] = values[i];
+    A->last_roll[i] = values[i];
+  }
   atomic_thread_fence(memory_order_release);
   if (A->roll_out[0]) *A->roll_out[0] = values[0];
   if (A->roll_out[46]) *A->roll_out[46] = values[46];
+  A->last_roll_first = first;
+  A->roll_published = 1;
+  A->roll_frames = 0;
+}
+
+static inline void publish_roll(Arp* A) {
+  publish_roll_ex(A, 0);
 }
 
 static void run(LV2_Handle h, uint32_t n) {
@@ -457,16 +512,28 @@ static void run(LV2_Handle h, uint32_t n) {
   }
   advance_to(A, n);
   report_params(A, n);
-  if (A->step_count_out) *A->step_count_out = (float)(A->core.step_count & 0xFFFFFFu);
-  for (int i = 0; i < ARP_MAX_STEPS; i++)
-    if (A->dev_out[i]) *A->dev_out[i] = pack_dev(A->core.dev[i]);
+  const float step_count_val = (float)(A->core.step_count & 0xFFFFFFu);
+  if (A->step_count_out && (!A->step_published || step_count_val != A->last_step_count)) {
+    *A->step_count_out = step_count_val;
+    A->last_step_count = step_count_val;
+    A->step_published = 1;
+  }
+  for (int i = 0; i < ARP_MAX_STEPS; i++) {
+    const float dv = pack_dev(A->core.dev[i]);
+    if (A->dev_out[i] && (!A->dev_published || dv != A->last_dev[i])) {
+      *A->dev_out[i] = dv;
+      A->last_dev[i] = dv;
+    }
+  }
+  if (!A->dev_published) A->dev_published = 1;
   if (A->viz) {
     Viz* v = A->viz;
     v->clk = A->clk - A->origin; v->bpb = (uint32_t)A->bpb; v->rolling = (uint32_t)(A->rolling && !paused(A));
     v->nheld = (uint32_t)A->core.nheld;
     for (int i = 0; i < A->core.nheld; i++) v->held[i] = A->core.held[i].note;
   }
-  publish_roll(A);
+  A->roll_frames += n;
+  publish_roll_ex(A, 1);
 }
 
 static void cleanup(LV2_Handle h) {
