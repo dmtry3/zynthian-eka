@@ -22,6 +22,7 @@ MULTI_INSTANCE = True
 REFRESH_SEC = 0.10
 KNOB_ACTIVE_HOLD_SEC = 0.30
 KNOB_MONITOR_SEC = 0.25
+DRAG_INTERVAL = 0.033
 
 NSTEPS = 16
 GATE_VALUES = [0] + list(range(5, 101, 5)) + [101]      # Global, 5..100 %, Tie
@@ -123,6 +124,8 @@ class zynthian_widget_eka_bloom(zynthian_widget_base.zynthian_widget_base):
         self._last_monitor_ts = 0.0
         self._last_param_ts = 0.0
         self._last_update_params = None
+        self._last_drag_ts = 0.0
+        self._pending_drag = None
         self._reset_roll()
         self.rows = max(2, self.rows - 1)
         self.lane = 0
@@ -270,6 +273,8 @@ class zynthian_widget_eka_bloom(zynthian_widget_base.zynthian_widget_base):
         self._last_monitor_ts = 0.0
         self._last_param_ts = 0.0
         self._last_update_params = None
+        self._last_drag_ts = 0.0
+        self._pending_drag = None
         super().set_processor(processor)
 
     def on_size(self, event):
@@ -454,16 +459,11 @@ class zynthian_widget_eka_bloom(zynthian_widget_base.zynthian_widget_base):
         self.drag = (self.lane, col, event.y)
         self._paint(col, event.y)
 
-    def _on_motion(self, event):
-        if not self.shown or not self.zyngui_control.shown:
-            return
-        if self.view == "play":
-            self._play_move(event.x, event.y)
-            return
+    def _apply_step_drag(self, x, y):
         if not self.drag:
             return
         lane, last_col, last_y = self.drag
-        col = self._col_at(event.x)
+        col = self._col_at(x)
         if col != self.last_tap[1]:
             self.last_tap = (-1, -1, 0.0)                     # moved to another step: not a double tap
         # fill the columns crossed by a fast swipe, interpolating the height
@@ -471,20 +471,45 @@ class zynthian_widget_eka_bloom(zynthian_widget_base.zynthian_widget_base):
         n = abs(col - last_col)
         for k in range(1, n + 1):
             c = last_col + k * step
-            y = last_y + (event.y - last_y) * k / float(n)
-            self._paint(c, y, redraw=False)
+            yy = last_y + (y - last_y) * k / float(n)
+            self._paint(c, yy, redraw=False)
         if n == 0:
-            self._paint(col, event.y, redraw=False)
-        self.drag = (lane, col, event.y)
+            self._paint(col, y, redraw=False)
+        self.drag = (lane, col, y)
         self._draw()
+
+    def _on_motion(self, event):
+        if not self.shown or not self.zyngui_control.shown:
+            return
+        if self.view != "play" and not self.drag:
+            return
+        now = time.monotonic()
+        if (now - self._last_drag_ts) < DRAG_INTERVAL:
+            self._pending_drag = (event.x, event.y)
+            return
+        self._last_drag_ts = now
+        self._last_param_ts = now
+        self._pending_drag = None
+        if self.view == "play":
+            self._play_move(event.x, event.y)
+            return
+        self._apply_step_drag(event.x, event.y)
 
     def _on_release(self, event):
         if not self.shown or not self.zyngui_control.shown:
             return
+        if self._pending_drag is not None:
+            px, py = self._pending_drag
+            self._pending_drag = None
+            if self.view == "play":
+                self._play_move(px, py)
+            elif self.drag:
+                self._apply_step_drag(px, py)
         self.drag = None
         self._play_release()
 
     def _on_unmap(self, event=None):
+        self._pending_drag = None
         self.drag = None
         self._play_release(redraw=False)
 

@@ -14,6 +14,7 @@ MULTI_INSTANCE = True
 REFRESH_SEC = 0.10
 KNOB_ACTIVE_HOLD_SEC = 0.30
 KNOB_MONITOR_SEC = 0.25
+DRAG_INTERVAL = 0.033
 TRACE_STEPS = 48
 MIN_MS = 5.0
 MAX_MS = 2500.0
@@ -155,6 +156,8 @@ class zynthian_widget_eka_echo(zynthian_widget_base.zynthian_widget_base):
         self._last_monitor_ts = 0.0
         self._last_param_ts = 0.0
         self._last_update_params = None
+        self._last_drag_ts = 0.0
+        self._pending_drag = None
         self._telemetry = None
         self._render_key = None
         self._items = {}
@@ -420,6 +423,8 @@ class zynthian_widget_eka_echo(zynthian_widget_base.zynthian_widget_base):
         self._last_monitor_ts = 0.0
         self._last_param_ts = 0.0
         self._last_update_params = None
+        self._last_drag_ts = 0.0
+        self._pending_drag = None
 
     def hide(self):
         self._settle_returns()
@@ -1204,21 +1209,35 @@ class zynthian_widget_eka_echo(zynthian_widget_base.zynthian_widget_base):
             self._apply_tap_drag(which, x, y, ratio)
             self.refresh_gui()
 
-    def _on_motion(self, event):
+    def _apply_drag_kind(self, x, y):
         if not self.drag_mode:
-            return
+            return False
         kind = self.drag_mode[0]
         if kind == "tap":
-            self._apply_tap_drag(self.drag_mode[1], event.x, event.y, self.drag_mode[2])
-            self.refresh_gui()
-        elif kind == "tone":
-            self._apply_tone_drag(self.drag_mode[1], event.x)
-            self.refresh_gui()
-        elif kind == "xy":
-            self._apply_xy_drag(event.x, event.y)
-            self.refresh_gui()
-        elif kind == "fx":
-            self._apply_fx_drag(self.drag_mode[1], event.x)
+            self._apply_tap_drag(self.drag_mode[1], x, y, self.drag_mode[2])
+            return True
+        if kind == "tone":
+            self._apply_tone_drag(self.drag_mode[1], x)
+            return True
+        if kind == "xy":
+            self._apply_xy_drag(x, y)
+            return True
+        if kind == "fx":
+            self._apply_fx_drag(self.drag_mode[1], x)
+            return True
+        return False
+
+    def _on_motion(self, event):
+        if not self.drag_mode or self.drag_mode[0] == "trails":
+            return
+        now = time.monotonic()
+        if (now - self._last_drag_ts) < DRAG_INTERVAL:
+            self._pending_drag = (event.x, event.y)
+            return
+        self._last_drag_ts = now
+        self._last_param_ts = now
+        self._pending_drag = None
+        if self._apply_drag_kind(event.x, event.y):
             self.refresh_gui()
 
     def _on_release(self, event):
@@ -1239,4 +1258,9 @@ class zynthian_widget_eka_echo(zynthian_widget_base.zynthian_widget_base):
             elif kind == "fx" and self.fx_snap and self.drag_mode[1] != "time_smooth":
                 self._start_spring((self.drag_mode[1],))
                 self.refresh_gui()
+            elif self._pending_drag is not None:
+                px, py = self._pending_drag
+                if self._apply_drag_kind(px, py):
+                    self.refresh_gui()
+        self._pending_drag = None
         self.drag_mode = None

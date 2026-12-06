@@ -15,6 +15,7 @@ REFRESH_SEC = 0.08
 MONITOR_REFRESH_SEC = 0.10
 KNOB_ACTIVE_HOLD_SEC = 0.30
 KNOB_MONITOR_SEC = 0.25
+DRAG_INTERVAL = 0.033
 F_MIN = 20.0
 F_MAX = 20000.0
 DB_RANGE = 18.0
@@ -245,6 +246,8 @@ class zynthian_widget_eka_q4(zynthian_widget_base.zynthian_widget_base):
         self._last_monitor_ts = 0.0
         self._last_param_ts = 0.0
         self._last_update_params = None
+        self._last_drag_ts = 0.0
+        self._pending_drag = None
         self._levels = (SPEC_FLOOR, SPEC_FLOOR)
         self._items = {}
         self._render_key = None
@@ -332,6 +335,8 @@ class zynthian_widget_eka_q4(zynthian_widget_base.zynthian_widget_base):
         self._last_monitor_ts = 0.0
         self._last_param_ts = 0.0
         self._last_update_params = None
+        self._last_drag_ts = 0.0
+        self._pending_drag = None
 
     def on_size(self, event):
         if not super().on_size(event):
@@ -796,14 +801,28 @@ class zynthian_widget_eka_q4(zynthian_widget_base.zynthian_widget_base):
             self._apply_node_drag(best_key, x, y)
             self.refresh_gui()
 
-    def _on_motion(self, event):
+    def _apply_drag_kind(self, x, y):
         if not self.drag_mode:
-            return
+            return False
         if self.drag_mode[0] == "node":
-            self._apply_node_drag(self.drag_mode[1], event.x, event.y)
-            self.refresh_gui()
-        elif self.drag_mode[0] == "q":
-            self._apply_q_drag(event.x)
+            self._apply_node_drag(self.drag_mode[1], x, y)
+            return True
+        if self.drag_mode[0] == "q":
+            self._apply_q_drag(x)
+            return True
+        return False
+
+    def _on_motion(self, event):
+        if not self.drag_mode or self.drag_mode[0] in ("tab", "auto"):
+            return
+        now = time.monotonic()
+        if (now - self._last_drag_ts) < DRAG_INTERVAL:
+            self._pending_drag = (event.x, event.y)
+            return
+        self._last_drag_ts = now
+        self._last_param_ts = now
+        self._pending_drag = None
+        if self._apply_drag_kind(event.x, event.y):
             self.refresh_gui()
 
     def _on_release(self, event):
@@ -828,6 +847,11 @@ class zynthian_widget_eka_q4(zynthian_widget_base.zynthian_widget_base):
                 cur = self._get("auto_gain", 0.0)
                 self._set("auto_gain", 0 if cur >= 0.5 else 1)
             self.refresh_gui()
+        elif self.drag_mode and self._pending_drag is not None:
+            px, py = self._pending_drag
+            if self._apply_drag_kind(px, py):
+                self.refresh_gui()
+        self._pending_drag = None
         self.drag_mode = None
 
 
