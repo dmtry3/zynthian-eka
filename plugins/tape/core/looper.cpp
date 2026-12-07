@@ -2962,6 +2962,13 @@ void Looper::session_step() {
         s.trim_fo = t.trim_fo;
         for (int z = 0; z < kMuteZones; ++z) s.mzones[z] = t.mzones[z];
       }
+      frozen_part_solo_ = part_solo_;
+      frozen_master_ = master_db_ <= -60.0f ? 0.0f : std::pow(10.0f, master_db_ / 20.0f);
+      for (int slot = 0; slot < ns_ && slot < kMaxSlots; ++slot) {
+        const int k = cur_part_ * ns_ + slot;
+        mix_matrix(mix_[k], frozen_mix_[slot]);
+        frozen_solo_[slot] = tr_[k].solo;
+      }
       frozen_epoch_ = edit_epoch_.load(std::memory_order_relaxed);
       sess_status_.store(SS_SAVING, std::memory_order_relaxed);
       frozen_.store(true, std::memory_order_release);
@@ -3137,40 +3144,58 @@ int Looper::session_export_part(const char* dir, double fallback_bpm, std::strin
     if (hi < lo + min_span) hi = std::min<uint64_t>(s.len, lo + min_span);
   };
 
-  uint64_t total = 0;
-  int used_in_part = 0;
-  uint64_t los[kMaxSlots] = {}, his[kMaxSlots] = {};
+  struct MixSlot {
+    int slot = 0;
+    int k = 0;
+    uint64_t lo = 0, hi = 0, span = 0;
+    float mat[4] = {};
+  };
+  MixSlot active[kMaxSlots];
+  int n_active = 0;
+  uint64_t max_span = 0;
+  int longest_idx = -1;
   for (int slot = 0; slot < grid && slot < kMaxSlots; ++slot) {
     const int k = part * grid + slot;
     if (k < 0 || k >= kTracks) continue;
     const SessionTrack& s = d.t[k];
     if (!s.used || s.len == 0) continue;
-    calc_trim(s, los[slot], his[slot]);
-    if (his[slot] <= los[slot]) continue;
-    total += his[slot] - los[slot];
-    ++used_in_part;
+    if (s.muted) continue;
+    if (frozen_part_solo_ && !frozen_solo_[slot]) continue;
+    uint64_t lo = 0, hi = 0;
+    calc_trim(s, lo, hi);
+    if (hi <= lo) continue;
+    const uint64_t span = hi - lo;
+    MixSlot& ms = active[n_active];
+    ms.slot = slot;
+    ms.k = k;
+    ms.lo = lo;
+    ms.hi = hi;
+    ms.span = span;
+    for (int j = 0; j < 4; ++j) ms.mat[j] = frozen_mix_[slot][j];
+    if (span > max_span) {
+      max_span = span;
+      longest_idx = n_active;
+    }
+    ++n_active;
   }
-  if (used_in_part == 0) return SS_E_EMPTY;
+  if (n_active == 0 || max_span == 0) return SS_E_EMPTY;
 
-  sess_total_.store(total, std::memory_order_relaxed);
+  sess_total_.store(max_span, std::memory_order_relaxed);
   sess_done_.store(0, std::memory_order_relaxed);
   sess_status_.store(SS_EXPORTING, std::memory_order_relaxed);
 
-  char line[256];
-  std::snprintf(line, sizeof line, "eka-tape-export 1\npart %d\ngrid %d\n", part, grid);
-  manifest_out += line;
-
   const double xfade = (double)(xf_ / 2 > 2 ? xf_ / 2 : 2);
-  for (int slot = 0; slot < grid && slot < kMaxSlots; ++slot) {
-    const int k = part * grid + slot;
-    if (k < 0 || k >= kTracks) continue;
-    const SessionTrack& s = d.t[k];
-    if (!s.used || his[slot] <= los[slot]) continue;
-    const uint64_t lo = los[slot], hi = his[slot], span = hi - lo;
-    auto sample_at = [&](uint64_t f, float& l, float& r) {
-      const uint64_t idx = s.reversed ? (span - 1 - f) : f;
-      const double pos = (double)(lo + idx);
-      read_loop_ex(s.buf, s.len, lo, hi, s.trim_fi, s.trim_fo, pos, l, r);
+  const float mgain = frozen_master_;
+  auto sample_at = [&](uint64_t f, float& out_l, float& out_r) {
+    float sum_l = 0.0f, sum_r = 0.0f;
+    for (int ai = 0; ai < n_active; ++ai) {
+      const MixSlot& ms = active[ai];
+      const SessionTrack& s = d.t[ms.k];
+      const uint64_t tf = f % ms.span;
+      const uint64_t idx = s.reversed ? (ms.span - 1 - tf) : tf;
+      const double pos = (double)(ms.lo + idx);
+      float l = 0.0f, r = 0.0f;
+      read_loop_ex(s.buf, s.len, ms.lo, ms.hi, s.trim_fi, s.trim_fo, pos, l, r);
       float mg = 1.0f;
       if (s.len > 0) {
         for (int z = 0; z < kMuteZones; ++z) {
@@ -3190,33 +3215,43 @@ int Looper::session_export_part(const char* dir, double fallback_bpm, std::strin
       }
       l *= mg;
       r *= mg;
-    };
-
-    float pk = 0.0f;
-    for (uint64_t f = 0; f < span; ++f) {
-      float l = 0.0f, r = 0.0f;
-      sample_at(f, l, r);
-      pk = std::fmax(pk, std::fmax(std::fabs(l), std::fabs(r)));
+      sum_l += l * ms.mat[0] + r * ms.mat[1];
+      sum_r += l * ms.mat[2] + r * ms.mat[3];
     }
-    const float gain = pk > 0.999f ? pk / 0.999f : 1.0f;
-    char fname[64] = {};
-    export_file_name(part, slot, fname, sizeof fname);
-    std::string path = dir ? dir : "";
-    if (!path.empty() && path.back() != '/') path += '/';
-    path += fname;
-    if (!wav24_write_gen(path.c_str(), span, sr_, gain, sample_at, &sess_done_)) return SS_E_WRITE;
+    out_l = sum_l * mgain;
+    out_r = sum_r * mgain;
+  };
 
-    double beats = 0.0;
-    if (s.synced && s.loop_beats > 0.0 && s.len > 0) {
-      beats = s.loop_beats * ((double)span / (double)s.len);
-    } else {
-      const double bpm = s.rec_bpm > 1.0 ? s.rec_bpm : (fallback_bpm > 1.0 ? fallback_bpm : 120.0);
-      beats = ((double)span / sr_) * (bpm / 60.0);
-    }
-    if (!(beats >= 1.0)) beats = 1.0;
-    std::snprintf(line, sizeof line, "t %d %d %.6f |%s\n", part, slot, beats, fname);
-    manifest_out += line;
+  float pk = 0.0f;
+  for (uint64_t f = 0; f < max_span; ++f) {
+    float l = 0.0f, r = 0.0f;
+    sample_at(f, l, r);
+    pk = std::fmax(pk, std::fmax(std::fabs(l), std::fabs(r)));
   }
+  const float gain = pk > 0.999f ? pk / 0.999f : 1.0f;
+
+  char fname[64] = {};
+  export_part_file_name(part, fname, sizeof fname);
+  std::string path = dir ? dir : "";
+  if (!path.empty() && path.back() != '/') path += '/';
+  path += fname;
+  if (!wav24_write_gen(path.c_str(), max_span, sr_, gain, sample_at, &sess_done_)) return SS_E_WRITE;
+
+  const MixSlot& lng = active[longest_idx];
+  const SessionTrack& ls = d.t[lng.k];
+  double beats = 0.0;
+  if (ls.synced && ls.loop_beats > 0.0 && ls.len > 0) {
+    beats = ls.loop_beats * ((double)lng.span / (double)ls.len);
+  } else {
+    const double bpm = ls.rec_bpm > 1.0 ? ls.rec_bpm : (fallback_bpm > 1.0 ? fallback_bpm : 120.0);
+    beats = ((double)lng.span / sr_) * (bpm / 60.0);
+  }
+  if (!(beats >= 1.0)) beats = 1.0;
+
+  char line[256];
+  std::snprintf(line, sizeof line, "eka-tape-export 1\npart %d\ngrid %d\nt %d 0 %.6f |%s\n", part, grid, part, beats,
+                fname);
+  manifest_out = line;
   return SS_EXPORTED;
 }
 

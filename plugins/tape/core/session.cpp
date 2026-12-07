@@ -64,8 +64,8 @@ void session_file_name(int k, int grid, char* out, size_t n) {
   std::snprintf(out, n, "part%d track%d.wav", k / grid + 1, k % grid + 1);
 }
 
-void export_file_name(int part, int slot, char* out, size_t n) {
-  std::snprintf(out, n, "part%d_track%d.wav", part + 1, slot + 1);
+void export_part_file_name(int part, char* out, size_t n) {
+  std::snprintf(out, n, "part%d.wav", part + 1);
 }
 
 uint64_t session_new_id() {

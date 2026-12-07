@@ -559,6 +559,10 @@ class Looper {
   std::atomic<bool> freeze_req_{false};
   std::atomic<bool> frozen_{false};
   SessionDesc frozen_desc_;       // снимок на момент заморозки (пишет RT до frozen_)
+  float frozen_mix_[kMaxSlots][4] = {};
+  bool frozen_solo_[kMaxSlots] = {};
+  bool frozen_part_solo_ = false;
+  float frozen_master_ = 1.0f;
   uint64_t frozen_epoch_ = 0;
   std::atomic<uint64_t> saved_epoch_{~0ull};  // edit_epoch_ при сохранении или загрузке cur_id_
   std::atomic<uint64_t> cur_id_{0};           // сессия, которая сейчас в лупере (0 — никакая)

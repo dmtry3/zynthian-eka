@@ -174,6 +174,19 @@ GRID_CONFIRM_S = 3.0    # смена сетки или пула при запи�
 CONFIRM_SYMS = ("grid", "pool_mb")   # эти настройки стирают лупы
 POOL_MB = [256, 512, 1024, 2048, 4096]
 EXPORT_ROOT = "/zynthian/zynthian-my-data/capture"
+DEFAULT_MIDI_CHAN = 11  # MIDI канал 12 (0-based), футсвитч по умолчанию
+DEFAULT_MIDI_MAP = (
+    (21, "reverse"),
+    (22, "lock"),
+    (23, "mute"),
+    (24, "rec"),
+    (25, "trk_next"),
+    (27, "reset"),
+    (28, "w_loop"),
+    (29, "w_mixer"),
+    (30, "undo"),
+    (31, "part_next"),
+)
 SETTINGS = [
     ("EXPORT", [
         ("export", "export_dir", "EXPORT PART"),
@@ -430,7 +443,8 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
         self.export_saw_busy = False
         self.export_started_at = 0.0
         self.export_msg = None   # (text, color, until)
-        self.clippy_chains = {}  # slot -> chain_id, чтобы повторный экспорт других партов попадал в те же колонки
+        self.clippy_chain_id = None  # один чейн Clippy для экспортируемых партов (фраза = парт)
+        self._midi_mapped_procs = set()
         self._peak_context = None
         self._peak_pending = None
         self._peak_parts = []
@@ -1242,11 +1256,51 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
             self.monitors = None
             self._reset_peaks()
             self.export_pending_dir = None
-            self.clippy_chains = {}
+            self.clippy_chain_id = None
         self._last_monitor_ts = 0.0
         self._last_param_ts = 0.0
         self._last_update_params = None
         super().set_processor(processor)
+        if processor is not None:
+            self._ensure_default_midi_map(processor)
+
+    def _ensure_default_midi_map(self, processor):
+        """Применить MIDI-маппинг футсвитча по умолчанию (канал 12, глобально),
+        если у контроллеров ещё нет привязок и CC не занят."""
+        pid = getattr(processor, "id", id(processor))
+        if pid in self._midi_mapped_procs:
+            return
+        zg = getattr(self, "zyngui", None)
+        cm = getattr(zg, "chain_manager", None) if zg else None
+        ctrls = getattr(processor, "controllers_dict", None)
+        if cm is None or not ctrls or not hasattr(cm, "add_midi_binding"):
+            return
+        self._midi_mapped_procs.add(pid)
+        used_cc = set()
+        bindings = getattr(cm, "midi_cc_binding", None)
+        unpack = getattr(cm, "unpack_midi_bind_key", None)
+        if isinstance(bindings, dict) and callable(unpack):
+            for key, zctrls in bindings.items():
+                if not zctrls:
+                    continue
+                try:
+                    cc, chan, _zmip, _cid = unpack(key)
+                    if chan in (DEFAULT_MIDI_CHAN, 0xff):
+                        used_cc.add(cc)
+                except Exception:
+                    pass
+        get_bind = getattr(cm, "get_midi_binding_from_zctrl", None)
+        for cc, sym in DEFAULT_MIDI_MAP:
+            zctrl = ctrls.get(sym)
+            if zctrl is None or cc in used_cc:
+                continue
+            try:
+                if callable(get_bind) and get_bind(zctrl, max_results=1):
+                    continue
+                cm.add_midi_binding(zctrl, cc, DEFAULT_MIDI_CHAN, zmip=None, chain_id=None)
+                used_cc.add(cc)
+            except Exception as e:
+                logging.warning("Eka Tape default MIDI map %s (CC %d) failed: %s", sym, cc, e)
 
     def show(self):
         super().show()
@@ -1527,16 +1581,15 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
             return
         loaded = 0
         try:
-            for part, slot, beats, fname in tracks:
+            for part, _slot, beats, fname in tracks:
                 fpath = os.path.join(dest, fname)
                 if not os.path.isfile(fpath):
                     continue
-                chain_id = self.clippy_chains.get(slot)
+                chain_id = self.clippy_chain_id
                 proc = self._find_clippy_proc(cm, chain_id) if chain_id is not None else None
                 created = False
                 if proc is None:
-                    title = "%s T%d" % (proj, slot + 1)
-                    chain_id = cm.add_chain(None, title=title)
+                    chain_id = cm.add_chain(None, title=proj)
                     if chain_id is None:
                         continue
                     created = True
@@ -1544,15 +1597,15 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
                     if not proc or not cm.add_processor(chain_id, "MI"):
                         cm.remove_chain(chain_id)
                         continue
-                    self.clippy_chains[slot] = chain_id
+                    self.clippy_chain_id = chain_id
                 n_beats = max(1, int(round(beats)))
-                clip_name = "P%d T%d" % (part + 1, slot + 1)
+                clip_name = "Part %d" % (part + 1)
                 ok = proc.engine.load_bounced_clip(proc, part, fpath, n_beats, name=clip_name)
                 if ok:
                     loaded += 1
                 elif created:
                     cm.remove_chain(chain_id)
-                    self.clippy_chains.pop(slot, None)
+                    self.clippy_chain_id = None
             if loaded > 0:
                 cm.rebuild_optimisation_cache()
                 try:
@@ -1562,7 +1615,7 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
                     pass
                 sm.sync = True
                 zynseq.refresh_state()
-                self._export_flash("EXPORTED + CLIPPY (%d)" % loaded, GREEN)
+                self._export_flash("EXPORTED + CLIPPY", GREEN)
             else:
                 self._export_flash("EXPORTED (CLIPPY ERR)", ORANGE)
         except Exception as e:

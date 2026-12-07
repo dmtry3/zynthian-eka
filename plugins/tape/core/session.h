@@ -76,8 +76,8 @@ bool session_from_text(const char* txt, size_t n, SessionDesc& d);
 
 // Имя файла дорожки k при сетке grid: «part1 track2.wav».
 void session_file_name(int k, int grid, char* out, size_t n);
-// Имя файла при экспорте парта: «part1_track2.wav».
-void export_file_name(int part, int slot, char* out, size_t n);
+// Имя файла при экспорте парта (сведённый микс): «part1.wav».
+void export_part_file_name(int part, char* out, size_t n);
 uint64_t session_new_id();
 
 // Можно ли загрузить: файлы на месте, та же частота, длины совпадают, помещается в пул.
