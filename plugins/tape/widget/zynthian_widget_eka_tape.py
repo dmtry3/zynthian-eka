@@ -13,6 +13,7 @@ from pathlib import Path
 import time
 import tkinter
 import tkinter.font
+import weakref
 
 from zyngui import zynthian_gui_config
 from zyngui import zynthian_widget_base
@@ -444,7 +445,7 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
         self.export_started_at = 0.0
         self.export_msg = None   # (text, color, until)
         self.clippy_chain_id = None  # один чейн Clippy для экспортируемых партов (фраза = парт)
-        self._midi_mapped_procs = set()
+        self._midi_mapped_procs = weakref.WeakSet()
         self._peak_context = None
         self._peak_pending = None
         self._peak_parts = []
@@ -1267,15 +1268,21 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
     def _ensure_default_midi_map(self, processor):
         """Применить MIDI-маппинг футсвитча по умолчанию (канал 12, глобально),
         если у контроллеров ещё нет привязок и CC не занят."""
-        pid = getattr(processor, "id", id(processor))
-        if pid in self._midi_mapped_procs:
+        if processor in self._midi_mapped_procs:
             return
         zg = getattr(self, "zyngui", None)
         cm = getattr(zg, "chain_manager", None) if zg else None
         ctrls = getattr(processor, "controllers_dict", None)
         if cm is None or not ctrls or not hasattr(cm, "add_midi_binding"):
+            logging.info("Eka Tape default MIDI map skipped: cm=%s ctrls=%d", cm is not None, len(ctrls) if ctrls else 0)
             return
-        self._midi_mapped_procs.add(pid)
+        self._midi_mapped_procs.add(processor)
+        step_zmip = None
+        try:
+            from zyngine import zynthian_chain_manager
+            step_zmip = getattr(zynthian_chain_manager, "ZMIP_STEP_INDEX", None)
+        except Exception:
+            pass
         used_cc = set()
         bindings = getattr(cm, "midi_cc_binding", None)
         unpack = getattr(cm, "unpack_midi_bind_key", None)
@@ -1284,23 +1291,61 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
                 if not zctrls:
                     continue
                 try:
-                    cc, chan, _zmip, _cid = unpack(key)
+                    cc, chan, zmip, _cid = unpack(key)
+                    if step_zmip is not None and zmip == step_zmip:
+                        continue
                     if chan in (DEFAULT_MIDI_CHAN, 0xff):
                         used_cc.add(cc)
                 except Exception:
                     pass
         get_bind = getattr(cm, "get_midi_binding_from_zctrl", None)
+        added = 0
+        skipped_busy = 0
+        skipped_bound = 0
         for cc, sym in DEFAULT_MIDI_MAP:
             zctrl = ctrls.get(sym)
-            if zctrl is None or cc in used_cc:
+            if zctrl is None:
+                continue
+            if cc in used_cc:
+                skipped_busy += 1
                 continue
             try:
-                if callable(get_bind) and get_bind(zctrl, max_results=1):
-                    continue
-                cm.add_midi_binding(zctrl, cc, DEFAULT_MIDI_CHAN, zmip=None, chain_id=None)
+                if callable(get_bind):
+                    try:
+                        existing = get_bind(zctrl, filter_automate=False, max_results=1)
+                    except TypeError:
+                        existing = get_bind(zctrl, max_results=1)
+                    if existing:
+                        skipped_bound += 1
+                        continue
+                if step_zmip is not None and step_zmip > 0:
+                    for zmip in range(step_zmip):
+                        cm.add_midi_binding(zctrl, cc, DEFAULT_MIDI_CHAN, zmip=zmip, chain_id=None)
+                else:
+                    cm.add_midi_binding(zctrl, cc, DEFAULT_MIDI_CHAN, zmip=None, chain_id=None)
                 used_cc.add(cc)
+                added += 1
             except Exception as e:
                 logging.warning("Eka Tape default MIDI map %s (CC %d) failed: %s", sym, cc, e)
+        logging.info(
+            "Eka Tape default MIDI map: proc=%s added=%d busy=%d bound=%d",
+            getattr(processor, "id", "?"), added, skipped_busy, skipped_bound,
+        )
+        if added:
+            self._refresh_midi_bind_labels()
+            if zg is not None and hasattr(zg, "after_idle"):
+                try:
+                    zg.after_idle(self._refresh_midi_bind_labels)
+                except Exception:
+                    pass
+
+    def _refresh_midi_bind_labels(self):
+        zc = getattr(self, "zyngui_control", None)
+        for ctrl_ui in getattr(zc, "zgui_controllers", ()) if zc else ():
+            try:
+                ctrl_ui.set_midi_bind()
+            except Exception:
+                pass
 
     def show(self):
         super().show()
