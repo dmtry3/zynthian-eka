@@ -9,7 +9,7 @@
 # настройки пишет через контроллеры Zynthian (это LV2-параметры плагина), ничего не ждёт.
 import logging
 import math
-import os
+from pathlib import Path
 import time
 import tkinter
 import tkinter.font
@@ -1491,7 +1491,7 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
         sm = getattr(zg, "state_manager", None) if zg else None
         fpath = getattr(sm, "last_snapshot_fpath", "") if sm else ""
         if fpath:
-            base = os.path.basename(fpath)
+            base = Path(fpath).name
             if base.lower().endswith(".zss"):
                 base = base[:-4]
             if base.lower() not in ("", "default", "last_state"):
@@ -1502,15 +1502,15 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
         return clean or time.strftime("EkaTape_%Y%m%d_%H%M%S")
 
     def _pick_export_dir(self, base_name):
-        root = EXPORT_ROOT
-        cand = os.path.join(root, base_name)
-        if not os.path.exists(cand):
-            return cand
+        root = Path(EXPORT_ROOT)
+        cand = root / base_name
+        if not cand.exists():
+            return str(cand)
         for i in range(2, 1000):
-            cand = os.path.join(root, "%s_%d" % (base_name, i))
-            if not os.path.exists(cand):
-                return cand
-        return os.path.join(root, "%s_%d" % (base_name, int(time.time())))
+            cand = root / ("%s_%d" % (base_name, i))
+            if not cand.exists():
+                return str(cand)
+        return str(root / ("%s_%d" % (base_name, int(time.time()))))
 
     def _start_export(self):
         if self.export_pending_dir:
@@ -1549,7 +1549,7 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
         return None
 
     def _add_export_to_clippy(self, dest, proj):
-        manifest = os.path.join(dest, "export.txt")
+        manifest = Path(dest) / "export.txt"
         tracks = []
         try:
             with open(manifest, "r", encoding="utf-8") as f:
@@ -1582,8 +1582,8 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
         loaded = 0
         try:
             for part, _slot, beats, fname in tracks:
-                fpath = os.path.join(dest, fname)
-                if not os.path.isfile(fpath):
+                fpath = Path(dest) / fname
+                if not fpath.is_file():
                     continue
                 chain_id = self.clippy_chain_id
                 proc = self._find_clippy_proc(cm, chain_id) if chain_id is not None else None
@@ -1600,7 +1600,7 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
                     self.clippy_chain_id = chain_id
                 n_beats = max(1, int(round(beats)))
                 clip_name = "Part %d" % (part + 1)
-                ok = proc.engine.load_bounced_clip(proc, part, fpath, n_beats, name=clip_name)
+                ok = proc.engine.load_bounced_clip(proc, part, str(fpath), n_beats, name=clip_name)
                 if ok:
                     loaded += 1
                 elif created:
@@ -1632,7 +1632,7 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
             if code in (1, 7):
                 self.export_saw_busy = True
             elif code == 8 and (self.export_saw_busy or
-                                os.path.isfile(os.path.join(self.export_pending_dir, "export.txt"))):
+                                (Path(self.export_pending_dir) / "export.txt").is_file()):
                 dest = self.export_pending_dir
                 proj = self.export_pending_name
                 do_clippy = self.export_pending_clippy
