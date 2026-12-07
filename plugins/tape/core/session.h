@@ -30,6 +30,8 @@ enum SessStatus : int {
   SS_LOADING = 4,
   SS_LOADED = 5,
   SS_PENDING = 6,  // пришёл пресет (preload), пока есть несохранённые лупы — ждём подтверждения
+  SS_EXPORTING = 7,
+  SS_EXPORTED = 8,
   SS_E_MEMORY = 10,   // сессия не помещается в пул
   SS_E_RATE = 11,     // другая частота дискретизации
   SS_E_MISSING = 12,  // нет файла звука
@@ -37,6 +39,7 @@ enum SessStatus : int {
   SS_E_WRITE = 14,    // не удалось записать (место на карте?)
   SS_E_READ = 15,     // ошибка чтения посреди загрузки
   SS_E_TIMEOUT = 16,  // запись или овердаб так и не закрылись: звук не сохранён
+  SS_E_EMPTY = 17,    // в текущем парте нет записанных дорожек для экспорта
 };
 
 struct SessionTrack {
@@ -73,6 +76,8 @@ bool session_from_text(const char* txt, size_t n, SessionDesc& d);
 
 // Имя файла дорожки k при сетке grid: «part1 track2.wav».
 void session_file_name(int k, int grid, char* out, size_t n);
+// Имя файла при экспорте парта: «part1_track2.wav».
+void export_file_name(int part, int slot, char* out, size_t n);
 uint64_t session_new_id();
 
 // Можно ли загрузить: файлы на месте, та же частота, длины совпадают, помещается в пул.
@@ -86,6 +91,10 @@ float buf_peak(const Pool& p, int32_t buf, uint64_t len);
 // Стерео WAV 24 бит; сэмплы делятся на gain. progress: прибавляет записанные кадры.
 bool wav24_write(const char* path, const Pool& p, int32_t buf, uint64_t len, double sr, float gain,
                  std::atomic<uint64_t>* progress);
+// Стерео WAV 24 бит из генератора сэмплов (экспорт с trim/fade/mute-зонами/reverse).
+bool wav24_write_gen(const char* path, uint64_t len, double sr, float gain,
+                     const std::function<void(uint64_t, float&, float&)>& sample_at,
+                     std::atomic<uint64_t>* progress);
 // Заголовок WAV: SS_IDLE и частота, кадры, начало данных — или код ошибки.
 int wav24_probe(const char* path, double& sr, uint64_t& frames, uint64_t& data_off);
 // Прочитать len кадров в буфер пула (куски выделяются здесь), умножив на gain.

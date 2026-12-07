@@ -3113,6 +3113,113 @@ int Looper::session_save_audio(const char* dir, SessionDesc& out) {
   return SS_SAVED;
 }
 
+int Looper::session_export_part(const char* dir, double fallback_bpm, std::string& manifest_out) {
+  manifest_out.clear();
+  if (!frozen_.load(std::memory_order_acquire)) return SS_E_WRITE;
+  const SessionDesc d = frozen_desc_;
+  const int part = d.part;
+  const int grid = d.grid > 0 ? d.grid : 4;
+  auto calc_trim = [&](const SessionTrack& s, uint64_t& lo, uint64_t& hi) {
+    if (s.len == 0) {
+      lo = hi = 0;
+      return;
+    }
+    if (s.trim_a <= 0.0f && s.trim_b >= 1.0f) {
+      lo = 0;
+      hi = s.len;
+      return;
+    }
+    const uint64_t min_span = std::min<uint64_t>(s.len, 2ull * xf_ + 16);
+    lo = (uint64_t)std::llround((double)s.trim_a * (double)s.len);
+    hi = (uint64_t)std::llround((double)s.trim_b * (double)s.len);
+    if (lo > s.len - min_span) lo = s.len - min_span;
+    if (hi > s.len) hi = s.len;
+    if (hi < lo + min_span) hi = std::min<uint64_t>(s.len, lo + min_span);
+  };
+
+  uint64_t total = 0;
+  int used_in_part = 0;
+  uint64_t los[kMaxSlots] = {}, his[kMaxSlots] = {};
+  for (int slot = 0; slot < grid && slot < kMaxSlots; ++slot) {
+    const int k = part * grid + slot;
+    if (k < 0 || k >= kTracks) continue;
+    const SessionTrack& s = d.t[k];
+    if (!s.used || s.len == 0) continue;
+    calc_trim(s, los[slot], his[slot]);
+    if (his[slot] <= los[slot]) continue;
+    total += his[slot] - los[slot];
+    ++used_in_part;
+  }
+  if (used_in_part == 0) return SS_E_EMPTY;
+
+  sess_total_.store(total, std::memory_order_relaxed);
+  sess_done_.store(0, std::memory_order_relaxed);
+  sess_status_.store(SS_EXPORTING, std::memory_order_relaxed);
+
+  char line[256];
+  std::snprintf(line, sizeof line, "eka-tape-export 1\npart %d\ngrid %d\n", part, grid);
+  manifest_out += line;
+
+  const double xfade = (double)(xf_ / 2 > 2 ? xf_ / 2 : 2);
+  for (int slot = 0; slot < grid && slot < kMaxSlots; ++slot) {
+    const int k = part * grid + slot;
+    if (k < 0 || k >= kTracks) continue;
+    const SessionTrack& s = d.t[k];
+    if (!s.used || his[slot] <= los[slot]) continue;
+    const uint64_t lo = los[slot], hi = his[slot], span = hi - lo;
+    auto sample_at = [&](uint64_t f, float& l, float& r) {
+      const uint64_t idx = s.reversed ? (span - 1 - f) : f;
+      const double pos = (double)(lo + idx);
+      read_loop_ex(s.buf, s.len, lo, hi, s.trim_fi, s.trim_fo, pos, l, r);
+      float mg = 1.0f;
+      if (s.len > 0) {
+        for (int z = 0; z < kMuteZones; ++z) {
+          if (!s.mzones[z].active()) continue;
+          const double fa = (double)s.mzones[z].a * (double)s.len;
+          const double fb = (double)s.mzones[z].b * (double)s.len;
+          if (pos < fa || pos > fb) continue;
+          const double edge = std::fmin(xfade, 0.5 * (fb - fa));
+          float g = 0.0f;
+          if (edge > 1.0 && pos < fa + edge) {
+            g = 0.5f + 0.5f * std::cos(3.14159265f * (float)((pos - fa) / edge));
+          } else if (edge > 1.0 && pos > fb - edge) {
+            g = 0.5f + 0.5f * std::cos(3.14159265f * (float)((fb - pos) / edge));
+          }
+          if (g < mg) mg = g;
+        }
+      }
+      l *= mg;
+      r *= mg;
+    };
+
+    float pk = 0.0f;
+    for (uint64_t f = 0; f < span; ++f) {
+      float l = 0.0f, r = 0.0f;
+      sample_at(f, l, r);
+      pk = std::fmax(pk, std::fmax(std::fabs(l), std::fabs(r)));
+    }
+    const float gain = pk > 0.999f ? pk / 0.999f : 1.0f;
+    char fname[64] = {};
+    export_file_name(part, slot, fname, sizeof fname);
+    std::string path = dir ? dir : "";
+    if (!path.empty() && path.back() != '/') path += '/';
+    path += fname;
+    if (!wav24_write_gen(path.c_str(), span, sr_, gain, sample_at, &sess_done_)) return SS_E_WRITE;
+
+    double beats = 0.0;
+    if (s.synced && s.loop_beats > 0.0 && s.len > 0) {
+      beats = s.loop_beats * ((double)span / (double)s.len);
+    } else {
+      const double bpm = s.rec_bpm > 1.0 ? s.rec_bpm : (fallback_bpm > 1.0 ? fallback_bpm : 120.0);
+      beats = ((double)span / sr_) * (bpm / 60.0);
+    }
+    if (!(beats >= 1.0)) beats = 1.0;
+    std::snprintf(line, sizeof line, "t %d %d %.6f |%s\n", part, slot, beats, fname);
+    manifest_out += line;
+  }
+  return SS_EXPORTED;
+}
+
 void Looper::session_unfreeze(bool saved, uint64_t id) {
   if (saved) {
     saved_epoch_.store(frozen_epoch_, std::memory_order_relaxed);

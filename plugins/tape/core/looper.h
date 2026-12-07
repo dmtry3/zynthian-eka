@@ -247,6 +247,9 @@ class Looper {
   void session_request_freeze() { freeze_req_.store(true, std::memory_order_release); }
   bool session_frozen() const { return frozen_.load(std::memory_order_acquire); }
   int session_save_audio(const char* dir, SessionDesc& out);  // SS_SAVED или код ошибки
+  // Экспорт записанных дорожек текущего парта в dir (с trim/fade/mute-зонами/reverse).
+  // Возвращает SS_EXPORTED, SS_E_EMPTY или SS_E_WRITE; manifest_out — описание для виджета/Clippy.
+  int session_export_part(const char* dir, double fallback_bpm, std::string& manifest_out);
   void session_unfreeze(bool saved, uint64_t id);
   // Загрузка — restore() хоста, не RT. Описание уже проверено session_check(). Текущие лупы
   // затихают, звук читает рабочий поток (op 5), новая загрузка отменяет недочитанную. Та же сессия,

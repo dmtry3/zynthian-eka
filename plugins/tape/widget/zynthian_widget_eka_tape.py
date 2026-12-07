@@ -7,7 +7,9 @@
 #   Настройки (шестерёнка): разделы с сегментами и ползунками, прокрутка пальцем.
 # Чёрный фон без плашек, цвет несёт состояние. Виджет читает выходные порты (self.monitors),
 # настройки пишет через контроллеры Zynthian (это LV2-параметры плагина), ничего не ждёт.
+import logging
 import math
+import os
 import time
 import tkinter
 import tkinter.font
@@ -171,7 +173,11 @@ GRID_NAMES = ("2\u00d72", "4\u00d74", "6\u00d76")
 GRID_CONFIRM_S = 3.0    # смена сетки или пула при записанных лупах: второе касание в течение 3 с
 CONFIRM_SYMS = ("grid", "pool_mb")   # эти настройки стирают лупы
 POOL_MB = [256, 512, 1024, 2048, 4096]
+EXPORT_ROOT = "/zynthian/zynthian-my-data/capture"
 SETTINGS = [
+    ("EXPORT", [
+        ("export", "export_dir", "EXPORT PART"),
+    ]),
     ("GRID", [
         ("seg", "grid", "PARTS \u00d7 TRACKS", GRID_NAMES),
     ]),
@@ -221,6 +227,8 @@ SESS_MSG = {
     4: ("LOADING %d%%", BLUE),
     5: ("SESSION LOADED", GREEN),
     6: ("PENDING", ORANGE),
+    7: ("EXPORTING %d%%", ORANGE),
+    8: ("EXPORTED", GREEN),
     10: ("NOT ENOUGH MEMORY", RED),
     11: ("WRONG SAMPLE RATE", RED),
     12: ("SESSION FILES MISSING", RED),
@@ -228,8 +236,9 @@ SESS_MSG = {
     14: ("SAVE FAILED: DISK", RED),
     15: ("SESSION READ ERROR", RED),
     16: ("NOT SAVED: REC STILL ON", RED),
+    17: ("EXPORT: NO LOOPS", RED),
 }
-SESS_BUSY = (1, 2, 4, 6)
+SESS_BUSY = (1, 2, 4, 6, 7)
 SESS_DONE_S = 3.0
 SESS_ERR_S = 8.0
 SETTING_DEFAULTS = {"rec_order": 0, "mode": 1, "mute_q": 2, "part_q": 3, "tempo_glide": 500, "spd_snap": 0,
@@ -414,6 +423,14 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
         self.flash_bar = None
         self.sess_code = None    # последний код сессии из порта и когда он появился
         self.sess_since = 0.0
+        self.export_clippy = False
+        self.export_pending_dir = None
+        self.export_pending_name = ""
+        self.export_pending_clippy = False
+        self.export_saw_busy = False
+        self.export_started_at = 0.0
+        self.export_msg = None   # (text, color, until)
+        self.clippy_chains = {}  # slot -> chain_id, чтобы повторный экспорт других партов попадал в те же колонки
         self._peak_context = None
         self._peak_pending = None
         self._peak_parts = []
@@ -548,7 +565,7 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
         self._block_release = False
         for (x0, y0, x1, y1, what, arg) in self.hits:
             if x0 <= event.x <= x1 and y0 <= event.y <= y1:
-                if what in ("sseg", "ssl", "sdef", "sbody"):
+                if what in ("sseg", "ssl", "sdef", "sbody", "sexp", "sclippy"):
                     # что это было, станет ясно по движению пальца: прокрутка или ползунок
                     self.sdrag = {"what": what, "arg": arg, "x": event.x, "y": event.y,
                                   "scroll": self.s_scroll, "mode": None}
@@ -1024,6 +1041,10 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
                 self._zset(d["arg"][0], d["arg"][2])
             elif d["what"] == "ssl":
                 self._slide(d["arg"], event.x)
+            elif d["what"] == "sclippy":
+                self.export_clippy = not self.export_clippy
+            elif d["what"] == "sexp":
+                self._start_export()
             elif d["what"] == "sdef":  # двойной тап по подписи настройки: значение по умолчанию
                 sym = d["arg"]
                 now = time.monotonic()
@@ -1220,6 +1241,8 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
             self._cancel_gestures()
             self.monitors = None
             self._reset_peaks()
+            self.export_pending_dir = None
+            self.clippy_chains = {}
         self._last_monitor_ts = 0.0
         self._last_param_ts = 0.0
         self._last_update_params = None
@@ -1403,12 +1426,174 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
         self._tabs(st, 0, h - tab_h, w, h, now)
         c.commit()
 
+    def _export_flash(self, text, color, dur=None):
+        if dur is None:
+            dur = SESS_ERR_S if color == RED else SESS_DONE_S
+        self.export_msg = (text, color, time.monotonic() + dur)
+
+    def _export_project_name(self):
+        name = ""
+        zg = getattr(self, "zyngui", None)
+        sm = getattr(zg, "state_manager", None) if zg else None
+        fpath = getattr(sm, "last_snapshot_fpath", "") if sm else ""
+        if fpath:
+            base = os.path.basename(fpath)
+            if base.lower().endswith(".zss"):
+                base = base[:-4]
+            if base.lower() not in ("", "default", "last_state"):
+                name = base
+        if not name:
+            name = time.strftime("EkaTape_%Y%m%d_%H%M%S")
+        clean = "".join(ch if (ch.isalnum() or ch in "-_.") else "_" for ch in name).strip("._")
+        return clean or time.strftime("EkaTape_%Y%m%d_%H%M%S")
+
+    def _pick_export_dir(self, base_name):
+        root = EXPORT_ROOT
+        cand = os.path.join(root, base_name)
+        if not os.path.exists(cand):
+            return cand
+        for i in range(2, 1000):
+            cand = os.path.join(root, "%s_%d" % (base_name, i))
+            if not os.path.exists(cand):
+                return cand
+        return os.path.join(root, "%s_%d" % (base_name, int(time.time())))
+
+    def _start_export(self):
+        if self.export_pending_dir:
+            return
+        if self.processor is None:
+            return
+        zctrl = self.processor.controllers_dict.get("export_dir")
+        if zctrl is None:
+            self._export_flash("EXPORT UNAVAILABLE", RED)
+            return
+        base = self._export_project_name()
+        dest = self._pick_export_dir(base)
+        self.export_pending_dir = dest
+        self.export_pending_name = base
+        self.export_pending_clippy = self.export_clippy
+        self.export_saw_busy = False
+        self.export_started_at = time.monotonic()
+        try:
+            zctrl.set_value(dest)
+        except Exception as e:
+            logging.error("Eka Tape export trigger failed: %s", e)
+            self.export_pending_dir = None
+            self._export_flash("EXPORT FAILED", RED)
+
+    def _find_clippy_proc(self, cm, chain_id):
+        chain = cm.get_chain(chain_id) if hasattr(cm, "get_chain") else cm.chains.get(chain_id)
+        if not chain:
+            return None
+        for p in getattr(chain, "get_processors", lambda: [])():
+            if getattr(p, "eng_code", None) == "CL":
+                return p
+        for slot in getattr(chain, "synth_slots", []):
+            for p in slot:
+                if getattr(p, "eng_code", None) == "CL":
+                    return p
+        return None
+
+    def _add_export_to_clippy(self, dest, proj):
+        manifest = os.path.join(dest, "export.txt")
+        tracks = []
+        try:
+            with open(manifest, "r", encoding="utf-8") as f:
+                for raw in f:
+                    ln = raw.strip()
+                    if not ln.startswith("t "):
+                        continue
+                    head, sep, fname = ln.partition("|")
+                    if not sep or not fname:
+                        continue
+                    parts = head.split()
+                    if len(parts) < 4:
+                        continue
+                    part = int(parts[1])
+                    slot = int(parts[2])
+                    beats = float(parts[3])
+                    tracks.append((part, slot, beats, fname))
+        except Exception as e:
+            logging.error("Eka Tape export manifest read failed: %s", e)
+            self._export_flash("EXPORTED (CLIPPY ERR)", ORANGE)
+            return
+        if not tracks:
+            return
+        zg = getattr(self, "zyngui", None)
+        cm = getattr(zg, "chain_manager", None) if zg else None
+        sm = getattr(zg, "state_manager", None) if zg else None
+        zynseq = getattr(sm, "zynseq", None) if sm else None
+        if cm is None or sm is None or zynseq is None:
+            return
+        loaded = 0
+        try:
+            for part, slot, beats, fname in tracks:
+                fpath = os.path.join(dest, fname)
+                if not os.path.isfile(fpath):
+                    continue
+                chain_id = self.clippy_chains.get(slot)
+                proc = self._find_clippy_proc(cm, chain_id) if chain_id is not None else None
+                created = False
+                if proc is None:
+                    title = "%s T%d" % (proj, slot + 1)
+                    chain_id = cm.add_chain(None, title=title)
+                    if chain_id is None:
+                        continue
+                    created = True
+                    proc = cm.add_processor(chain_id, "CL")
+                    if not proc or not cm.add_processor(chain_id, "MI"):
+                        cm.remove_chain(chain_id)
+                        continue
+                    self.clippy_chains[slot] = chain_id
+                n_beats = max(1, int(round(beats)))
+                clip_name = "P%d T%d" % (part + 1, slot + 1)
+                ok = proc.engine.load_bounced_clip(proc, part, fpath, n_beats, name=clip_name)
+                if ok:
+                    loaded += 1
+                elif created:
+                    cm.remove_chain(chain_id)
+                    self.clippy_chains.pop(slot, None)
+            if loaded > 0:
+                cm.rebuild_optimisation_cache()
+                try:
+                    import zynautoconnect
+                    zynautoconnect.request_audio_connect(True)
+                except Exception:
+                    pass
+                sm.sync = True
+                zynseq.refresh_state()
+                self._export_flash("EXPORTED + CLIPPY (%d)" % loaded, GREEN)
+            else:
+                self._export_flash("EXPORTED (CLIPPY ERR)", ORANGE)
+        except Exception as e:
+            logging.error("Eka Tape Clippy integration failed: %s", e)
+            self._export_flash("EXPORTED (CLIPPY ERR)", ORANGE)
+
     def _session_msg(self, m, now):
         """Строка сессии для полосы темпа: (текст, цвет) или None."""
         code = int(round(m.get("o_session", 0.0)))
         if code != self.sess_code:
             self.sess_code = code
             self.sess_since = now
+        if self.export_pending_dir:
+            if code in (1, 7):
+                self.export_saw_busy = True
+            elif code == 8 and (self.export_saw_busy or
+                                os.path.isfile(os.path.join(self.export_pending_dir, "export.txt"))):
+                dest = self.export_pending_dir
+                proj = self.export_pending_name
+                do_clippy = self.export_pending_clippy
+                self.export_pending_dir = None
+                if do_clippy:
+                    self._add_export_to_clippy(dest, proj)
+            elif code >= 10 and (self.export_saw_busy or now - self.export_started_at > 0.25):
+                self.export_pending_dir = None
+            elif now - self.export_started_at > 130.0:
+                self.export_pending_dir = None
+        if self.export_msg is not None:
+            if now < self.export_msg[2]:
+                return self.export_msg[0], self.export_msg[1]
+            self.export_msg = None
         if code not in SESS_MSG:
             return None
         if code not in SESS_BUSY and now - self.sess_since > (SESS_ERR_S if code >= 10 else SESS_DONE_S):
@@ -2524,6 +2709,31 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
                 cy = (ry0 + ry1) / 2
                 ih = rh * 0.68                      # высота переключателя и ползунка
                 full = visible(ry0, ry1)
+                if kind == "export":
+                    if full:
+                        self._text(lab_x, cy, label, cx0 - lab_x - pad, ih * 0.62, "#d8d8d8", "w")
+                    sg = 6
+                    cw = cx1 - cx0 - sg
+                    bw1 = cw * 0.52
+                    bw2 = cw - bw1
+                    busy = bool(self.export_pending_dir) or self.sess_code in (1, 7)
+                    efill, eedge, etxt = (mix(ORANGE, BG, 0.45), ORANGE, "EXPORTING...") if busy else (
+                        mix(GREEN, BG, 0.5), GREEN, "EXPORT")
+                    c.create_rectangle(cx0, cy - ih / 2, cx0 + bw1, cy + ih / 2, fill=efill, outline=eedge, width=1)
+                    if full:
+                        self._text(cx0 + bw1 / 2, cy, etxt, bw1 * 0.9, ih * 0.6, TEXT)
+                    hit(cx0, ry0, cx0 + bw1, ry1, "sexp", None)
+                    bx2 = cx0 + bw1 + sg
+                    cfill, cedge, ctcol, ctxt = (
+                        (mix(GREEN, BG, 0.5), GREEN, TEXT, "+ CLIPPY: ON")
+                        if self.export_clippy else ("#161616", "#2a2a2a", "#8a8a8a", "+ CLIPPY: OFF"))
+                    c.create_rectangle(bx2, cy - ih / 2, bx2 + bw2, cy + ih / 2, fill=cfill, outline=cedge, width=1)
+                    if full:
+                        self._text(bx2 + bw2 / 2, cy, ctxt, bw2 * 0.9, ih * 0.58, ctcol)
+                    hit(bx2, ry0, bx2 + bw2, ry1, "sclippy", None)
+                    if ry1 < y1:
+                        c.create_line(x0 + pad, ry1, cx1, ry1, fill="#141414", width=1)
+                    continue
                 v = self._zval(sym)
                 if v != SETTING_DEFAULTS.get(sym, v):  # отличается от значения по умолчанию
                     r = max(2, rh * 0.07)

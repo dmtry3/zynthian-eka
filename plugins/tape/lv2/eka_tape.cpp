@@ -304,6 +304,8 @@ struct PendingParams {
 struct SaveJob {
   std::string dir, bundle, name;  // папка сессии, папка пресетов, имя папки
   uint64_t id = 0;
+  bool is_export = false;
+  double bpm = 120.0;
 };
 struct Saver {
   std::mutex mx;
@@ -339,6 +341,13 @@ struct Plugin {
   PeakShm* peaks = nullptr;  // private worker/audio peak storage
   // Display transfer only: no files, no musical State or parameter-array changes.
   LV2_URID peak_page_urid = 0;
+  LV2_URID export_dir_urid = 0;
+  char export_path[512] = {};
+  char export_work_path[512] = {};
+  double export_bpm = 120.0;
+  double export_work_bpm = 120.0;
+  bool export_pending = false;
+  std::atomic<bool> export_busy{false};
   int peak_request = 0, peak_capture_request = -1, peak_context = -1;
   bool peak_capture_pending = true, peak_valid = false;
   PeakWave peak_wave{};
@@ -705,6 +714,20 @@ void handle_patch_set(Plugin* pl, const LV2_Atom_Object* obj) {
       pl->peak_capture_pending = true;
     return;
   }
+  if (key == pl->export_dir_urid) {
+    if ((val->type == pl->u.atom_Path || val->type == pl->u.atom_String) && val->size > 1) {
+      const char* p = static_cast<const char*>(LV2_ATOM_BODY_CONST(val));
+      size_t n = val->size;
+      if (n > 0 && p[n - 1] == '\0') --n;
+      if (n > 0 && !(n == 1 && p[0] == '_') && n < sizeof(pl->export_path)) {
+        std::memcpy(pl->export_path, p, n);
+        pl->export_path[n] = '\0';
+        pl->export_bpm = pl->clock.bpm();
+        pl->export_pending = true;
+      }
+    }
+    return;
+  }
   int i = find_param(pl, key);
   if (i < 0) return;
   set_param(pl, i, atom_number(pl, val, pl->vals[i]));
@@ -925,6 +948,7 @@ Plugin* create_plugin(double rate, LV2_URID_Map* map, LV2_Worker_Schedule* sched
   pl->apply_all();
 
   pl->peak_page_urid = M(AL_URI "#peak_page");
+  pl->export_dir_urid = M(AL_URI "#export_dir");
   pl->peaks = new (std::nothrow) PeakShm{};
   if (pl->peaks) {
     pl->peaks->ncols = kPeakCols; pl->peaks->ntracks = kMaxSlots;
@@ -1113,6 +1137,18 @@ void run(LV2_Handle h, uint32_t n) {
     if (pl->schedule->schedule_work(pl->schedule->handle, sizeof pm, &pm) == LV2_WORKER_SUCCESS)
       pl->pending_preset_cmd = 0;
   }
+  if (pl->export_pending && !pl->export_busy.load(std::memory_order_acquire) && pl->schedule) {
+    std::memcpy(pl->export_work_path, pl->export_path, sizeof pl->export_work_path);
+    pl->export_work_bpm = pl->export_bpm;
+    pl->export_busy.store(true, std::memory_order_release);
+    WorkMsg em{};
+    em.op = 10;
+    if (pl->schedule->schedule_work(pl->schedule->handle, sizeof em, &em) == LV2_WORKER_SUCCESS) {
+      pl->export_pending = false;
+    } else {
+      pl->export_busy.store(false, std::memory_order_release);
+    }
+  }
 
   pl->pull_mix();
   report_params(pl);
@@ -1221,6 +1257,7 @@ void cleanup(LV2_Handle h) {
 
 // ---- рабочий поток ----
 void handle_pending_preset(Plugin* pl, int cmd);  // ниже, в разделе state
+void handle_export_request(Plugin* pl);           // ниже, в разделе state
 
 LV2_Worker_Status work(LV2_Handle h, LV2_Worker_Respond_Function respond, LV2_Worker_Respond_Handle rh,
                        uint32_t size, const void* data) {
@@ -1229,6 +1266,10 @@ LV2_Worker_Status work(LV2_Handle h, LV2_Worker_Respond_Function respond, LV2_Wo
   std::memcpy(&m, data, sizeof m);
   if (m.op == 9) {
     handle_pending_preset(static_cast<Plugin*>(h), m.track);
+    return LV2_WORKER_SUCCESS;
+  }
+  if (m.op == 10) {
+    handle_export_request(static_cast<Plugin*>(h));
     return LV2_WORKER_SUCCESS;
   }
   WorkResp r;
@@ -1450,6 +1491,72 @@ void run_save_job(Plugin* pl, const SaveJob& job) {
   if (!job.bundle.empty()) cleanup_sessions(job.bundle, job.name);
 }
 
+bool mkdir_p(const std::string& path) {
+  if (path.empty()) return false;
+  std::string cur;
+  size_t i = 0;
+  if (path[0] == '/') {
+    cur = "/";
+    i = 1;
+  }
+  while (i < path.size()) {
+    const size_t sl = path.find('/', i);
+    const std::string part = (sl == std::string::npos) ? path.substr(i) : path.substr(i, sl - i);
+    if (!part.empty()) {
+      if (!cur.empty() && cur.back() != '/') cur += '/';
+      cur += part;
+      if (mkdir(cur.c_str(), 0755) != 0 && errno != EEXIST) return false;
+    }
+    if (sl == std::string::npos) break;
+    i = sl + 1;
+  }
+  struct stat st;
+  return stat(path.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
+}
+
+void run_export_job(Plugin* pl, const SaveJob& job) {
+  Looper* lp = pl->looper;
+  lp->session_set_status(SS_WAIT);
+  lp->session_request_freeze();
+  for (int ms = 0; !lp->session_frozen() && ms < kSaveWaitMs && !pl->saver.stop.load(); ms += 5)
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  if (!lp->session_frozen()) {
+    lp->session_unfreeze(false, 0);
+    if (!pl->saver.stop.load()) lp->session_set_status(SS_E_TIMEOUT);
+    return;
+  }
+  if (!mkdir_p(job.dir)) {
+    lp->session_unfreeze(false, 0);
+    lp->session_set_status(SS_E_WRITE);
+    return;
+  }
+  std::string manifest;
+  int st = lp->session_export_part(job.dir.c_str(), job.bpm, manifest);
+  if (st == SS_EXPORTED && !write_file_atomic(job.dir, "export.txt", ".export.tmp", manifest))
+    st = SS_E_WRITE;
+  lp->session_unfreeze(false, 0);
+  if (st == SS_E_EMPTY) rmdir(job.dir.c_str());
+  lp->session_set_status(st);
+}
+
+void handle_export_request(Plugin* pl) {
+  std::string dir(pl->export_work_path);
+  const double bpm = pl->export_work_bpm;
+  pl->export_busy.store(false, std::memory_order_release);
+  if (dir.empty() || !pl->saver.th.joinable()) return;
+  SaveJob job;
+  job.dir = dir;
+  job.id = session_new_id();
+  job.is_export = true;
+  job.bpm = bpm;
+  pl->looper->session_set_status(SS_WAIT);
+  {
+    std::lock_guard<std::mutex> lk(pl->saver.mx);
+    pl->saver.q.push_back(job);
+  }
+  pl->saver.cv.notify_one();
+}
+
 void save_worker(Plugin* pl) {
   Saver& sv = pl->saver;
   for (;;) {
@@ -1462,7 +1569,8 @@ void save_worker(Plugin* pl) {
       sv.q.pop_front();
       sv.cur = job.id;
     }
-    run_save_job(pl, job);
+    if (job.is_export) run_export_job(pl, job);
+    else run_save_job(pl, job);
     std::lock_guard<std::mutex> lk(sv.mx);
     sv.cur = 0;
   }
@@ -1478,7 +1586,8 @@ void stop_saver(Plugin* pl) {
   }
   sv.cv.notify_all();
   sv.th.join();
-  for (const auto& j : sv.q) remove_session_folder(j.dir);
+  for (const auto& j : sv.q)
+    if (!j.is_export) remove_session_folder(j.dir);
   sv.q.clear();
 }
 

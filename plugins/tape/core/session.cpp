@@ -64,6 +64,10 @@ void session_file_name(int k, int grid, char* out, size_t n) {
   std::snprintf(out, n, "part%d track%d.wav", k / grid + 1, k % grid + 1);
 }
 
+void export_file_name(int part, int slot, char* out, size_t n) {
+  std::snprintf(out, n, "part%d_track%d.wav", part + 1, slot + 1);
+}
+
 uint64_t session_new_id() {
   std::random_device rd;
   uint64_t a = ((uint64_t)rd() << 32) ^ rd();
@@ -262,6 +266,44 @@ bool wav24_write(const char* path, const Pool& p, int32_t buf, uint64_t len, dou
     if (progress) progress->fetch_add(n, std::memory_order_relaxed);
   }
   // на карту, а не только в кэш: пресет ссылается на файл, после выключения он должен быть целым
+  if (std::fflush(f) != 0 || fsync(fileno(f)) != 0) ok = false;
+  if (std::fclose(f) != 0) ok = false;
+  return ok;
+}
+
+bool wav24_write_gen(const char* path, uint64_t len, double sr, float gain,
+                     const std::function<void(uint64_t, float&, float&)>& sample_at,
+                     std::atomic<uint64_t>* progress) {
+  FILE* f = std::fopen(path, "wb");
+  if (!f) return false;
+  const uint64_t bytes = len * 6;
+  unsigned char hd[44];
+  std::memcpy(hd, "RIFF", 4);
+  put32(hd + 4, (uint32_t)(36 + bytes));
+  std::memcpy(hd + 8, "WAVEfmt ", 8);
+  put32(hd + 16, 16);
+  put16(hd + 20, 1);  // PCM
+  put16(hd + 22, 2);
+  put32(hd + 24, (uint32_t)std::lround(sr));
+  put32(hd + 28, (uint32_t)std::lround(sr) * 6);
+  put16(hd + 32, 6);
+  put16(hd + 34, 24);
+  std::memcpy(hd + 36, "data", 4);
+  put32(hd + 40, (uint32_t)bytes);
+  bool ok = std::fwrite(hd, 1, 44, f) == 44;
+  std::vector<unsigned char> out((size_t)kChunkFrames * 6);
+  const float inv = gain > 0 ? 1.0f / gain : 1.0f;
+  for (uint64_t off = 0; ok && off < len; off += kChunkFrames) {
+    const uint64_t n = std::min<uint64_t>(kChunkFrames, len - off);
+    for (uint64_t i = 0; i < n; ++i) {
+      float l = 0.0f, r = 0.0f;
+      sample_at(off + i, l, r);
+      put24(&out[(size_t)i * 6], l, inv);
+      put24(&out[(size_t)i * 6 + 3], r, inv);
+    }
+    ok = std::fwrite(out.data(), 6, (size_t)n, f) == n;
+    if (progress) progress->fetch_add(n, std::memory_order_relaxed);
+  }
   if (std::fflush(f) != 0 || fsync(fileno(f)) != 0) ok = false;
   if (std::fclose(f) != 0) ok = false;
   return ok;
