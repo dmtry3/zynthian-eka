@@ -18,3 +18,10 @@
     rdfs:label "Init" ;
     pset:bank <http://dmtry3.github.io/zynthian-eka/pads#bank_factory> ;
     rdfs:seeAlso <presets.ttl> .
+
+<http://dmtry3.github.io/zynthian-eka/pads#preset_factory_kit>
+    a pset:Preset ;
+    lv2:appliesTo <http://dmtry3.github.io/zynthian-eka/pads> ;
+    rdfs:label "Factory Kit" ;
+    pset:bank <http://dmtry3.github.io/zynthian-eka/pads#bank_factory> ;
+    rdfs:seeAlso <presets.ttl> .
