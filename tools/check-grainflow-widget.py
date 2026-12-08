@@ -34,6 +34,7 @@ class Canvas:
 
     def create_rectangle(self, *c, **k): return self._new("rect", c, k)
     def create_line(self, *c, **k): return self._new("line", c, k)
+    def create_polygon(self, *c, **k): return self._new("poly", c, k)
     def create_text(self, *c, **k): return self._new("text", c, k)
     def create_oval(self, *c, **k): return self._new("oval", c, k)
 
@@ -389,8 +390,10 @@ w.last_tap = (None, 0)
 w._on_press(Ev(cx, cy))
 w._on_motion(Ev(cx + 30, cy))
 check(ctl["m1_s1_pitch"].value == 0, "horizontal motion does not change a modulation cell")
+w._last_drag_ts = 0.0
 w._on_motion(Ev(cx, cy - 30))
 check(ctl["m1_s1_pitch"].value == 20 and ctl["m1_s2_pitch"].value == 0, "LFO 1 -> stream 1 Pitch: %s" % ctl["m1_s1_pitch"].value)
+w._last_drag_ts = 0.0
 w._on_motion(Ev(cx, cy + 30))
 check(ctl["m1_s1_pitch"].value == -20, "downward motion decreases modulation depth")
 w._on_release(Ev(cx, cy + 30))
@@ -617,6 +620,41 @@ def performance_check():
     clock[0] += .3
     tick()
     assert g.ipc_polls == polls + 1
+    # Single-polygon level profile updates with a single coords() call instead of 96 line updates.
+    g.view, g.drawn = 0, None
+    g.refresh_gui(sample_telemetry=False)
+    cv.calls.clear()
+    g.levels = [0.1] * W.NCOLS
+    g._draw_levels()
+    assert cv.calls == ["coords"], "Level profile must update via a single polygon coords() call: %s" % cv.calls
+    # LFO-driven min_offset changes update bottom info text in-place without deleting bottom items.
+    cv.calls.clear()
+    g.monitors["min_offset"] = 123.0
+    g.refresh_gui(sample_telemetry=False)
+    assert "delete" not in cv.calls and "create" not in cv.calls, "min_offset change must not rebuild bottom bar: %s" % cv.calls
+    # Touch drag throttles to 30 Hz (DRAG_INTERVAL) and flushes pending drag on release.
+    ctl["stream"].value = 1
+    g.view, g.env_view, g.drawn = 1, False, None
+    g.refresh_gui(sample_telemetry=False)
+    box = [b for b in g.mod_boxes if b[4] == "cell" and b[5] == (0, 0)][0]
+    cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+    g.last_tap = (None, 0.0)
+    ctl["m1_s1_pitch"].value = 0
+    g.refresh_gui(sample_telemetry=False)
+    mod_ids = set(cv.items)
+    cv.calls.clear()
+    g._on_press(Ev(cx, cy))
+    g._on_motion(Ev(cx, cy - 15))
+    first_val = ctl["m1_s1_pitch"].value
+    assert first_val == 10, "First drag motion applies immediately: %s" % first_val
+    assert set(cv.items) == mod_ids and "delete" not in cv.calls and "create" not in cv.calls, "Mod cell drag must update in-place"
+    clock[0] += 0.01  # < DRAG_INTERVAL
+    g._on_motion(Ev(cx, cy - 45))
+    assert ctl["m1_s1_pitch"].value == first_val, "Rapid drag motion within DRAG_INTERVAL is throttled"
+    g._on_release(Ev(cx, cy - 45))
+    assert ctl["m1_s1_pitch"].value == 30, "Pending drag value flushes on release: %s" % ctl["m1_s1_pitch"].value
+    g.view, g.drawn = 0, None
+    tick()
     print("Grain Flow: retained header/markers, IPC backoff, constant/frozen profiles, timing catch-up, both Mod views and host lifecycle OK")
 
 

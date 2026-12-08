@@ -41,6 +41,7 @@ MULTI_INSTANCE = True
 REFRESH_SEC = 0.10
 KNOB_ACTIVE_HOLD_SEC = 0.30
 KNOB_MONITOR_SEC = 0.25
+DRAG_INTERVAL = 0.033
 
 STREAMS = 3
 POOL = 48                       # GX_POOL in grain_fx.h
@@ -84,10 +85,12 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
         self.levels = [0.0] * NCOLS     # level profile, oldest first
         self.last_sample = None          # when the profile last moved
         self.drawn = None               # (width, height) the static items were drawn for
-        self.cols = []                  # level profile items
+        self.level_poly = None          # single-polygon level profile item
         self.grain_items = []
         self.top_view = None            # values the top line was drawn for
         self.bottom_view = None         # values the bottom row was drawn for
+        self._bottom_shape_view = None
+        self._bottom_info_view = None
         self.offset_view = None         # values the Offset line was drawn for
         self.tab_boxes = []             # (x0, y0, x1, y1), vertical stream buttons
         self.tab_view = None
@@ -95,11 +98,16 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
         self.bottom_boxes = {}          # name -> (x0, y0, x1, y1)
         self.press = None               # (what, time) of the finger down
         self.drag = None                # (symbol, start value, start coordinate, kind) while dragging
+        self._last_drag_ts = 0.0
+        self._pending_drag = None
         self.last_tap = (None, 0.0)     # (symbol, time) of the last tap on a value, for a double tap
         self.env_view = False
         self.view = 0                   # 0 buffer, 1 mod
         self.mod_box = None             # the Mod button
         self.mod_view = None            # values the mod page was drawn for
+        self._mod_layout_key = None
+        self._mod_items = {}
+        self._mod_vals = {}
         self.mod_boxes = []             # mod page: (x0, y0, x1, y1, kind, arg)
         self.lfo_dots = []
         self.env_bar = None
@@ -119,6 +127,7 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
         self.widget_canvas.bind("<ButtonPress-1>", self._on_press)
         self.widget_canvas.bind("<B1-Motion>", self._on_motion)
         self.widget_canvas.bind("<ButtonRelease-1>", self._on_release)
+        self.widget_canvas.bind("<Unmap>", self._on_unmap)
 
     def _coords(self, item, *coords):
         if self._coord_cache.get(item) != coords:
@@ -150,6 +159,11 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
         self._coord_cache.clear()
         self._config_cache.clear()
         self._level_view = None
+        self._bottom_shape_view = None
+        self._bottom_info_view = None
+        self._mod_layout_key = None
+        self._mod_items.clear()
+        self._mod_vals.clear()
 
     def _forget_mod_markers(self):
         for item in (*self.lfo_dots, self.env_bar, self.env_meter):
@@ -197,6 +211,10 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
         self._last_monitor_ts = 0.0
         self._last_param_ts = 0.0
         self._last_update_params = None
+        self._last_drag_ts = 0.0
+        self._pending_drag = None
+        self.drag = None
+        self.press = None
 
     def on_size(self, event):
         if not super().on_size(event):
@@ -368,7 +386,8 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
                 self._clear_canvas()
                 self.tab_view = None
                 self.top_view = self.bottom_view = self.offset_view = self.mod_view = None
-                self.cols, self.grain_items, self.lfo_dots = [], [], []
+                self.level_poly = None
+                self.grain_items, self.lfo_dots = [], []
                 self.env_bar = self.env_bar_box = self.env_meter = self.env_meter_box = None
                 self.bottom_boxes = {}
             self._draw_top()
@@ -379,12 +398,11 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
             self._clear_canvas()
             self.tab_view = None
             self.mod_boxes = []
-            self.cols, self.grain_items = [], []
+            self.grain_items = []
             self.top_view = self.bottom_view = self.offset_view = None
             x0, y0, x1, y1 = self._area()
             c.create_rectangle(x0, y0, x1, y1, outline=DIM, tags="frame")
-            for i in range(NCOLS):
-                self.cols.append(c.create_line(0, 0, 0, 0, fill=LEVEL_COLOR, width=1, tags="level"))
+            self.level_poly = c.create_polygon(0, 0, 0, 0, fill=LEVEL_COLOR, outline="", tags="level")
             c.create_line(x1, y0, x1, y1, fill=HEAD_COLOR, width=2, tags="head")
             c.create_rectangle(0, 0, 0, 0, fill="#2b2b2b", outline="", tags="minoff")
             c.create_line(0, 0, 0, 0, fill=HEAD_COLOR, dash=(3, 3), tags="offset")
@@ -484,6 +502,8 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
             self.last_sample = now - ((now - self.last_sample) % step)
 
     def _draw_levels(self):
+        if self.level_poly is None:
+            return
         frozen = self._zval("freeze", 0) >= 0.5 or self._zval("freeze_amount", 0) >= 100
         x0, y0, x1, y1 = self._area()
         mid, half = (y0 + y1) / 2.0, (y1 - y0) / 2.0 - 2
@@ -494,13 +514,20 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
         if view == self._level_view:
             return
         self._level_view = view
-        c = self.widget_canvas
-        lw = max(1, int(w))
-        for i, item in enumerate(self.cols):
-            h = max(1.0, self.levels[i] ** 0.5 * half)   # square root: quiet input still shows
-            x = x0 + (i + 0.5) * w
-            self._coords(item, x, mid - h, x, mid + h)
-            self._configure(item, fill=col, width=lw)
+        pts = []
+        levels = self.levels
+        for i in range(NCOLS):
+            h = max(1.0, levels[i] ** 0.5 * half)   # square root: quiet input still shows
+            x = round(x0 + (i + 0.5) * w, 1)
+            pts.append(x)
+            pts.append(round(mid - h, 1))
+        for i in range(NCOLS - 1, -1, -1):
+            h = max(1.0, levels[i] ** 0.5 * half)
+            x = round(x0 + (i + 0.5) * w, 1)
+            pts.append(x)
+            pts.append(round(mid + h, 1))
+        self._coords(self.level_poly, *pts)
+        self._configure(self.level_poly, fill=col)
 
     def _draw_offset(self):
         s = self._stream()
@@ -552,37 +579,17 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
         shape = min(max(self._zval("shape", 0), 0), 1)
         buf = self._buffer_s()
         minoff = int(round(self._mon("min_offset", 0)))
-        stream = self._stream()
         sync = self._zval("sync", 0) >= 0.5
         bpm = int(round(self._mon("bpm", 120)))
         rdiv, odiv = int(round(self._mon("rate_div", -1))), int(round(self._mon("offset_div", -1)))
-        view = (self.width, self.height, shape, buf, minoff, stream, sync, bpm, rdiv, odiv, self._zval("length", 500))
-        if view == self.bottom_view:
-            return
-        self.bottom_view = view
-        c = self.widget_canvas
-        c.delete("bottom")
+        length_ms = max(10, self._zval("length", 500))
         fs = self._font_size()
         bfs = self._btn_font_size()
         bh = self._btn_h()
         y1 = max(self.height, 60) - 2
         y0 = y1 - bh
-        x = self._content_x()
-        avail = max(self.width, 80) - 2 - x
-        self.bottom_boxes = {}
-
-        def button(name, text, on, width):
-            nonlocal x
-            col = zynthian_gui_config.color_tx if on else zynthian_gui_config.color_tx_off
-            outline = FREEZE_COLOR if on else col
-            fill = FREEZE_COLOR if on else ""
-            tcol = "#000000" if on else col
-            c.create_rectangle(x, y0, x + width, y1, outline=outline, fill=fill, tags="bottom")
-            c.create_text(x + width / 2, (y0 + y1) / 2, text=text, font=self._fit_font(text, width - 8, bfs),
-                          fill=tcol, tags="bottom")
-            self.bottom_boxes[name] = (x, y0, x + width, y1)
-            x += width + 4
-
+        x_start = self._content_x()
+        avail = max(self.width, 80) - 2 - x_start
         gap_total = 4 * 4 + 4
         usable = max(avail - gap_total, 180)
         pm_w = max(36, min(bh, int(usable * 0.13)))
@@ -591,42 +598,76 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
         shp_w = int(rest * 0.56)
         sync_w = rest - shp_w
 
-        button("shape", "Shp %d%%" % round(shape * 100), False, shp_w)
-        sx0, sy0, sx1, sy1 = self.bottom_boxes["shape"]
-        # Separate thumbnail above the control: full button height remains available for its label.
-        pic_h = max(24, min(36, int(bh * 0.65)))
-        pic_bottom, pic_top = sy0 - 5, sy0 - 5 - pic_h
-        c.create_rectangle(sx0, pic_top, sx1, pic_bottom, outline=DIM, fill="#181818", tags="bottom")
-        length_ms = max(10, self._zval("length", 500))
-        taper = min(1, max(1.0 - 0.98 * shape, 2.0 / length_ms))
-        # Include the exact knees even at 100%, where a uniform miniature would miss them.
-        phases = sorted(set([i / 48.0 for i in range(49)] + [taper / 2, 1 - taper / 2]))
-        pts = []
-        for ph in phases:
-            edge = min(ph, 1.0 - ph)
-            amp = 0.5 - 0.5 * math.cos(math.pi * min(2 * edge / taper, 1))
-            pts += [sx0 + 4 + (sx1 - sx0 - 8) * ph, pic_bottom - 3 - amp * (pic_h - 6)]
-        c.create_line(*pts, fill=zynthian_gui_config.color_tx, width=2, tags="bottom")
-        button("buf-", "-", False, pm_w)
-        btext = "Buf %d s" % buf
-        c.create_text(x + buf_lbl_w / 2, (y0 + y1) / 2, text=btext,
-                      font=self._fit_font(btext, buf_lbl_w - 4, bfs),
-                      fill=zynthian_gui_config.color_tx, tags="bottom")
-        x += buf_lbl_w + 4
-        button("buf+", "+", False, pm_w)
-        x += 4
-        button("sync", "Sync %d" % bpm if sync else "Sync", sync, sync_w)
-        # over the buffer
-        ax0, ay0, ax1, _ = self._area()
-        small = (zynthian_gui_config.font_family, max(7, fs - 3))
-        info = []
-        if sync and 0 <= rdiv < len(DIV_NAMES) and 0 <= odiv < len(DIV_NAMES):
-            info.append("Rate %s · Offset %s" % (DIV_NAMES[rdiv], DIV_NAMES[odiv]))
-        if minoff > 0:
-            info.append("min Offset %d ms" % minoff)
-        if info:
-            c.create_text(ax0 + 6, ay0 + fs, text="   ".join(info), anchor="w", font=small,
-                          fill=zynthian_gui_config.color_tx_off, tags="bottom")
+        bar_view = (self.width, self.height, buf, sync, bpm)
+        if bar_view != self.bottom_view:
+            self.bottom_view = bar_view
+            x = x_start
+            self.bottom_boxes = {}
+
+            def button(name, text, on, width, draw_text=True):
+                nonlocal x
+                col = zynthian_gui_config.color_tx if on else zynthian_gui_config.color_tx_off
+                outline = FREEZE_COLOR if on else col
+                fill = FREEZE_COLOR if on else ""
+                tcol = "#000000" if on else col
+                self._item(("bot_rect", name), "rectangle", x, y0, x + width, y1,
+                           outline=outline, fill=fill, tags="bottom")
+                if draw_text:
+                    self._item(("bot_text", name), "text", x + width / 2, (y0 + y1) / 2,
+                               text=text, font=self._fit_font(text, width - 8, bfs),
+                               fill=tcol, tags="bottom")
+                self.bottom_boxes[name] = (x, y0, x + width, y1)
+                x += width + 4
+
+            button("shape", "", False, shp_w, draw_text=False)
+            sx0, sy0, sx1, _ = self.bottom_boxes["shape"]
+            pic_h = max(24, min(36, int(bh * 0.65)))
+            pic_bottom, pic_top = sy0 - 5, sy0 - 5 - pic_h
+            self._item("bot_shape_bg", "rectangle", sx0, pic_top, sx1, pic_bottom,
+                       outline=DIM, fill="#181818", tags="bottom")
+            button("buf-", "-", False, pm_w)
+            btext = "Buf %d s" % buf
+            self._item("bot_buf_lbl", "text", x + buf_lbl_w / 2, (y0 + y1) / 2, text=btext,
+                       font=self._fit_font(btext, buf_lbl_w - 4, bfs),
+                       fill=zynthian_gui_config.color_tx, tags="bottom")
+            x += buf_lbl_w + 4
+            button("buf+", "+", False, pm_w)
+            x += 4
+            button("sync", "Sync %d" % bpm if sync else "Sync", sync, sync_w)
+
+        shape_view = (self.width, self.height, round(shape, 3), round(length_ms, 1))
+        if shape_view != self._bottom_shape_view and "shape" in self.bottom_boxes:
+            self._bottom_shape_view = shape_view
+            sx0, sy0, sx1, sy1 = self.bottom_boxes["shape"]
+            stext = "Shp %d%%" % round(shape * 100)
+            self._item(("bot_text", "shape"), "text", (sx0 + sx1) / 2, (sy0 + sy1) / 2,
+                       text=stext, font=self._fit_font(stext, sx1 - sx0 - 8, bfs),
+                       fill=zynthian_gui_config.color_tx_off, tags="bottom")
+            pic_h = max(24, min(36, int(bh * 0.65)))
+            pic_bottom, pic_top = sy0 - 5, sy0 - 5 - pic_h
+            taper = min(1, max(1.0 - 0.98 * shape, 2.0 / length_ms))
+            # Include the exact knees even at 100%, where a uniform miniature would miss them.
+            phases = sorted(set([i / 48.0 for i in range(49)] + [taper / 2, 1 - taper / 2]))
+            pts = []
+            for ph in phases:
+                edge = min(ph, 1.0 - ph)
+                amp = 0.5 - 0.5 * math.cos(math.pi * min(2 * edge / taper, 1))
+                pts.append(round(sx0 + 4 + (sx1 - sx0 - 8) * ph, 1))
+                pts.append(round(pic_bottom - 3 - amp * (pic_h - 6), 1))
+            self._item("bot_shape_curve", "line", *pts, fill=zynthian_gui_config.color_tx, width=2, tags="bottom")
+
+        info_view = (self.width, self.height, sync, rdiv, odiv, minoff)
+        if info_view != self._bottom_info_view:
+            self._bottom_info_view = info_view
+            ax0, ay0, _, _ = self._area()
+            small = (zynthian_gui_config.font_family, max(7, fs - 3))
+            info = []
+            if sync and 0 <= rdiv < len(DIV_NAMES) and 0 <= odiv < len(DIV_NAMES):
+                info.append("Rate %s · Offset %s" % (DIV_NAMES[rdiv], DIV_NAMES[odiv]))
+            if minoff > 0:
+                info.append("min Offset %d ms" % minoff)
+            self._item("bot_info", "text", ax0 + 6, ay0 + fs, text="   ".join(info), anchor="w", font=small,
+                       fill=zynthian_gui_config.color_tx_off, state="normal" if info else "hidden", tags="bottom")
 
     # ---------- mod page ----------
     def _lfo_rate(self, l):
@@ -681,10 +722,13 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
         ph_h = (ly1 - ly0) / 2.0
         bh = min(self._btn_h(), max(28, int(ph_h * 0.28)))
         bfs = self._btn_font_size()
-        if view != self.mod_view:
-            self.mod_view = view
+        layout_key = (self.width, self.height, self.env_view)
+        if layout_key != self._mod_layout_key:
+            self._mod_layout_key = layout_key
             self._forget_mod_markers()
             c.delete("mod")
+            self._mod_items.clear()
+            self._mod_vals.clear()
             self.mod_boxes = []
             self.lfo_dots = []
             self.env_bar = self.env_bar_box = self.env_meter = self.env_meter_box = None
@@ -706,14 +750,13 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
                                                     outline="", fill=LFO_COLORS[2], tags="mod")
                 top = meter_y0 + meter_h + 6
                 row_h = (ly1 - top - 8) / 3
-                for e, label in enumerate(("Attack", "Release", "Sensitivity")):
+                for e in range(3):
                     box = (lx0 + 5, top + row_h * e, lx1 - 5, top + row_h * (e + 1) - 5)
                     c.create_rectangle(*box, outline=LFO_COLORS[2], fill="#202020", tags="mod")
-                    value = ("%+d dB" % round(env_values[e])) if e == 2 else ("%d ms" % round(env_values[e]))
-                    etext = label + "  " + value
-                    c.create_text((box[0] + box[2]) / 2, (box[1] + box[3]) / 2,
-                                  text=etext, font=self._fit_font(etext, box[2] - box[0] - 10, bfs),
-                                  fill=LFO_COLORS[2], tags="mod")
+                    self._mod_items[("env_p_txt", e)] = c.create_text(
+                        (box[0] + box[2]) / 2, (box[1] + box[3]) / 2,
+                        text="", fill=LFO_COLORS[2], tags="mod")
+                    self._mod_items[("env_p_w", e)] = box[2] - box[0] - 10
                     self.mod_boxes.append((*box, "env_param", e))
             else:
                 panel_w = lx1 - lx0 - 6
@@ -722,7 +765,6 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
                     py1 = py0 + ph_h - 6
                     col = LFO_COLORS[l]
                     c.create_rectangle(lx0, py0, lx1, py1, outline=DIM, tags="mod")
-                    sync_on = bool(lfos[l][5])
                     gap = 3
                     uw = max(panel_w - 3 * gap, 80)
                     w_sync = int(uw * 0.24)
@@ -731,76 +773,59 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
                     w_rate = uw - w_sync - w_pol - w_shp
                     bx = lx0 + 3
                     sync_box = (bx, py0 + 3, bx + w_sync, py0 + 3 + bh)
-                    stxt = "Sync" if sync_on else "Free"
-                    c.create_rectangle(*sync_box, outline=col, fill=col if sync_on else "", tags="mod")
-                    c.create_text((sync_box[0] + sync_box[2]) / 2, (sync_box[1] + sync_box[3]) / 2,
-                                  text=stxt, font=self._fit_font(stxt, w_sync - 4, bfs),
-                                  fill="#000000" if sync_on else col, tags="mod")
+                    self._mod_items[("lsync_r", l)] = c.create_rectangle(*sync_box, outline=col, fill="", tags="mod")
+                    self._mod_items[("lsync_t", l)] = c.create_text(
+                        (sync_box[0] + sync_box[2]) / 2, (sync_box[1] + sync_box[3]) / 2,
+                        text="", fill=col, tags="mod")
+                    self._mod_items[("lsync_w", l)] = w_sync - 4
                     self.mod_boxes.append((*sync_box, "lsync", l))
                     bx += w_sync + gap
-                    positive = bool(lfos[l][2])
                     pol_box = (bx, py0 + 3, bx + w_pol, py0 + 3 + bh)
-                    ptxt = "+" if positive else "−+"
-                    c.create_rectangle(*pol_box, outline=col, fill=(col if positive else ""), tags="mod")
-                    c.create_text((pol_box[0] + pol_box[2]) / 2, (pol_box[1] + pol_box[3]) / 2,
-                                  text=ptxt, font=self._fit_font(ptxt, w_pol - 4, bfs),
-                                  fill="#000000" if positive else col, tags="mod")
+                    self._mod_items[("lon_r", l)] = c.create_rectangle(*pol_box, outline=col, fill="", tags="mod")
+                    self._mod_items[("lon_t", l)] = c.create_text(
+                        (pol_box[0] + pol_box[2]) / 2, (pol_box[1] + pol_box[3]) / 2,
+                        text="", fill=col, tags="mod")
+                    self._mod_items[("lon_w", l)] = w_pol - 4
                     self.mod_boxes.append((*pol_box, "lon", l))
                     bx += w_pol + gap
                     shp_box = (bx, py0 + 3, bx + w_shp, py0 + 3 + bh)
-                    shptxt = LFO_SHAPES[lfos[l][1]]
                     c.create_rectangle(*shp_box, outline=col, tags="mod")
-                    c.create_text((shp_box[0] + shp_box[2]) / 2, (shp_box[1] + shp_box[3]) / 2,
-                                  text=shptxt, font=self._fit_font(shptxt, w_shp - 4, bfs), fill=col, tags="mod")
+                    self._mod_items[("lshp_t", l)] = c.create_text(
+                        (shp_box[0] + shp_box[2]) / 2, (shp_box[1] + shp_box[3]) / 2,
+                        text="", fill=col, tags="mod")
+                    self._mod_items[("lshp_w", l)] = w_shp - 4
                     self.mod_boxes.append((*shp_box, "lshape", l))
                     bx += w_shp + gap
-                    hz = lfos[l][0]
                     rate_box = (bx, py0 + 3, lx1 - 3, py0 + 3 + bh)
-                    rtxt = DIV_NAMES[lfos[l][6]] if sync_on else (("%.2f Hz" % hz) if hz < 10 else ("%.1f Hz" % hz))
                     c.create_rectangle(*rate_box, outline=col, fill="#202020", tags="mod")
-                    c.create_text((rate_box[0] + rate_box[2]) / 2, (rate_box[1] + rate_box[3]) / 2,
-                                  text=rtxt, font=self._fit_font(rtxt, w_rate - 4, bfs),
-                                  fill=zynthian_gui_config.color_tx, tags="mod")
+                    self._mod_items[("lrate_t", l)] = c.create_text(
+                        (rate_box[0] + rate_box[2]) / 2, (rate_box[1] + rate_box[3]) / 2,
+                        text="", fill=zynthian_gui_config.color_tx, tags="mod")
+                    self._mod_items[("lrate_w", l)] = w_rate - 4
                     self.mod_boxes.append((*rate_box, "lrate", l))
-                    # the shape
                     wy0, wy1 = py0 + bh + 8, py1 - bh - 8
-                    mid, amp = (wy0 + wy1) / 2.0, max((wy1 - wy0) / 2.0, 2.0)
-                    pts = []
-                    smooth = lfos[l][4] / 100.0
-                    follow = 1 - math.exp(-1 / (40 * 0.5 * smooth * smooth)) if smooth > 0 else 1
-                    sv = 0.0
-                    # Static preview only redrawn on parameter changes; warm up the filter first.
-                    for i in range(-160, 41):
-                        ph = (i % 40) / 40.0
-                        sv += follow * (self._shape_value(lfos[l][1], ph) - sv)
-                        if i < 0:
-                            continue
-                        shown = (sv + 1.0) * 0.5 if positive else sv
-                        y = wy1 - (wy1 - wy0) * shown if positive else mid - amp * shown
-                        pts += [lx0 + 8 + (lx1 - lx0 - 16) * i / 40.0, y]
-                    c.create_line(*pts, fill=col, width=2, tags="mod")
-                    zero_y = wy1 if positive else mid
-                    c.create_line(lx0 + 8, zero_y, lx1 - 8, zero_y, fill=DIM, dash=(2, 3), tags="mod")
+                    self._mod_items[("lwave", l)] = c.create_line(0, 0, 0, 0, fill=col, width=2, tags="mod")
+                    self._mod_items[("lzero", l)] = c.create_line(lx0 + 8, wy0, lx1 - 8, wy0, fill=DIM, dash=(2, 3), tags="mod")
                     self.lfo_dots.append(c.create_oval(0, 0, 0, 0, fill=col, outline="", tags="mod"))
                     ry0 = py1 - bh - 3
                     split_x = (lx0 + lx1) / 2
                     depth_box = (lx0 + 3, ry0, split_x - 2, py1 - 3)
-                    dtxt = "%d→Rate %+d%%" % (2 - l, lfos[l][3])
                     c.create_rectangle(*depth_box, outline=DIM, fill="#202020", tags="mod")
-                    c.create_text((depth_box[0] + depth_box[2]) / 2, (ry0 + py1 - 3) / 2,
-                                  text=dtxt, font=self._fit_font(dtxt, depth_box[2] - depth_box[0] - 6, bfs),
-                                  fill=col, tags="mod")
+                    self._mod_items[("lrmod_t", l)] = c.create_text(
+                        (depth_box[0] + depth_box[2]) / 2, (ry0 + py1 - 3) / 2,
+                        text="", fill=col, tags="mod")
+                    self._mod_items[("lrmod_w", l)] = depth_box[2] - depth_box[0] - 6
                     self.mod_boxes.append((*depth_box, "lrate_mod", l))
                     smooth_box = (split_x + 2, ry0, lx1 - 3, py1 - 3)
-                    smtxt = "Smooth %d%%" % lfos[l][4]
                     c.create_rectangle(*smooth_box, outline=DIM, fill="#202020", tags="mod")
-                    c.create_text((smooth_box[0] + smooth_box[2]) / 2, (ry0 + py1 - 3) / 2,
-                                  text=smtxt, font=self._fit_font(smtxt, smooth_box[2] - smooth_box[0] - 6, bfs),
-                                  fill=col, tags="mod")
+                    self._mod_items[("lsmooth_t", l)] = c.create_text(
+                        (smooth_box[0] + smooth_box[2]) / 2, (ry0 + py1 - 3) / 2,
+                        text="", fill=col, tags="mod")
+                    self._mod_items[("lsmooth_w", l)] = smooth_box[2] - smooth_box[0] - 6
                     self.mod_boxes.append((*smooth_box, "lsmooth", l))
             # depth grid of the selected stream
-            scol = STREAM_COLORS[s - 1]
-            c.create_text(gx0, gy0 + bh / 2, text="Stream %d" % s, anchor="w", font=font, fill=scol, tags="mod")
+            self._mod_items["stream_hdr"] = c.create_text(gx0, gy0 + bh / 2, text="", anchor="w", font=font,
+                                                          fill=STREAM_COLORS[0], tags="mod")
             hdr = gy0 + bh + 4
             row_w = (gx1 - gx0) * 0.18
             cw = (gx1 - gx0 - row_w) / len(MOD_DSTS)
@@ -823,18 +848,112 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
                 c.create_text(gx0 + (row_w - 2) / 2, cy0 + ch / 2, text=label, font=small,
                               justify="center", fill=LFO_COLORS[l], tags="mod")
                 for d in range(len(MOD_DSTS)):
-                    v = cells[l * len(MOD_DSTS) + d]
                     x0 = gx0 + row_w + cw * d + 2
-                    k = abs(v) / 100.0
-                    base = (77, 171, 247) if v > 0 else (255, 146, 43)
-                    fill = "#%02x%02x%02x" % tuple(int(32 + (b - 32) * k) for b in base) if v else "#202020"
-                    c.create_rectangle(x0, cy0 + 2, x0 + cw - 4, cy0 + ch - 2, outline=DIM, fill=fill, tags="mod")
-                    c.create_text(x0 + (cw - 4) / 2, cy0 + ch / 2, text=("%+d" % v) if v else "0", font=matrix_value,
-                                  fill=("#000000" if k > 0.6 else zynthian_gui_config.color_tx), tags="mod")
+                    self._mod_items[("cell_r", l, d)] = c.create_rectangle(
+                        x0, cy0 + 2, x0 + cw - 4, cy0 + ch - 2, outline=DIM, fill="#202020", tags="mod")
+                    self._mod_items[("cell_t", l, d)] = c.create_text(
+                        x0 + (cw - 4) / 2, cy0 + ch / 2, text="0", font=matrix_value,
+                        fill=zynthian_gui_config.color_tx, tags="mod")
                     self.mod_boxes.append((x0, cy0 + 2, x0 + cw - 4, cy0 + ch - 2, "cell", (l, d)))
-            c.create_text(gx0, gy1 - hint_h / 2, anchor="w", font=small, fill=zynthian_gui_config.color_tx_off,
-                          text="100: Pitch ±%d st%s · Offset/Length ×4\nLevel: to silence · Env = input level" %
-                               (24 if quantized else 2, " (Q)" if quantized else ""), tags="mod")
+            self._mod_items["hint"] = c.create_text(gx0, gy1 - hint_h / 2, anchor="w", font=small,
+                                                    fill=zynthian_gui_config.color_tx_off, text="", tags="mod")
+        if view != self.mod_view:
+            self.mod_view = view
+            mv = self._mod_vals
+            if self.env_view:
+                for e, label in enumerate(("Attack", "Release", "Sensitivity")):
+                    rv = round(env_values[e])
+                    if mv.get(("env_p", e)) != rv:
+                        mv[("env_p", e)] = rv
+                        value = ("%+d dB" % rv) if e == 2 else ("%d ms" % rv)
+                        etext = label + "  " + value
+                        c.itemconfig(self._mod_items[("env_p_txt", e)], text=etext,
+                                     font=self._fit_font(etext, self._mod_items[("env_p_w", e)], bfs))
+            else:
+                for l in range(2):
+                    col = LFO_COLORS[l]
+                    sync_on = bool(lfos[l][5])
+                    if mv.get(("lsync", l)) != sync_on:
+                        mv[("lsync", l)] = sync_on
+                        stxt = "Sync" if sync_on else "Free"
+                        c.itemconfig(self._mod_items[("lsync_r", l)], fill=col if sync_on else "")
+                        c.itemconfig(self._mod_items[("lsync_t", l)], text=stxt,
+                                     font=self._fit_font(stxt, self._mod_items[("lsync_w", l)], bfs),
+                                     fill="#000000" if sync_on else col)
+                    positive = bool(lfos[l][2])
+                    if mv.get(("lon", l)) != positive:
+                        mv[("lon", l)] = positive
+                        ptxt = "+" if positive else "−+"
+                        c.itemconfig(self._mod_items[("lon_r", l)], fill=col if positive else "")
+                        c.itemconfig(self._mod_items[("lon_t", l)], text=ptxt,
+                                     font=self._fit_font(ptxt, self._mod_items[("lon_w", l)], bfs),
+                                     fill="#000000" if positive else col)
+                    shp = lfos[l][1]
+                    if mv.get(("lshp", l)) != shp:
+                        mv[("lshp", l)] = shp
+                        shptxt = LFO_SHAPES[shp]
+                        c.itemconfig(self._mod_items[("lshp_t", l)], text=shptxt,
+                                     font=self._fit_font(shptxt, self._mod_items[("lshp_w", l)], bfs))
+                    hz = lfos[l][0]
+                    rate_val = (sync_on, lfos[l][6] if sync_on else hz)
+                    if mv.get(("lrate", l)) != rate_val:
+                        mv[("lrate", l)] = rate_val
+                        rtxt = DIV_NAMES[lfos[l][6]] if sync_on else (("%.2f Hz" % hz) if hz < 10 else ("%.1f Hz" % hz))
+                        c.itemconfig(self._mod_items[("lrate_t", l)], text=rtxt,
+                                     font=self._fit_font(rtxt, self._mod_items[("lrate_w", l)], bfs))
+                    wave_val = (shp, positive, lfos[l][4])
+                    if mv.get(("lwave", l)) != wave_val:
+                        mv[("lwave", l)] = wave_val
+                        py0 = ly0 + l * ph_h
+                        py1 = py0 + ph_h - 6
+                        wy0, wy1 = py0 + bh + 8, py1 - bh - 8
+                        mid, amp = (wy0 + wy1) / 2.0, max((wy1 - wy0) / 2.0, 2.0)
+                        pts = []
+                        smooth = lfos[l][4] / 100.0
+                        follow = 1 - math.exp(-1 / (40 * 0.5 * smooth * smooth)) if smooth > 0 else 1
+                        sv = 0.0
+                        for i in range(-160, 41):
+                            ph = (i % 40) / 40.0
+                            sv += follow * (self._shape_value(shp, ph) - sv)
+                            if i < 0:
+                                continue
+                            shown = (sv + 1.0) * 0.5 if positive else sv
+                            y = wy1 - (wy1 - wy0) * shown if positive else mid - amp * shown
+                            pts += [round(lx0 + 8 + (lx1 - lx0 - 16) * i / 40.0, 1), round(y, 1)]
+                        c.coords(self._mod_items[("lwave", l)], *pts)
+                        zero_y = wy1 if positive else mid
+                        c.coords(self._mod_items[("lzero", l)], lx0 + 8, zero_y, lx1 - 8, zero_y)
+                    rmod = lfos[l][3]
+                    if mv.get(("lrmod", l)) != rmod:
+                        mv[("lrmod", l)] = rmod
+                        dtxt = "%d→Rate %+d%%" % (2 - l, rmod)
+                        c.itemconfig(self._mod_items[("lrmod_t", l)], text=dtxt,
+                                     font=self._fit_font(dtxt, self._mod_items[("lrmod_w", l)], bfs))
+                    sm = lfos[l][4]
+                    if mv.get(("lsmooth", l)) != sm:
+                        mv[("lsmooth", l)] = sm
+                        smtxt = "Smooth %d%%" % sm
+                        c.itemconfig(self._mod_items[("lsmooth_t", l)], text=smtxt,
+                                     font=self._fit_font(smtxt, self._mod_items[("lsmooth_w", l)], bfs))
+            if mv.get("stream_hdr") != s:
+                mv["stream_hdr"] = s
+                c.itemconfig(self._mod_items["stream_hdr"], text="Stream %d" % s, fill=STREAM_COLORS[s - 1])
+            for l in range(3):
+                for d in range(len(MOD_DSTS)):
+                    v = cells[l * len(MOD_DSTS) + d]
+                    if mv.get(("cell", l, d)) != v:
+                        mv[("cell", l, d)] = v
+                        k = abs(v) / 100.0
+                        base = (77, 171, 247) if v > 0 else (255, 146, 43)
+                        fill = "#%02x%02x%02x" % tuple(int(32 + (b - 32) * k) for b in base) if v else "#202020"
+                        c.itemconfig(self._mod_items[("cell_r", l, d)], fill=fill)
+                        c.itemconfig(self._mod_items[("cell_t", l, d)], text=("%+d" % v) if v else "0",
+                                     fill=("#000000" if k > 0.6 else zynthian_gui_config.color_tx))
+            if mv.get("hint") != quantized:
+                mv["hint"] = quantized
+                c.itemconfig(self._mod_items["hint"],
+                             text="100: Pitch ±%d st%s · Offset/Length ×4\nLevel: to silence · Env = input level" %
+                                  (24 if quantized else 2, " (Q)" if quantized else ""))
         # dots: the LFOs now (x: phase is not known, so the dot sits in the middle; y: the value)
         for l, dot in enumerate(self.lfo_dots):
             py0 = ly0 + l * ph_h
@@ -906,8 +1025,11 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
 
     def _on_press(self, event):
         self.drag = None
+        self._pending_drag = None
+        self._last_drag_ts = 0.0
         self.freeze_slid = False
-        self.press = (self._hit(event), time.monotonic())
+        now = time.monotonic()
+        self.press = (self._hit(event), now)
         target = self._drag_target(self.press[0]) if self.press[0] else None
         if not target:
             return
@@ -916,23 +1038,22 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
             self.drag = (sym, self._zval(sym, reset), event.x, kind)
             self.last_tap = (None, 0.0)
             return
-        now = time.monotonic()
         if self.last_tap[0] == sym and now - self.last_tap[1] < DOUBLE_TAP:
             self._zset(sym, reset)
+            self._last_param_ts = now
             self.press = None
             self.last_tap = (None, 0.0)
-            self.bottom_view = self.mod_view = None
             self.refresh_gui(sample_telemetry=False)
             return
         self.last_tap = (sym, now)
         start = event.y if kind in ("cell", "rate", "env_time", "env_sens", "note") else event.x
         self.drag = (sym, self._zval(sym, reset), start, kind)
 
-    def _on_motion(self, event):
+    def _apply_drag(self, x, y):
         if not self.drag:
             return
         sym, v0, start, kind = self.drag
-        delta = start - event.y if kind in ("cell", "rate", "env_time", "env_sens", "note") else event.x - start  # up / right: more
+        delta = start - y if kind in ("cell", "rate", "env_time", "env_sens", "note") else x - start  # up / right: more
         if kind in ("cell", "depth"):
             v = int(min(max(round(v0 + delta * CELL_PER_PX), -100), 100))
         elif kind == "note":
@@ -956,17 +1077,32 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
             v = round(v, 2 if v < 10 else 1)
         if self._zset(sym, v):
             if kind == "freeze_value":
-                self.top_view = None
                 self._draw_top()
             elif kind == "shape_value":
-                self.bottom_view = None
                 self._draw_bottom()
             else:
-                self.mod_view = None
                 self._draw_mod()
 
+    def _on_motion(self, event):
+        if not self.drag:
+            return
+        now = time.monotonic()
+        if (now - self._last_drag_ts) < DRAG_INTERVAL:
+            self._pending_drag = (event.x, event.y)
+            return
+        self._last_drag_ts = now
+        self._last_param_ts = now
+        self._pending_drag = None
+        self._apply_drag(event.x, event.y)
+
     def _on_release(self, event):
+        if self._pending_drag is not None:
+            px, py = self._pending_drag
+            self._pending_drag = None
+            if self.drag:
+                self._apply_drag(px, py)
         if not self.press:
+            self.drag = None
             return
         what, t0 = self.press
         self.press = None
@@ -976,6 +1112,7 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
             return
         if not what or what != self._hit(event):
             return
+        self._last_param_ts = time.monotonic()
         name, i = what
         if name == "tab":
             if i + 1 == self._stream():
@@ -990,13 +1127,10 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
         elif name == "lsync":
             sym = "lfo%d_sync" % (i + 1)
             self._zset(sym, 0 if self._zval(sym, 0) >= 0.5 else 1)
-            self.mod_view = None
         elif name == "env_view":
             self.env_view = not self.env_view
-            self.mod_view = None
         elif name == "lshape":
             self._zset("lfo%d_shape" % (i + 1), (self._lfo_shape(i) + 1) % len(LFO_SHAPES))
-            self.mod_view = None
         elif name == "freeze":
             if time.monotonic() - t0 >= LONG_PRESS and self._zval("freeze_amount", 0) > 0:
                 self._zset("freeze_amount", 0)
@@ -1010,5 +1144,9 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
         elif name in ("buf-", "buf+"):
             b = self._buffer_s() + (1 if name == "buf+" else -1)
             self._zset("buffer", min(max(b, BUFFER_MIN), BUFFER_MAX))
-        self.top_view = self.bottom_view = None
         self.refresh_gui(sample_telemetry=False)
+
+    def _on_unmap(self, event=None):
+        self._pending_drag = None
+        self.drag = None
+        self.press = None
