@@ -31,6 +31,7 @@ class Canvas:
 
     def create_rectangle(self, *c, **k): return self._new("rect", c, k)
     def create_line(self, *c, **k): return self._new("line", c, k)
+    def create_polygon(self, *c, **k): return self._new("poly", c, k)
     def create_text(self, *c, **k): return self._new("text", c, k)
     def create_oval(self, *c, **k): return self._new("oval", c, k)
 

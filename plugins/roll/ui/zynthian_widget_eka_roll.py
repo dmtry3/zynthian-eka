@@ -17,6 +17,7 @@ MULTI_INSTANCE = True
 REFRESH_SEC = 0.10
 KNOB_ACTIVE_HOLD_SEC = 0.30
 KNOB_MONITOR_SEC = 0.25
+DRAG_INTERVAL = 0.033
 TRANSFER_MONITOR_SEC = 0.025
 
 STATES = ["EMPTY", "ARM REC", "REC", "STOPPING", "PLAY", "OVERDUB", "STOP", "ARM PLAY"]
@@ -310,6 +311,9 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
         self.widget_canvas.bind("<ButtonPress-1>", self._on_click)
         self.widget_canvas.bind("<B1-Motion>", self._on_drag)
         self.widget_canvas.bind("<ButtonRelease-1>", self._on_release)
+        self.widget_canvas.bind("<Unmap>", self._on_unmap)
+        self._last_drag_ts = 0.0
+        self._pending_drag_x = None
         self.last_msg = None
         self.toast = ""
         self.toast_until = 0.0
@@ -827,26 +831,49 @@ class zynthian_widget_eka_roll(zynthian_widget_base.zynthian_widget_base):
                     self.last_click = now
                     self._ui_put(nadd=cell)
 
-    def _on_drag(self, event):
-        if not self.shown: return
+    def _apply_drag_x(self, x):
         if self.trim_drag and self.trim_geo:
             old = (self.trim_a, self.trim_b)
-            self._trim_pick(self.trim_drag, event.x)
+            self._trim_pick(self.trim_drag, x)
             if (self.trim_a, self.trim_b) != old:
                 self._render()
         elif self.shift_drag and self.shift_geo:
             i = self.shift_i
-            self._shift_pick(event.x)
+            self._shift_pick(x)
             if i != self.shift_i:
                 self._render()
         elif self.swing_drag and self.swing_geo:
             old = self.qswing
-            self._swing_pick(event.x)
+            self._swing_pick(x)
             if old != self.qswing:
                 self._render()
 
+    def _on_drag(self, event):
+        if not self.shown: return
+        zc = getattr(self, "zyngui_control", None)
+        if zc is not None and not getattr(zc, "shown", True): return
+        if not (self.trim_drag or self.shift_drag or self.swing_drag): return
+        now = time.monotonic()
+        if (now - self._last_drag_ts) < DRAG_INTERVAL:
+            self._pending_drag_x = event.x
+            return
+        self._last_drag_ts = now
+        self._last_param_ts = now
+        self._pending_drag_x = None
+        self._apply_drag_x(event.x)
+
+    def _on_unmap(self, event=None):
+        self._pending_drag_x = None
+        self.trim_drag = None
+        self.shift_drag = False
+        self.swing_drag = False
+
     def _on_release(self, event):
         if not self.shown: return
+        if self._pending_drag_x is not None:
+            px = self._pending_drag_x
+            self._pending_drag_x = None
+            self._apply_drag_x(px)
         self.trim_drag = None
         self.shift_drag = False
         self.swing_drag = False

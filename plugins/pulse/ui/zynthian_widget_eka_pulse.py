@@ -17,6 +17,7 @@ MULTI_INSTANCE = True
 REFRESH_SEC = 0.10           # s (10 Hz normal Jalv monitor poll)
 KNOB_ACTIVE_HOLD_SEC = 0.30  # s (hold IPC backoff after last controller change)
 KNOB_MONITOR_SEC = 0.25      # s (4 Hz monitor poll while encoders are turning)
+DRAG_INTERVAL = 0.033        # s (~30 Hz touch-drag IPC/redraw cap)
 PEAK_PERIOD = 0.064          # s (peak history sampling interval)
 CURVE_PERIOD = 0.15      # s (curve overlay throttle)
 LONG_PRESS = 0.6         # s (toggle slot ON/OFF)
@@ -202,7 +203,7 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
         self.flow_duck_box = None
         self.flow_meter_box = None
 
-        self.hist_items = []
+        self.hist_poly = None
         self.bar_items = []
         self.bar_bg_items = []
         self.shape_rect_items = []
@@ -241,6 +242,8 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
         self.press = None                 # (kind, arg, t0, x0, y0)
         self.dragging_steps = False
         self.dragging_flow = None         # "xover" | "thresh" | None
+        self._last_drag_ts = 0.0
+        self._pending_drag = None
 
         self.sync_pending = True
         self.last_slot = None
@@ -258,6 +261,7 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
         self.widget_canvas.bind("<ButtonPress-1>", self._on_press)
         self.widget_canvas.bind("<B1-Motion>", self._on_motion)
         self.widget_canvas.bind("<ButtonRelease-1>", self._on_release)
+        self.widget_canvas.bind("<Unmap>", self._on_unmap)
 
     def _coords(self, item, *coords):
         if self._item_coords.get(item) != coords:
@@ -615,7 +619,7 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
         self.pad_rect_items = []
         self.xy_box = None
         self.xy_dot_item = self.xy_hline = self.xy_vline = self.xy_txt_item = None
-        self.hist_items = []
+        self.hist_poly = None
         self.bar_items = []
         self.bar_bg_items = []
         self.shape_rect_items = []
@@ -666,8 +670,7 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
             for frac in (0.25, 0.5, 0.75):
                 gy = y1 - (y1 - y0) * frac
                 c.create_line(x0 + 1, gy, x1 - 1, gy, fill=GRID_COLOR, tags="steps_bg")
-            for _ in range(NCOLS):
-                self.hist_items.append(c.create_line(0, 0, 0, 0, fill=LEVEL_COLOR, width=2, tags="hist"))
+            self.hist_poly = c.create_polygon(0, 0, 0, 0, fill=LEVEL_COLOR, outline="", tags="hist")
             for _ in range(MAX_STEPS):
                 self.bar_bg_items.append(c.create_rectangle(0, 0, 0, 0, fill="", outline="#2c323b", state="hidden", tags="bars"))
                 self.bar_items.append(c.create_rectangle(0, 0, 0, 0, fill=SLOT_INFO[3][1], outline="", state="hidden", tags="bars"))
@@ -976,15 +979,19 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
         w = max(x1 - x0, 16)
         h = max(y1 - y0, 16)
 
-        # 1. Input level silhouette; unchanged samples need no geometry work.
+        # 1. Input level silhouette; single polygon, unchanged samples need no geometry work.
         history_view = tuple(self.levels_hist)
-        if history_view != self._history_view:
+        if history_view != self._history_view and self.hist_poly is not None:
             self._history_view = history_view
             step_x = w / float(NCOLS)
+            base_y = round(y1 - 1, 1)
+            pts = [round(x0 + 0.5 * step_x, 1), base_y]
             for i, pk in enumerate(self.levels_hist):
-                lx = x0 + (i + 0.5) * step_x
-                lh = pk * (h - 4)
-                self._coords(self.hist_items[i], lx, y1 - 1, lx, y1 - 1 - lh)
+                lx = round(x0 + (i + 0.5) * step_x, 1)
+                pts.append(lx)
+                pts.append(round(base_y - pk * (h - 4), 1))
+            pts.extend([round(x0 + (NCOLS - 0.5) * step_x, 1), base_y])
+            self._coords(self.hist_poly, *pts)
 
         # 2. Step bars + shape/chop row (prefer live monitors unless user just edited steps locally)
         now = time.monotonic()
@@ -1411,19 +1418,42 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
                     self._apply_flow_drag(x, y)
                     return
 
+    def _apply_drag(self, x, y):
+        if self.dragging_steps:
+            self._apply_step_touch(x, y)
+        elif self.dragging_flow:
+            self._apply_flow_drag(x, y)
+        elif self.dragging_xy:
+            self._apply_xy_drag(x, y)
+
     def _on_motion(self, event):
         if not self.shown or not self.zyngui_control.shown:
             return
-        if self.dragging_steps:
-            self._apply_step_touch(event.x, event.y)
-        elif self.dragging_flow:
-            self._apply_flow_drag(event.x, event.y)
-        elif self.dragging_xy:
-            self._apply_xy_drag(event.x, event.y)
+        if not (self.dragging_steps or self.dragging_flow or self.dragging_xy):
+            return
+        now = time.monotonic()
+        if (now - self._last_drag_ts) < DRAG_INTERVAL:
+            self._pending_drag = (event.x, event.y)
+            return
+        self._last_drag_ts = now
+        self._last_param_ts = now
+        self._pending_drag = None
+        self._apply_drag(event.x, event.y)
+
+    def _on_unmap(self, event=None):
+        self._pending_drag = None
+        self.dragging_steps = False
+        self.dragging_flow = None
+        self.dragging_xy = False
+        self.press = None
 
     def _on_release(self, event):
         if not self.shown or not self.zyngui_control.shown:
             return
+        if self._pending_drag is not None:
+            px, py = self._pending_drag
+            self._pending_drag = None
+            self._apply_drag(px, py)
         if self.dragging_steps:
             self.dragging_steps = False
             return

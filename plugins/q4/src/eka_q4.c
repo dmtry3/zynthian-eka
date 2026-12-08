@@ -118,7 +118,7 @@ static LV2_Handle instantiate(const LV2_Descriptor *descriptor,
     if (!self) return NULL;
     q4_params_default(&self->params);
     q4_core_init(&self->core, rate);
-    long interval = lround(rate * 0.04);
+    long interval = lround(rate * 0.08);
     self->meter_interval = (interval > 1) ? (uint32_t)interval : 1u;
     self->meter_published = 0;
     reset_meter_accum(self);

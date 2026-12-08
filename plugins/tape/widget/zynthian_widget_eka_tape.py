@@ -24,6 +24,7 @@ MONITOR_REFRESH_SEC = 0.10
 KNOB_ACTIVE_HOLD_SEC = 0.30
 KNOB_MONITOR_SEC = 0.25
 PEAK_FAST_MONITOR_SEC = 0.025
+DRAG_INTERVAL = 0.033
 
 # ---------- палитра (цвета состояний из ТЗ, оттенки как у Aeros) ----------
 BG = "#000000"
@@ -406,8 +407,11 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
         self.widget_canvas.bind("<ButtonPress-1>", self._on_press)
         self.widget_canvas.bind("<B1-Motion>", self._on_motion)
         self.widget_canvas.bind("<ButtonRelease-1>", self._on_release)
+        self.widget_canvas.bind("<Unmap>", self._on_unmap)
         self.cv = _Frame(self.widget_canvas)  # всё рисование — через него
         self.drag = None          # (вид, символ, прямоугольник) пока палец на фейдере или панораме
+        self._last_drag_ts = 0.0
+        self._pending_drag = None
         self._block_release = False  # гасить всплытие release в Zynthian после drag/sdrag
         self.speed_slot = None    # открыт экран Speed этой дорожки (0..5)
         self.trim_slot = None     # открыт экран Trim (начало/конец лупа) этой дорожки (0..5)
@@ -1008,13 +1012,7 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
         else:
             self.grid_confirm = (sym, k, now + GRID_CONFIRM_S)
 
-    def _on_motion(self, event):
-        if not self.shown:
-            return
-        if self.track_hold:
-            if math.hypot(event.x - self.track_hold["x"], event.y - self.track_hold["y"]) > 20:
-                self._cancel_track_hold()
-            return
+    def _apply_drag_event(self, event):
         d = self.sdrag
         if d:
             dx, dy = event.x - d["x"], event.y - d["y"]
@@ -1035,9 +1033,40 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
             self._draw()
             return "break"
 
+    def _on_motion(self, event):
+        if not self.shown:
+            return
+        zc = getattr(self, "zyngui_control", None)
+        if zc is not None and not getattr(zc, "shown", True):
+            return
+        if self.track_hold:
+            if math.hypot(event.x - self.track_hold["x"], event.y - self.track_hold["y"]) > 20:
+                self._cancel_track_hold()
+            return
+        if not (self.sdrag or self.drag):
+            return
+        now = time.monotonic()
+        if (now - self._last_drag_ts) < DRAG_INTERVAL:
+            self._pending_drag = event
+            return "break"
+        self._last_drag_ts = now
+        self._last_param_ts = now
+        self._pending_drag = None
+        return self._apply_drag_event(event)
+
+    def _on_unmap(self, event=None):
+        self._pending_drag = None
+        self.drag = None
+        self.sdrag = None
+
     def _on_release(self, event):
         if not self.shown:
             return
+        if self._pending_drag is not None:
+            pev = self._pending_drag
+            self._pending_drag = None
+            if self.sdrag or self.drag:
+                self._apply_drag_event(pev)
         if self.track_hold:
             th = self.track_hold
             self._cancel_track_hold()

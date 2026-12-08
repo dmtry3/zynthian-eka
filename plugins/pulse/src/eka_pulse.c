@@ -603,6 +603,7 @@ static void read_scenes(Plugin* P) {
 
 static void run(LV2_Handle h, uint32_t n) {
   Plugin* P = (Plugin*)h;
+  int prev_rolling = P->rolling;
   read_events(P);
   read_scenes(P);
   read_faces(P);
@@ -630,6 +631,7 @@ static void run(LV2_Handle h, uint32_t n) {
     write_state_port(P, P_CUR_LVL0 + k, P->q[q_slot_idx(P->sel, Q_SLOT_LVL + k)]);
     write_state_port(P, P_CUR_SHP0 + k, P->q[q_slot_idx(P->sel, Q_SLOT_SHP + k)]);
   }
+  write_state_port(P, P_BPM, quantize_tenth(P->fx.bpm));
   P->state_published = 1;
 
   if (P->fx.in_peak  > P->acc_peak)     P->acc_peak     = P->fx.in_peak;
@@ -637,11 +639,10 @@ static void run(LV2_Handle h, uint32_t n) {
   if (P->fx.lim_gr   > P->acc_lim_gr)   P->acc_lim_gr   = P->fx.lim_gr;
   P->meter_frames += n;
 
-  if (!P->meter_published || P->meter_frames >= P->meter_interval) {
+  if (!P->meter_published || P->rolling != prev_rolling || P->meter_frames >= P->meter_interval) {
     write_meter_port(P, P_PEAK,     quantize_norm(P->acc_peak));
     write_meter_port(P, P_OUT_PEAK, quantize_norm(P->acc_out_peak));
     write_meter_port(P, P_LIM_GR,   quantize_norm(P->acc_lim_gr));
-    write_meter_port(P, P_BPM,      quantize_tenth(P->fx.bpm));
     for (int s = 0; s < PX_SLOTS; s++) {
       write_meter_port(P, P_PHASE0 + s, quantize_norm(P->fx.st[s].phase));
       write_meter_port(P, P_VAL0 + s,   quantize_norm(P->fx.st[s].curve_smooth));

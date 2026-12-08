@@ -137,6 +137,7 @@ CURVE_PERIOD = 0.15              # s: curves redrawn at most this often
 REFRESH_SEC = 0.10               # s: normal Jalv monitor poll (~10 Hz)
 KNOB_ACTIVE_HOLD_SEC = 0.30      # s: keep reduced monitor poll rate after a parameter change
 KNOB_MONITOR_SEC = 0.25          # s: monitor poll while encoders are moving (~4 Hz)
+DRAG_INTERVAL = 0.033            # s: ~30 Hz touch-drag IPC/redraw cap
 METER_DB = 48.0                  # the meter shows -48..0 dB
 NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 MOD_SHAPES = ["Triangle", "Sine", "Saw", "Square"]   # Mod Shape knob, as FC_MOD_* in fold_core.h
@@ -756,8 +757,11 @@ class zynthian_widget_eka_fold(zynthian_widget_base.zynthian_widget_base):
         self.widget_canvas.bind("<ButtonPress-1>", self._on_press)
         self.widget_canvas.bind("<B1-Motion>", self._on_motion)
         self.widget_canvas.bind("<ButtonRelease-1>", self._on_release)
+        self.widget_canvas.bind("<Unmap>", self._on_unmap)
         self.drag = None             # (symbol, start value, start y, min, max, px per step) on a value box
         self.hdrag = None            # the same with x, on a slider (Delay tab)
+        self._last_drag_ts = 0.0
+        self._pending_drag = None
         self.last_tap = (None, 0.0)  # (symbol, time) for a double tap
         self.mx_sel = None           # Matrix: the cell touched last (si, di)
         self._last_monitor_ts = 0.0
@@ -1204,12 +1208,10 @@ class zynthian_widget_eka_fold(zynthian_widget_base.zynthian_widget_base):
                     self.drag = (sym, int(round(self._zval(sym, 0))), event.y, lo, hi, px)
                     return
 
-    def _on_motion(self, event):
-        if not self.shown or not self.zyngui_control.shown:
-            return
+    def _apply_drag(self, x, y):
         if self.hdrag:                                  # a slider: left / right
             sym, start, x0, lo, hi, px = self.hdrag
-            value = max(lo, min(hi, start + int((event.x - x0) / px)))
+            value = max(lo, min(hi, start + int((x - x0) / px)))
             if value != int(round(self._zval(sym, start))):
                 self._zset(sym, value)
                 self.dl_view = None
@@ -1219,16 +1221,39 @@ class zynthian_widget_eka_fold(zynthian_widget_base.zynthian_widget_base):
         if not self.drag:
             return
         sym, start, y0, lo, hi, px = self.drag
-        value = max(lo, min(hi, start + int((y0 - event.y) / px)))
+        value = max(lo, min(hi, start + int((y0 - y) / px)))
         if value != int(round(self._zval(sym, 0))):
             self._zset(sym, value)
             self.env_view = self.tiles_view = self.notes_view = self.dl_view = None
             self.dl_drawn = 0.0
             self.refresh_gui()
 
+    def _on_motion(self, event):
+        if not self.shown or not self.zyngui_control.shown:
+            return
+        if not (self.hdrag or self.drag):
+            return
+        now = time.monotonic()
+        if (now - self._last_drag_ts) < DRAG_INTERVAL:
+            self._pending_drag = (event.x, event.y)
+            return
+        self._last_drag_ts = now
+        self._last_param_ts = now
+        self._pending_drag = None
+        self._apply_drag(event.x, event.y)
+
+    def _on_unmap(self, event=None):
+        self._pending_drag = None
+        self.drag = None
+        self.hdrag = None
+
     def _on_release(self, event):
         if not self.shown or not self.zyngui_control.shown:
             return
+        if self._pending_drag is not None:
+            px, py = self._pending_drag
+            self._pending_drag = None
+            self._apply_drag(px, py)
         self.drag = None
         self.hdrag = None
 

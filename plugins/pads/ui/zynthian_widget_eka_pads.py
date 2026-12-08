@@ -346,6 +346,8 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         self._wave_poly_cache = None
         self._has_steps_cache = None
         self._last_drag_draw = 0.0
+        self._last_drag_ts = 0.0
+        self._pending_drag = None
 
         self.widget_canvas = tkinter.Canvas(
             self, highlightthickness=0, relief="flat",
@@ -356,6 +358,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         self.widget_canvas.bind("<ButtonPress-1>", self._on_press)
         self.widget_canvas.bind("<B1-Motion>", self._on_motion)
         self.widget_canvas.bind("<ButtonRelease-1>", self._on_release)
+        self.widget_canvas.bind("<Unmap>", self._on_unmap)
 
     def _cancel_all_holds(self):
         self._cancel_choke_hold()
@@ -5229,7 +5232,27 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         self._last_drag_draw = now
         self.refresh_gui()
 
+    def _on_unmap(self, event=None):
+        self._pending_drag = None
+        self.drag_info = None
+        self._cancel_all_holds()
+
     def _on_motion(self, event):
+        if not self.drag_info or event is None:
+            return
+        kind = self.drag_info[0]
+        if kind not in ("step_hold", "wave_hold", "choke_hold",
+                        "perf_fx_hold", "perf_break_hold", "perf_throw_hold"):
+            now = time.monotonic()
+            if (now - self._last_drag_ts) < 0.033:
+                self._pending_drag = event
+                return
+            self._last_drag_ts = now
+            self._last_param_ts = now
+            self._pending_drag = None
+        self._apply_motion(event)
+
+    def _apply_motion(self, event):
         if not self.drag_info or event is None:
             return
         kind, arg, y0, start_val = self.drag_info
@@ -5531,6 +5554,13 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                 self._refresh_drag()
 
     def _on_release(self, event):
+        if self._pending_drag is not None:
+            pev = self._pending_drag
+            self._pending_drag = None
+            if self.drag_info:
+                self._apply_motion(pev)
+                self._last_drag_draw = 0.0
+                self.refresh_gui()
         self._cancel_step_hold()
         self._cancel_wave_hold()
         self._cancel_choke_hold()

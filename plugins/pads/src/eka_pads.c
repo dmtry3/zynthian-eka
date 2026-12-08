@@ -1590,7 +1590,7 @@ static LV2_Handle instantiate(const LV2_Descriptor* d, double sr, const char* bu
   P->view_dirty = 1;
   P->restore_guard_samples = (uint32_t)(sr * 1.5);
   P->prev_perf_reso = 20.0f;
-  long interval = lround(sr * 0.04);
+  long interval = lround(sr * 0.08);
   P->meter_interval = (interval > 1) ? (uint32_t)interval : 1u;
   P->live_published = 0;
   P->meter_published = 0;

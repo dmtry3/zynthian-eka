@@ -50,6 +50,7 @@ MULTI_INSTANCE = True
 REFRESH_SEC = 0.10
 KNOB_ACTIVE_HOLD_SEC = 0.30
 KNOB_MONITOR_SEC = 0.25
+DRAG_INTERVAL = 0.033
 WAVE_POLL_SEC = 0.025
 
 NPEAKS = 1024                   # min/max pairs over the whole file
@@ -332,6 +333,8 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
         self.mod_vals = {}           # values the cells were drawn with
         self.mod_side = None         # values the side controls were drawn for
         self.drag = None             # (symbol, start value, start y or x, lo, hi, per px[, "x"]) while a finger is down
+        self._last_drag_ts = 0.0
+        self._pending_drag = None
         self.last_tap = (None, 0.0)  # (symbol, time) for a double tap
         self.last_group = None       # knob page (port group symbol) seen on the previous refresh
         self.pitch_notes = None      # sounding pitch classes drawn
@@ -342,6 +345,7 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
         self.widget_canvas.bind("<ButtonPress-1>", self._on_press)
         self.widget_canvas.bind("<B1-Motion>", self._on_motion)
         self.widget_canvas.bind("<ButtonRelease-1>", self._on_release)
+        self.widget_canvas.bind("<Unmap>", self._on_unmap)
 
     def _coords(self, item, *coords):
         if self._item_coords.get(item) != coords:
@@ -1575,34 +1579,56 @@ class zynthian_widget_eka_mist(zynthian_widget_base.zynthian_widget_base):
         else:
             self.drag = (sym, int(round(self._zval(sym, 0))), event.y, lo, hi, 1.0 / DRAG_PX)
 
-    def _on_motion(self, event):
-        if not self.shown or not self.zyngui_control.shown:
-            return
+    def _apply_drag(self, x, y):
         if not self.drag:
             return
         sym, start, p0, lo, hi, per_px = self.drag[:6]
         mode = self.drag[6:]
         if mode == ("xy",):
-            dx, dy = event.x - p0[0], p0[1] - event.y
+            dx, dy = x - p0[0], p0[1] - y
             d = dx if abs(dx) >= abs(dy) else dy          # either right/left or up/down works
         elif mode == ("x",):
-            d = event.x - p0
+            d = x - p0
         else:
-            d = p0 - event.y                              # up = more
+            d = p0 - y                                    # up = more
         v = int(min(max(start + d * per_px, lo), hi))
         if abs(d) > 6:
             self.last_tap = (None, 0.0)                   # a drag is not a tap
-        self._zset(sym, v)
-        self.refresh_gui()
+        if int(round(self._zval(sym, v + 1))) != v:
+            self._zset(sym, v)
+            self.refresh_gui()
+
+    def _on_motion(self, event):
+        if not self.shown or not self.zyngui_control.shown:
+            return
+        if not self.drag:
+            return
+        now = time.monotonic()
+        if (now - self._last_drag_ts) < DRAG_INTERVAL:
+            self._pending_drag = (event.x, event.y)
+            return
+        self._last_drag_ts = now
+        self._last_param_ts = now
+        self._pending_drag = None
+        self._apply_drag(event.x, event.y)
+
+    def _on_unmap(self, event=None):
+        self._pending_drag = None
+        self.drag = None
 
     def _on_release(self, event):
         if not self.shown or not self.zyngui_control.shown:
             return
+        if self._pending_drag is not None:
+            px, py = self._pending_drag
+            self._pending_drag = None
+            self._apply_drag(px, py)
         self.drag = None
         sp = getattr(self, "sync_press", None)
         self.sync_press = None
         if sp and (event is None or abs(event.y - sp[1]) < 6):      # a tap on a sync button: next mode
             self._zset(sp[0], (int(round(self._zval(sp[0], 0))) + 1) % len(LFO_SYNCS))
+            self._last_param_ts = time.monotonic()
             self.refresh_gui()
 
     # ---------- Filter tab ----------

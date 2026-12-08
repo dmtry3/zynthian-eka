@@ -312,7 +312,7 @@ static LV2_Handle instantiate(const LV2_Descriptor* d, double rate, const char* 
   A->latch_input = -1;
   A->roll_cursor = -1;
   A->roll_epoch = 1;
-  long interval = lround(rate * 0.04);
+  long interval = lround(rate * 0.08);
   A->roll_interval = (interval > 1) ? (uint32_t)interval : 1u;
   A->roll_frames = 0;
   A->roll_published = 0;
@@ -403,7 +403,7 @@ static void publish_roll_ex(Arp* A, int throttled) {
   float values[47] = { 0 };
   const double window = (double)A->bpb * 4 * ARP_PPQN;
   const double wrap = window * 64;
-  values[1] = (float)fmod(fmod(v->clk, wrap) + wrap, wrap);
+  values[1] = floorf((float)fmod(fmod(v->clk, wrap) + wrap, wrap) + 0.5f);
   values[2] = (float)((head & 65535u) | (mode << 16) | (A->roll_epoch << 18)
                       | ((unsigned)A->latch_stopped << 22) | ((unsigned)A->core.latch << 23));
   const unsigned nh = v->nheld > 32 ? 32 : v->nheld;
@@ -427,9 +427,11 @@ static void publish_roll_ex(Arp* A, int throttled) {
     values[15 + i * 2] = (float)(note->note | ((unsigned)note->vel << 7) | (duration << 14));
   }
 
-  /* Flush immediately when roll_head, roll_meta, roll_held* or page cursor changes. */
-  int urgent = !A->roll_published || A->roll_cursor_dirty || first != A->last_roll_first
-               || values[2] != A->last_roll[2] || values[3] != A->last_roll[3];
+  /* Flush immediately when page cursor, meta/latch flags or held notes change; throttle live note-roll updates. */
+  const unsigned meta_bits = ((unsigned)values[2]) & ~65535u;
+  const unsigned last_meta_bits = ((unsigned)A->last_roll[2]) & ~65535u;
+  int urgent = !A->roll_published || A->roll_cursor_dirty || meta_bits != last_meta_bits
+               || values[3] != A->last_roll[3];
   for (unsigned i = 4; i < 14 && !urgent; i++)
     if (values[i] != A->last_roll[i]) urgent = 1;
 

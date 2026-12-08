@@ -958,7 +958,7 @@ Plugin* create_plugin(double rate, LV2_URID_Map* map, LV2_Worker_Schedule* sched
 
   pl->clock.set_sample_rate(rate);
   pl->midi_clock.set_sample_rate(rate);
-  const long interval = std::lround(rate * 0.04);
+  const long interval = std::lround(rate * 0.08);
   pl->meter_interval = interval > 1 ? (uint32_t)interval : 1u;
   pl->reset_outputs();
   pl->apply_settings();  // пороги жестов и долей в такте — с известной частотой
@@ -1045,12 +1045,12 @@ void publish_peaks(Plugin* pl) {
   if (!changed) return;
   pl->out(O_PEAK_A, -1); pl->out(O_PEAK_B, -1);
   std::atomic_thread_fence(std::memory_order_release);
-  pl->out(O_PEAK_REQUEST, (float)pl->peak_request);
-  pl->out(O_PEAK_CONTEXT, (float)context);
-  pl->out(O_PEAK_REV, (float)pl->peak_snapshot_rev);
-  pl->out(O_PEAK_INFO, (float)pl->peak_info); pl->out(O_PEAK_LAYER, (float)pl->peak_layer);
-  pl->out(O_PEAK_SECONDS, pl->peak_seconds);
-  for (int i = 0; i < 6; ++i) pl->out(O_PEAK_CHANGED + i, (float)pl->peak_rev[i]);
+  pl->out_changed(O_PEAK_REQUEST, (float)pl->peak_request);
+  pl->out_changed(O_PEAK_CONTEXT, (float)context);
+  pl->out_changed(O_PEAK_REV, (float)pl->peak_snapshot_rev);
+  pl->out_changed(O_PEAK_INFO, (float)pl->peak_info); pl->out_changed(O_PEAK_LAYER, (float)pl->peak_layer);
+  pl->out_changed(O_PEAK_SECONDS, pl->peak_seconds);
+  for (int i = 0; i < 6; ++i) pl->out_changed(O_PEAK_CHANGED + i, (float)pl->peak_rev[i]);
   for (unsigned i = 0; i < 50; ++i) {
     uint32_t packed = 0;
     for (unsigned j = 0; j < 3; ++j) {
@@ -1060,7 +1060,7 @@ void publish_peaks(Plugin* pl) {
         packed |= (uint32_t)(v + 128) << (j * 8);
       }
     }
-    pl->out(O_PEAK_DATA + i, (float)packed);
+    pl->out_changed(O_PEAK_DATA + i, (float)packed);
   }
   std::atomic_thread_fence(std::memory_order_release);
   const float token = ready ? (float)(++pl->peak_publication & 16777215u) : -1;
@@ -1176,6 +1176,7 @@ void run(LV2_Handle h, uint32_t n) {
   const int n_grid = lp->grid();
   uint32_t flags = 0, mutes = 0, revs = 0, stops = 0, locks = 0, solos = 0;
   float cur_pos[kMaxSlots] = {};
+  float cur_len[kMaxSlots] = {};
   bool st_changed = false;
   for (int i = 0; i < kMaxSlots; ++i) {
     TrackView v{};
@@ -1186,7 +1187,7 @@ void run(LV2_Handle h, uint32_t n) {
       st_changed = true;
     }
     pl->out_changed(kOutSt[i], (float)v.state);
-    pl->out_changed(kOutLen[i], v.len_s);
+    cur_len[i] = v.len_s;
     pl->out_changed(kOutSpd[i], v.speed);
     pl->out_changed(kOutEspd[i], v.espeed);
     cur_pos[i] = v.pos;
@@ -1232,10 +1233,12 @@ void run(LV2_Handle h, uint32_t n) {
   if (mpk_l > pl->acc_mpk_l) pl->acc_mpk_l = mpk_l;
   if (mpk_r > pl->acc_mpk_r) pl->acc_mpk_r = mpk_r;
   pl->meter_frames += n;
-  if (!pl->meter_published || st_changed || pl->meter_frames >= pl->meter_interval) {
+  const bool meter_due = !pl->meter_published || st_changed || pl->meter_frames >= pl->meter_interval;
+  if (meter_due) {
     pl->out_changed(O_BEAT, quantize_beat((float)(gb - bar * bpb)));
     pl->out_changed(O_POS_CNT, (float)(pl->clock.messages() % 1000000));
     for (int i = 0; i < kMaxSlots; ++i) {
+      pl->out_changed(kOutLen[i], cur_len[i]);
       pl->out_changed(kOutPos[i], quantize_pos(cur_pos[i]));
       pl->out_changed(kOutPk[i], quantize_peak(pl->acc_pk[i]));
     }
@@ -1244,7 +1247,7 @@ void run(LV2_Handle h, uint32_t n) {
     pl->meter_published = true;
     pl->reset_meter_accum();
   }
-  publish_peaks(pl);
+  if (meter_due || pl->peak_capture_pending) publish_peaks(pl);
 }
 
 void cleanup(LV2_Handle h) {

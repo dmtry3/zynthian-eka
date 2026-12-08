@@ -263,7 +263,7 @@ static LV2_Handle instantiate(const LV2_Descriptor* d, double rate, const char* 
   atomic_init(&S->req_seq, 0);
   S->sr = rate;
   S->level = -1.0f;
-  const long interval = lround(rate * 0.04);
+  const long interval = lround(rate * 0.08);
   S->meter_interval = (interval > 1) ? (uint32_t)interval : 1u;
   S->meter_published = 0;
   S->meter_force = 0;

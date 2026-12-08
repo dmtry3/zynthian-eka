@@ -169,7 +169,7 @@ static LV2_Handle instantiate(const LV2_Descriptor *d, double rate, const char *
     p->pan_smoothing = (float)(1 - exp(-1 / (rate * .010)));
     p->lim_env = LIM_CEILING;
     p->lim_release = (float)exp(-1.0 / (rate * .080));
-    long interval = lround(rate * 0.04);
+    long interval = lround(rate * 0.10);
     p->meter_interval = (interval > 1) ? (uint32_t)interval : 1u;
     p->meter_published = 0;
     p->input_note = -1.0f;
