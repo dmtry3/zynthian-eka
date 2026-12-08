@@ -1593,6 +1593,114 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
                     return p
         return None
 
+    def _clippy_insert_pos(self, cm):
+        pinned_pos = cm.get_pinned_pos() if hasattr(cm, "get_pinned_pos") else None
+        src_chain_id = getattr(self.processor, "chain_id", None)
+        if src_chain_id is None:
+            src_chain = getattr(self.processor, "chain", None)
+            src_chain_id = getattr(src_chain, "chain_id", None)
+        chains = getattr(cm, "chains", {})
+        if src_chain_id is not None and src_chain_id in chains:
+            tape_pos = (cm.get_chain_index(src_chain_id)
+                        if hasattr(cm, "get_chain_index") else list(chains).index(src_chain_id))
+            if pinned_pos is not None and tape_pos < pinned_pos:
+                return tape_pos + 1
+            if pinned_pos is not None:
+                return pinned_pos
+            return tape_pos + 1
+        return pinned_pos
+
+    def _copy_processor_state_no_midi(self, src_proc, dst_proc, skip_ctrls=()):
+        state = src_proc.get_state()
+        clean = dict(state)
+        ctrls = {}
+        for sym, cstate in state.get("controllers", {}).items():
+            if sym in skip_ctrls:
+                continue
+            if isinstance(cstate, dict) and "value" in cstate:
+                ctrls[sym] = {"value": cstate["value"]}
+        clean["controllers"] = ctrls
+        dst_proc.set_state(clean)
+
+    def _copy_post_tape_chain(self, cm, dst_chain_id):
+        mi_skip = ("mute", "solo", "pfl", "record")
+        src_chain = getattr(self.processor, "chain", None)
+        if src_chain is None:
+            src_chain_id = getattr(self.processor, "chain_id", None)
+            if src_chain_id is not None:
+                src_chain = cm.get_chain(src_chain_id) if hasattr(cm, "get_chain") else cm.chains.get(src_chain_id)
+        dst_chain = cm.get_chain(dst_chain_id) if hasattr(cm, "get_chain") else cm.chains.get(dst_chain_id)
+        if src_chain is None:
+            return cm.add_processor(dst_chain_id, "MI", midi_autolearn=False) is not None
+
+        audio_slots = list(getattr(src_chain, "audio_slots", []) or [])
+        tape_idx = None
+        for idx, slot in enumerate(audio_slots):
+            if self.processor in slot:
+                tape_idx = idx
+                break
+        after_slots = audio_slots[tape_idx + 1:] if tape_idx is not None else []
+        has_mi_after = any(
+            getattr(p, "eng_code", None) == "MI"
+            for slot in after_slots for p in slot
+        )
+
+        dst_mi_ok = False
+        if not has_mi_after:
+            dst_mi = cm.add_processor(dst_chain_id, "MI", midi_autolearn=False)
+            if not dst_mi:
+                return False
+            dst_mi_ok = True
+            src_mi = getattr(src_chain, "zynmixer_proc", None)
+            if src_mi is not None and getattr(src_mi, "eng_code", None) == "MI":
+                try:
+                    self._copy_processor_state_no_midi(src_mi, dst_mi, mi_skip)
+                except Exception as e:
+                    logging.warning("Eka Tape Clippy: copy MI state failed: %s", e)
+
+        for src_slot in after_slots:
+            dst_slot_idx = None
+            for src_proc in src_slot:
+                eng_code = getattr(src_proc, "eng_code", None)
+                if not eng_code or eng_code == "MR":
+                    continue
+                if eng_code == "MI":
+                    dst_proc = cm.add_processor(dst_chain_id, "MI", midi_autolearn=False)
+                    if not dst_proc:
+                        return False
+                    dst_mi_ok = True
+                    try:
+                        self._copy_processor_state_no_midi(src_proc, dst_proc, mi_skip)
+                    except Exception as e:
+                        logging.warning("Eka Tape Clippy: copy MI state failed: %s", e)
+                    dst_slot_idx = dst_chain.get_slot(dst_proc) if dst_chain else None
+                    continue
+                try:
+                    dst_proc = cm.add_processor(dst_chain_id, eng_code, midi_autolearn=False)
+                    if dst_proc is None:
+                        logging.warning("Eka Tape Clippy: failed to add processor %s", eng_code)
+                        continue
+                    if dst_chain is not None:
+                        if dst_slot_idx is None:
+                            dst_slot_idx = dst_chain.get_slot(dst_proc)
+                        else:
+                            cur_idx = dst_chain.get_slot(dst_proc)
+                            if (cur_idx is not None and cur_idx != dst_slot_idx
+                                    and dst_chain.audio_slots[cur_idx] == [dst_proc]):
+                                dst_chain.audio_slots.pop(cur_idx)
+                                dst_chain.audio_slots[dst_slot_idx].append(dst_proc)
+                                dst_chain.rebuild_graph()
+                    self._copy_processor_state_no_midi(src_proc, dst_proc)
+                except Exception as e:
+                    logging.warning("Eka Tape Clippy: copy processor %s failed: %s", eng_code, e)
+
+        if not dst_mi_ok:
+            if not cm.add_processor(dst_chain_id, "MI", midi_autolearn=False):
+                return False
+        if dst_chain is not None and hasattr(dst_chain, "rebuild_graph"):
+            dst_chain.rebuild_graph()
+        return True
+
     def _add_export_to_clippy(self, dest, proj):
         manifest = Path(dest) / "export.txt"
         tracks = []
@@ -1625,6 +1733,8 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
         if cm is None or sm is None or zynseq is None:
             return
         loaded = 0
+        prev_active_id = getattr(cm, "active_chain_id", None)
+        created_any = False
         try:
             for part, _slot, beats, fname in tracks:
                 fpath = Path(dest) / fname
@@ -1634,12 +1744,14 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
                 proc = self._find_clippy_proc(cm, chain_id) if chain_id is not None else None
                 created = False
                 if proc is None:
-                    chain_id = cm.add_chain(None, title=proj)
+                    chain_pos = self._clippy_insert_pos(cm)
+                    chain_id = cm.add_chain(None, title=proj, chain_pos=chain_pos)
                     if chain_id is None:
                         continue
                     created = True
-                    proc = cm.add_processor(chain_id, "CL")
-                    if not proc or not cm.add_processor(chain_id, "MI"):
+                    created_any = True
+                    proc = cm.add_processor(chain_id, "CL", midi_autolearn=False)
+                    if not proc or not self._copy_post_tape_chain(cm, chain_id):
                         cm.remove_chain(chain_id)
                         continue
                     self.clippy_chain_id = chain_id
@@ -1651,6 +1763,8 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
                 elif created:
                     cm.remove_chain(chain_id)
                     self.clippy_chain_id = None
+            if created_any and prev_active_id is not None and prev_active_id in getattr(cm, "chains", {}):
+                cm.set_active_chain_by_id(prev_active_id)
             if loaded > 0:
                 cm.rebuild_optimisation_cache()
                 try:
