@@ -447,6 +447,7 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
         self.export_pending_clippy = False
         self.export_saw_busy = False
         self.export_started_at = 0.0
+        self.export_prev_sig = None
         self.export_msg = None   # (text, color, until)
         self.clippy_chain_id = None  # один чейн Clippy для экспортируемых партов (фраза = парт)
         self._midi_mapped_procs = weakref.WeakSet()
@@ -1570,21 +1571,21 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
                 base = base[:-4]
             if base.lower() not in ("", "default", "last_state"):
                 name = base
-        if not name:
-            name = time.strftime("EkaTape_%Y%m%d_%H%M%S")
-        clean = "".join(ch if (ch.isalnum() or ch in "-_.") else "_" for ch in name).strip("._")
-        return clean or time.strftime("EkaTape_%Y%m%d_%H%M%S")
+        clean = name.replace("/", "_").replace("\0", "").strip()
+        if clean in ("", ".", ".."):
+            return "Eka Tape"
+        return clean
 
     def _pick_export_dir(self, base_name):
-        root = Path(EXPORT_ROOT)
-        cand = root / base_name
-        if not cand.exists():
-            return str(cand)
-        for i in range(2, 1000):
-            cand = root / ("%s_%d" % (base_name, i))
-            if not cand.exists():
-                return str(cand)
-        return str(root / ("%s_%d" % (base_name, int(time.time()))))
+        return str(Path(EXPORT_ROOT) / base_name)
+
+    @staticmethod
+    def _export_manifest_sig(dest):
+        try:
+            st = (Path(dest) / "export.txt").stat()
+            return (st.st_mtime_ns, st.st_ino)
+        except OSError:
+            return None
 
     def _start_export(self):
         if self.export_pending_dir:
@@ -1602,8 +1603,12 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
         self.export_pending_clippy = self.export_clippy
         self.export_saw_busy = False
         self.export_started_at = time.monotonic()
+        self.export_prev_sig = self._export_manifest_sig(dest)
         try:
-            zctrl.set_value(dest)
+            if getattr(zctrl, "value", None) == dest and hasattr(zctrl, "send_value"):
+                zctrl.send_value()
+            else:
+                zctrl.set_value(dest)
         except Exception as e:
             logging.error("Eka Tape export trigger failed: %s", e)
             self.export_pending_dir = None
@@ -1819,14 +1824,15 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
         if self.export_pending_dir:
             if code in (1, 7):
                 self.export_saw_busy = True
-            elif code == 8 and (self.export_saw_busy or
-                                (Path(self.export_pending_dir) / "export.txt").is_file()):
-                dest = self.export_pending_dir
-                proj = self.export_pending_name
-                do_clippy = self.export_pending_clippy
-                self.export_pending_dir = None
-                if do_clippy:
-                    self._add_export_to_clippy(dest, proj)
+            elif code == 8:
+                sig = self._export_manifest_sig(self.export_pending_dir)
+                if self.export_saw_busy or (sig is not None and sig != self.export_prev_sig):
+                    dest = self.export_pending_dir
+                    proj = self.export_pending_name
+                    do_clippy = self.export_pending_clippy
+                    self.export_pending_dir = None
+                    if do_clippy:
+                        self._add_export_to_clippy(dest, proj)
             elif code >= 10 and (self.export_saw_busy or now - self.export_started_at > 0.25):
                 self.export_pending_dir = None
             elif now - self.export_started_at > 130.0:
