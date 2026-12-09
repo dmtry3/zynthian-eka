@@ -87,6 +87,9 @@ NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 
 # Row colors (bottom row = Kick/Snare, up to Perc/FX)
 ROW_COLORS = ["#ff6b6b", "#ffa94d", "#4dabf7", "#9775fa"]
+# Choke group colors (G1..G4: Coral, Amber, Sky, Violet — consistent across Play, Pads & Sample popup)
+CHOKE_COLORS = ("#ff6b6b", "#ffa94d", "#4dabf7", "#9775fa")
+CHOKE_FILLS = ("#421c22", "#422c18", "#193247", "#2e2247")
 COL_BG = "#16161a"
 COL_PANEL = "#222228"
 COL_PAD = "#2a2a32"
@@ -321,6 +324,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         self.last_synced_pad = -1
         self.last_synced_scene = -1
         self.copy_src = -1         # >=0 when waiting for user to tap destination scene
+        self.copy_from_dst = None  # None or dst pad (0..15) when picking source pad to copy from
 
         self.peak_cache = {}       # path -> peaks list (populated from LV2 worker peaks)
 
@@ -378,6 +382,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         self.step_drag_override = None
         self.notes_drag_override = None
         self._pending_export_scene = None
+        self.copy_from_dst = None
 
     def _reset_view_state(self):
         self.shm_seq = -1
@@ -420,6 +425,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         self.last_synced_pad = -1
         self.last_synced_scene = -1
         self.last_synced_row_notes = None
+        self.copy_from_dst = None
         self.cv.reset()
 
     def set_processor(self, processor):
@@ -920,6 +926,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         p = int(pad_idx) & 15
         self.sel_pad = p
         self._sel_pad_lock = (p, time.monotonic() + 0.60)
+        self._last_param_ts = 0.0
         self._zset("sel_pad", p)
 
     def _get_pad_note(self, pad_idx):
@@ -2016,7 +2023,11 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         if 0 <= shm_pad < EP_PADS:
             self.sel_pad = shm_pad
         cur_scene = 0 if self._reset_wait_seq is not None else int(round(self._mon("out_seq_scene", 0)))
-        if self._reset_wait_seq is None and (self.sel_pad != self.last_synced_pad or cur_scene != self.last_synced_scene) and self.pads_data is not None:
+        sel_ready = (self._sel_pad_lock is None)
+        pad_fresh = (self._live_data_seq <= 0 or self._pad_synced_seq[self.sel_pad] == self._live_data_seq)
+        if (self._reset_wait_seq is None and sel_ready and pad_fresh
+                and (self.sel_pad != self.last_synced_pad or cur_scene != self.last_synced_scene)
+                and self.pads_data is not None):
             self.last_synced_pad = self.sel_pad
             self.last_synced_scene = cur_scene
             self._sync_encoders_to_pad(self.sel_pad)
@@ -2378,16 +2389,19 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             glvl = max((self._mon("out_pad_lvl%d" % (p + 1), 0.0) for p in gpads), default=0.0)
             is_m = bool(choke_mute & (1 << g))
             is_s = bool(choke_solo & (1 << g))
-            accent = ROW_COLORS[g]
+            accent = CHOKE_COLORS[g]
+            cfill = CHOKE_FILLS[g]
 
             if is_s:
                 bg, out_c, out_w = "#473b19", "#ffd43b", 2
             elif is_m:
                 bg, out_c, out_w = "#421a22", "#fa5252", 2
             elif glvl > 0.06:
-                bg, out_c, out_w = "#2b3852", accent, 2
+                bg, out_c, out_w = cfill, accent, 2
+            elif gpads:
+                bg, out_c, out_w = cfill, accent, 1
             else:
-                bg, out_c, out_w = COL_PAD if gpads else "#1b1b22", "#444858" if gpads else "#2d2e38", 1
+                bg, out_c, out_w = "#1b1b22", "#2d2e38", 1
 
             c.create_rectangle(gx0, gy0, gx1, gy1, fill=bg, outline=out_c, width=out_w)
             c.create_rectangle(gx0 + 1, gy0 + 1, gx1 - 1, gy0 + 6,
@@ -2399,7 +2413,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
 
             gh_box = gy1 - gy0
             c.create_text((gx0 + gx1) / 2, gy0 + gh_box * 0.36, text="G%d" % (g + 1),
-                          fill="#ff8787" if is_m else ("#ffd43b" if is_s else ("#ffffff" if gpads else "#686c7c")),
+                          fill="#ff8787" if is_m else ("#ffd43b" if is_s else (accent if gpads else "#686c7c")),
                           font=(fam, fs + 3, "bold"))
             if is_s:
                 sub, sub_col = "SOLO", "#ffd43b"
@@ -2565,6 +2579,8 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         y0 = top_h + pad_m
         split_x = int(w * 0.52)
         play_mode = int(self.shm_hdr[18]) if (self.shm_hdr and len(self.shm_hdr) >= 30) else 0
+        if self.copy_from_dst is not None and self.copy_from_dst != self.sel_pad:
+            self.copy_from_dst = None
 
         # ---- Left: 4x4 Hardware Pad Grid (bottom row = Pads 1..4, top row = Pads 13..16) ----
         gw = split_x - pad_m * 2
@@ -2584,7 +2600,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             px1 = pad_m + (col_i + 1) * cw - 2
             py1 = y0 + (row_ui + 1) * ch - 2
 
-            if play_mode > 0:
+            if play_mode > 0 and self.copy_from_dst is None:
                 # 16 Levels / Chromatic mode: all 16 pads play selected pad at different Pitch / Vel / Filter
                 is_root = (p == 0 or p == 12) if play_mode == 1 else (p == 15)
                 if play_mode == 1:
@@ -2628,9 +2644,23 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             if lvl > 0.05:
                 bg = "#4c6ef5" if is_sel else "#3b4261"
             accent = ROW_COLORS[row_hw]
-            outline = "#ffffff" if is_sel else ("#ffd43b" if solo else "#3e3e4a")
+            choke_col = CHOKE_COLORS[choke - 1] if (1 <= choke <= 4) else None
+            in_copy_pick = (self.copy_from_dst is not None)
+            has_src_wav = bool(self._pad_path(p)) if in_copy_pick else False
+            if in_copy_pick:
+                if p == self.copy_from_dst:
+                    outline, out_w = "#ffffff", 2
+                elif has_src_wav:
+                    bg = "#233442"
+                    outline, out_w = "#66d9e8", 2
+                else:
+                    bg = "#1e1e26"
+                    outline, out_w = "#363644", 1
+            else:
+                outline = "#ffffff" if is_sel else ("#ffd43b" if solo else (choke_col if choke_col else "#3e3e4a"))
+                out_w = 2 if (is_sel or choke_col) else 1
 
-            c.create_rectangle(px0, py0, px1, py1, fill=bg, outline=outline, width=2 if is_sel else 1)
+            c.create_rectangle(px0, py0, px1, py1, fill=bg, outline=outline, width=out_w)
             c.create_rectangle(px0 + 1, py0 + 1, px1 - 1, py0 + 5, fill=accent if not mute else "#444444", width=0)
             bar_w = max(2, int((px1 - px0 - 4) * min(lvl, 1.0))) if lvl > 0.02 else 2
             c.create_rectangle(px0 + 2, py1 - 4, px0 + 2 + bar_w, py1 - 1, fill="#ffd43b", width=0,
@@ -2641,12 +2671,23 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                           fill="#888888" if mute else "#f0f0f4", font=(fam, fsmall))
             c.create_text(px0 + 3, py0 + 7, anchor="nw", text=str(p + 1), fill="#9090a0", font=(fam, max(6, fsmall - 1)))
             link_b = (("R%d" if lmode else "L%d") % lpad) if lpad > 0 else ""
-            badge = ("S" if solo else "") + ("M" if mute else "") + (("C%d" % choke) if choke > 0 else "") + link_b
+            badge = ("S" if solo else "") + ("M" if mute else "") + link_b
             c.create_text(px1 - 3, py0 + 7, anchor="ne", text=badge,
                           fill="#ffd43b" if solo else ("#ff6b6b" if mute else "#66d9e8"),
                           font=(fam, max(6, fsmall - 1)),
                           state="normal" if badge else "hidden")
-            self.hit_boxes.append((px0, py0, px1, py1, "pad", p))
+            c.create_text(px1 - 3, py1 - 5, anchor="se",
+                          text=("C%d" % choke) if choke_col else "",
+                          fill=choke_col if choke_col else "#66d9e8",
+                          font=(fam, max(6, fsmall - 1), "bold"),
+                          state="normal" if choke_col else "hidden")
+            if in_copy_pick:
+                if p == self.copy_from_dst:
+                    self.hit_boxes.append((px0, py0, px1, py1, "pad_copy_from_cancel", None))
+                else:
+                    self.hit_boxes.append((px0, py0, px1, py1, "pad_copy_from_pick", (p, self.copy_from_dst)))
+            else:
+                self.hit_boxes.append((px0, py0, px1, py1, "pad", p))
 
         # ---- Right: Selected Pad Inspector + Waveform + Scene Bar ----
         rx0 = split_x + 4
@@ -2718,8 +2759,14 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         else:
             c.create_polygon((round(rx0, 1), round(wy0, 1), round(rx0, 1), round(wy0, 1), round(rx0, 1), round(wy0, 1)),
                              fill=COL_WAVE, outline="", state="hidden")
-        if not path:
-            c.create_text((rx0 + rx1) / 2, (wy0 + wy1) / 2, text="Tap to Load WAV",
+        wy_mid = wy0 + (wy1 - wy0) * 0.52
+        in_copy_empty = (not path and self.copy_from_dst == self.sel_pad)
+        if in_copy_empty:
+            c.create_text((rx0 + rx1) / 2, wy0 + (wy1 - wy0) * 0.30,
+                          text="Tap source pad -> P%d" % (self.sel_pad + 1),
+                          fill="#66d9e8", font=(fam, fs, "bold"), state="normal")
+        elif not path:
+            c.create_text((rx0 + rx1) / 2, wy0 + (wy1 - wy0) * 0.28, text="Tap to Load WAV",
                           fill=COL_DIM, font=(fam, fs), state="normal")
         elif not peaks:
             c.create_text((rx0 + rx1) / 2, (wy0 + wy1) / 2, text="Reading...",
@@ -2727,6 +2774,14 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         else:
             c.create_text((rx0 + rx1) / 2, (wy0 + wy1) / 2, text="",
                           fill=COL_DIM, font=(fam, fsmall), state="hidden")
+        c.create_line(rx0 + 18, wy_mid, rx1 - 18, wy_mid,
+                      fill="#66d9e8" if in_copy_empty else "#2e2e3a", width=1,
+                      state="normal" if not path else "hidden")
+        c.create_text((rx0 + rx1) / 2, wy0 + (wy1 - wy0) * 0.76,
+                      text="Tap here to Cancel" if in_copy_empty else ("Tap to Copy From" if not path else ""),
+                      fill="#ffd43b" if in_copy_empty else "#66d9e8",
+                      font=(fam, fsmall, "bold") if in_copy_empty else (fam, fs),
+                      state="normal" if not path else "hidden")
         # Start & End markers (always retained in fixed slots)
         has_markers = bool(path and pinfo)
         sx = (rx0 + 2 + (pinfo[4] / 100.0) * (rx1 - rx0 - 4)) if has_markers else (rx0 + 2)
@@ -2745,8 +2800,11 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             st_pct = pinfo[4] if pinfo else 0.0
             en_pct = pinfo[5] if pinfo else 100.0
             self.hit_boxes.append((rx0, wy0, rx1, wy1, "wave_trim", (self.sel_pad, st_pct, en_pct, rx0 + 2, rx1 - 2)))
+        elif in_copy_empty:
+            self.hit_boxes.append((rx0, wy0, rx1, wy1, "pad_copy_from_cancel", None))
         else:
-            self.hit_boxes.append((rx0, wy0, rx1, wy1, "load", self.sel_pad))
+            self.hit_boxes.append((rx0, wy0, rx1, wy_mid, "load", self.sel_pad))
+            self.hit_boxes.append((rx0, wy_mid, rx1, wy1, "pad_copy_from_start", self.sel_pad))
 
         # Parameter summary readout + compact Aux 1 / Aux 2 / Width sliders for selected pad
         iy0 = wy1 + 3
@@ -2962,17 +3020,23 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             choke_v = max(0, min(4, int(round(_val("pad_choke", 11, 0.0)))))
             choke_names = ("Ch:Off", "1", "2", "3", "4")
             kw_seg = (kx1 - kx0) / 5.0
-            c.create_rectangle(kx0, r7y0, kx1, r7y1, fill="#1a1c24", outline="#66d9e8" if choke_v > 0 else "#383844", width=1)
+            ch_out = CHOKE_COLORS[choke_v - 1] if choke_v > 0 else "#383844"
+            c.create_rectangle(kx0, r7y0, kx1, r7y1, fill="#1a1c24", outline=ch_out, width=1)
             for ki, kname in enumerate(choke_names):
                 ax0 = kx0 + ki * kw_seg
                 ax1 = ax0 + kw_seg
+                kc = CHOKE_COLORS[ki - 1] if ki > 0 else "#8c92a4"
+                kf = CHOKE_FILLS[ki - 1] if ki > 0 else "#282c38"
                 if ki == choke_v:
-                    c.create_rectangle(ax0 + 1, r7y0 + 1, ax1 - 1, r7y1 - 1, fill="#1c3d47", outline="")
-                    c.create_rectangle(ax0 + 1, r7y0 + 1, ax1 - 1, r7y0 + 4, fill="#66d9e8", width=0)
+                    c.create_rectangle(ax0 + 1, r7y0 + 1, ax1 - 1, r7y1 - 1, fill=kf, outline="")
+                    c.create_rectangle(ax0 + 1, r7y0 + 1, ax1 - 1, r7y0 + 4, fill=kc, width=0)
+                elif ki > 0:
+                    c.create_rectangle(ax0 + 2, r7y0 + 1, ax1 - 2, r7y0 + 3, fill=kc, width=0)
                 if ki > 0:
                     c.create_line(ax0, r7y0 + 3, ax0, r7y1 - 3, fill="#2e3240", width=1)
+                txt_col = kc if (ki == choke_v and ki > 0) else ("#ffffff" if ki == choke_v else (kc if ki > 0 else "#8c92a4"))
                 c.create_text((ax0 + ax1) / 2, (r7y0 + r7y1) / 2 + 1, text=kname,
-                              fill="#66d9e8" if (ki == choke_v and ki > 0) else ("#ffffff" if ki == choke_v else "#8c92a4"),
+                              fill=txt_col,
                               font=(fam, max(7, fsmall - 1), "bold" if ki == choke_v else "normal"))
             self.hit_boxes.append((kx0, r7y0, kx1, r7y1, "sample_choke_slider", (kx0, kx1)))
 
@@ -3043,9 +3107,9 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         rx2 = rx + bw_a + 4
         self._add_btn(c, rx2, y, rx2 + bw_c, y + rh,
                       "Choke 1" if self.slice_choke else "No Choke",
-                      "#1c3d47" if self.slice_choke else COL_PANEL,
-                      "#66d9e8" if self.slice_choke else "#8c92a4", fam, max(7, fsmall - 1), "slice_choke_toggle", None,
-                      outline="#66d9e8" if self.slice_choke else "#383844")
+                      CHOKE_FILLS[0] if self.slice_choke else COL_PANEL,
+                      CHOKE_COLORS[0] if self.slice_choke else "#8c92a4", fam, max(7, fsmall - 1), "slice_choke_toggle", None,
+                      outline=CHOKE_COLORS[0] if self.slice_choke else "#383844")
         rx3 = rx2 + bw_c + 4
         self._add_btn(c, rx3, y, ix1, y + rh, "Slice (%d)" % len(slices),
                       "#e67700", "#000000", fam, fsmall, "slice_apply", p, outline=COL_PEND)
@@ -4192,6 +4256,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                 self._cancel_choke_hold()
                 self.tab = arg
                 self.copy_src = -1
+                self.copy_from_dst = None
                 self.lfo_popup = None
                 self.seq_tools_popup = False
                 self.folder_popup = False
@@ -4320,7 +4385,38 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                 return
 
             if action == "load":
+                self.copy_from_dst = None
                 self._open_file_selector(arg)
+                return
+
+            if action == "pad_copy_from_start":
+                self.copy_from_dst = arg
+                self._toast("Tap source pad to copy into P%d" % (arg + 1), secs=2.5)
+                self.refresh_gui()
+                return
+
+            if action == "pad_copy_from_cancel":
+                self.copy_from_dst = None
+                self.refresh_gui()
+                return
+
+            if action == "pad_copy_from_pick":
+                src_p, dst_p = arg
+                self.copy_from_dst = None
+                if src_p != dst_p:
+                    src_path = self._pad_path(src_p)
+                    self._send_cmd(CMD_SET_MOD_AMT, a=5, b=src_p, c=7, val=dst_p)
+                    self._zset("sample%d" % (dst_p + 1), src_path if src_path else "_")
+                    if self.pads_data and 0 <= src_p < len(self.pads_data) and 0 <= dst_p < len(self.pads_data):
+                        keep_note = self.pads_data[dst_p][15]
+                        copied = list(self.pads_data[src_p])
+                        copied[15] = keep_note
+                        self.pads_data[dst_p] = tuple(copied)
+                    if self.pad_peaks[src_p] is not None:
+                        self.pad_peaks[dst_p] = self.pad_peaks[src_p]
+                    self.last_synced_pad = -1
+                    self._toast("Copied P%d -> P%d" % (src_p + 1, dst_p + 1), secs=2.0)
+                self.refresh_gui()
                 return
 
             if action == "wave_trim":
@@ -4966,7 +5062,15 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         raw = vmin + t * (vmax - vmin)
         val = float(round(raw / step) * step)
         val = max(vmin, min(vmax, val))
-        self._zset(sym, val)
+        if sym.startswith("pad_aux") and len(sym) == 8 and sym[7] in "1234":
+            ai = int(sym[7]) - 1
+            p_i = self.sel_pad & 15
+            self._local_set_pad_field(p_i, 16 + ai, val)
+            self._send_cmd(CMD_SET_MOD_AMT, a=5, b=p_i, c=11 + ai, val=int(round(val)))
+            if p_i == self.last_synced_pad and self._sel_pad_lock is None:
+                self._zset(sym, val)
+        else:
+            self._zset(sym, val)
         return val
 
     def _apply_flt_slider(self, cmd_op, vmax, step, sx0, sx1, x):

@@ -1245,6 +1245,10 @@ static void handle_seq_cmd(EkaPads* P, int cmd) {
         } else if (c == 10) {
           ep_core_hold_stop(&P->core, b);
           ep_core_release(&P->core, b);
+        } else if (c >= 11 && c <= 14) {
+          int ai = c - 11;
+          P->core.pad[b].aux[ai] = (float)(val > 100 ? 100 : val);
+          P->view_dirty = 1;
         }
       } else if (a == 6) {
         /* Global performance & sequencer controls */
