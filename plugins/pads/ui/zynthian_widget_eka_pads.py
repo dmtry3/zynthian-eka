@@ -87,9 +87,14 @@ NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 
 # Row colors (bottom row = Kick/Snare, up to Perc/FX)
 ROW_COLORS = ["#ff6b6b", "#ffa94d", "#4dabf7", "#9775fa"]
-# Choke group colors (G1..G4: Red, Orange, Yellow, Green)
-CHOKE_COLORS = ("#ff6b6b", "#ffa94d", "#ffd43b", "#51cf66")
-CHOKE_FILLS = ("#361e22", "#36281c", "#36311c", "#1d3324")
+# Choke group colors (G1..G4: muted Red, Orange, Yellow, Green)
+CHOKE_COLORS = ("#b57a7e", "#bd9975", "#bdb278", "#7ca886")
+CHOKE_FILLS = ("#2b2022", "#2b251f", "#2b291f", "#1f2922")
+CHOKE_OFF_BG = "#331216"
+CHOKE_OFF_OUT = "#7a222a"
+CHOKE_OFF_BAR = "#6b1d24"
+CHOKE_OFF_FG = "#a3434b"
+CHOKE_OFF_SUB = "#8f3840"
 COL_BG = "#16161a"
 COL_PANEL = "#222228"
 COL_PAD = "#2a2a32"
@@ -2548,7 +2553,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             if is_s:
                 bg, out_c, out_w = "#473b19", "#ffd43b", 2
             elif is_m:
-                bg, out_c, out_w = "#421a22", "#fa5252", 2
+                bg, out_c, out_w = CHOKE_OFF_BG, CHOKE_OFF_OUT, 2
             elif glvl > 0.06:
                 bg, out_c, out_w = cfill, accent, 2
             elif gpads:
@@ -2558,7 +2563,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
 
             c.create_rectangle(gx0, gy0, gx1, gy1, fill=bg, outline=out_c, width=out_w)
             c.create_rectangle(gx0 + 1, gy0 + 1, gx1 - 1, gy0 + 6,
-                               fill="#555560" if is_m else accent, width=0)
+                               fill=CHOKE_OFF_BAR if is_m else accent, width=0)
             show_m = (glvl > 0.02 and not is_m)
             bw_m = max(2, int((gx1 - gx0 - 6) * min(glvl, 1.0))) if show_m else 2
             c.create_rectangle(gx0 + 3, gy1 - 6, gx0 + 3 + bw_m, gy1 - 2,
@@ -2566,12 +2571,12 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
 
             gh_box = gy1 - gy0
             c.create_text((gx0 + gx1) / 2, gy0 + gh_box * 0.36, text="G%d" % (g + 1),
-                          fill="#ff8787" if is_m else ("#ffd43b" if is_s else (accent if gpads else "#686c7c")),
+                          fill=CHOKE_OFF_FG if is_m else ("#ffd43b" if is_s else (accent if gpads else "#686c7c")),
                           font=(fam, fs + 3, "bold"))
             if is_s:
                 sub, sub_col = "SOLO", "#ffd43b"
             elif is_m:
-                sub, sub_col = "MUTE", "#ff8787"
+                sub, sub_col = "MUTE", CHOKE_OFF_SUB
             elif len(gpads) == 1:
                 sub, sub_col = short_sample_name(self._pad_path(gpads[0]), gpads[0])[:8], "#c0c6d8"
             elif len(gpads) > 1:
