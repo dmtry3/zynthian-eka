@@ -358,14 +358,17 @@ static void trigger_voice_single(EpCore* c, int pad, int vel, float pitch_off, f
   float vs = clampf(p->vel_sens * 0.01f, 0.0f, 1.0f);
   v->vel_gain = (1.0f - vs) + vs * (vel_norm * vel_norm);
 
-  /* Exponential Attack fade-in (0% = instant; 1..100% = 1..500 ms) */
+  /* Click-free S-curve Attack fade-in:
+   * - attack > 0.5%: 1..500 ms exponential
+   * - attack == 0%: 2 ms micro-fade if trimmed/reversed, 0.5 ms otherwise (eliminates start clicks) */
   if (p->attack > 0.5f) {
     double atk_sec = 0.001 * pow(500.0, (double)clampf(p->attack, 0.0f, 100.0f) / 100.0);
     v->atk_env = 0.0f;
     v->atk_inc = (float)(1.0 / (atk_sec * c->sr + 1.0));
   } else {
-    v->atk_env = 1.0f;
-    v->atk_inc = 0.0f;
+    double micro_sec = (v->start_frame > 0.5 || v->reverse) ? 0.002 : 0.0005;
+    v->atk_env = 0.0f;
+    v->atk_inc = (float)(1.0 / (micro_sec * c->sr + 1.0));
   }
 
   v->env = 1.0f;
@@ -1208,7 +1211,12 @@ static void render_voices(EpCore* c, float* out_l, float* out_r,
     double hop_frames = 0.5 * grain_sec * c->sr * base_step;
     if (stretch_on) {
       v->gr_inc = 1.0f / (float)(c->sr * grain_sec + 1.0);
-    } else {
+    } else if (v->gr_init) {
+      float w0 = 0.5f * (1.0f - cosf(2.0f * (float)M_PI * v->gr_phase));
+      double snap = (w0 >= 0.5f) ? v->gr_pos[0] : v->gr_pos[1];
+      if (snap < v->start_frame) snap = v->start_frame;
+      if (snap > v->end_frame) snap = v->end_frame;
+      v->pos = snap;
       v->gr_init = 0;
     }
     float punch_st = clampf(p->punch, -100.0f, 100.0f) * 0.24f;
@@ -1260,6 +1268,12 @@ static void render_voices(EpCore* c, float* out_l, float* out_r,
     double max_end_fade = loop_len * 0.25;
     if (end_fade_frames > max_end_fade) end_fade_frames = max_end_fade;
     double inv_end_fade = (end_fade_frames > 1e-6) ? (1.0 / end_fade_frames) : 0.0;
+    double gr_edge_frames = base_step * (c->sr * 0.003);
+    if (gr_edge_frames > max_end_fade) gr_edge_frames = max_end_fade;
+    double inv_gr_edge = (gr_edge_frames > 1e-6) ? (1.0 / gr_edge_frames) : 0.0;
+    double loop_xfade = base_step * (c->sr * 0.004);
+    if (loop_xfade > max_end_fade) loop_xfade = max_end_fade;
+    double inv_loop_xfade = (loop_xfade > 1e-6) ? (1.0 / loop_xfade) : 0.0;
 
     float peak_voice = 0.0f;
 
@@ -1283,6 +1297,17 @@ static void render_voices(EpCore* c, float* out_l, float* out_r,
       float l = 0.0f, r = 0.0f;
       if (!stretch_on) {
         sample_read_hq(s, v->pos, step, &l, &r);
+        if (v->loop_mode && inv_loop_xfade > 0.0 && loop_len > 16.0) {
+          double rem = v->end_frame - v->pos;
+          if (rem < loop_xfade && rem >= 0.0) {
+            float t = (float)(rem * inv_loop_xfade);
+            float w_end = t * t * (3.0f - 2.0f * t);
+            float sl = 0.0f, sr_ = 0.0f;
+            sample_read_hq(s, v->start_frame + (loop_xfade - rem), step, &sl, &sr_);
+            l = l * w_end + sl * (1.0f - w_end);
+            r = r * w_end + sr_ * (1.0f - w_end);
+          }
+        }
       } else {
         if (!v->gr_init) {
           v->gr_init = 1;
@@ -1294,11 +1319,27 @@ static void render_voices(EpCore* c, float* out_l, float* out_r,
         float w0 = 0.5f * (1.0f - cosf(2.0f * (float)M_PI * v->gr_phase));
         float w1 = 1.0f - w0;
         float l0 = 0.0f, r0 = 0.0f, l1 = 0.0f, r1 = 0.0f;
-        if (v->gr_pos[0] >= v->start_frame && v->gr_pos[0] <= v->end_frame) {
-          sample_read_hq(s, v->gr_pos[0], step, &l0, &r0);
-        }
-        if (v->gr_pos[1] >= v->start_frame && v->gr_pos[1] <= v->end_frame) {
-          sample_read_hq(s, v->gr_pos[1], step, &l1, &r1);
+        for (int gk = 0; gk < 2; gk++) {
+          double gp = v->gr_pos[gk];
+          if (gp >= v->start_frame && gp <= v->end_frame) {
+            float gl_s = 0.0f, gr_s = 0.0f;
+            sample_read_hq(s, gp, step, &gl_s, &gr_s);
+            if (!v->loop_mode && inv_gr_edge > 0.0) {
+              double d_lo = gp - v->start_frame;
+              double d_hi = v->end_frame - gp;
+              double d_min = d_lo < d_hi ? d_lo : d_hi;
+              if (d_min < gr_edge_frames) {
+                float t = (float)(d_min * inv_gr_edge);
+                if (t < 0.0f) t = 0.0f;
+                if (t > 1.0f) t = 1.0f;
+                float eg = t * t * (3.0f - 2.0f * t);
+                gl_s *= eg;
+                gr_s *= eg;
+              }
+            }
+            if (gk == 0) { l0 = gl_s; r0 = gr_s; }
+            else         { l1 = gl_s; r1 = gr_s; }
+          }
         }
         float denom = sqrtf(w0 * w0 + w1 * w1 + 2.0f * v->gr_corr * w0 * w1);
         float comp = (denom > 0.25f) ? (1.0f / denom) : 1.0f;
@@ -1374,7 +1415,10 @@ static void render_voices(EpCore* c, float* out_l, float* out_r,
         }
       }
 
+      float atk_g = 1.0f;
       if (v->atk_env < 1.0f) {
+        float t = v->atk_env;
+        atk_g = t * t * (3.0f - 2.0f * t);
         v->atk_env += v->atk_inc;
         if (v->atk_env > 1.0f) v->atk_env = 1.0f;
       }
@@ -1393,7 +1437,7 @@ static void render_voices(EpCore* c, float* out_l, float* out_r,
           end_fg = t * t * (3.0f - 2.0f * t);
         }
       }
-      float amp = v->atk_env * v->env * fg * end_fg;
+      float amp = atk_g * v->env * fg * end_fg;
       float ol = l * amp * gain_l;
       float or_ = r * amp * gain_r;
       ol_buf[i] += ol;
