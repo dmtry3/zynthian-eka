@@ -55,12 +55,14 @@ LEVEL_COLOR = "#3a4a5a"
 FROZEN_LEVEL_COLOR = "#1c7ed6"
 HEAD_COLOR = "#ffffff"
 FACES = ["offset", "rate", "length", "pitch", "reverse", "filter", "spray", "level",
-         "scan", "fine", "interval", "spread"]  # port order; pages Grain, Out, Flow
+         "scan", "fine", "interval", "spread", "pan", "grain_shape", "fb_send", "drive"]  # port order; pages Grain, Out, Flow, Layer
 DIV_NAMES = ["1/64", "1/32T", "1/64.", "1/32", "1/16T", "1/32.", "1/16", "1/8T", "1/16.", "1/8", "1/4T", "1/8.",
              "1/4", "1/2T", "1/4.", "1/2", "1/2.", "1 bar", "2 bars", "4 bars"]          # gx_div_names
 DIV_BEATS = [1 / 16.0, 1 / 12.0, 3 / 32.0, 1 / 8.0, 1 / 6.0, 3 / 16.0, 1 / 4.0, 1 / 3.0,
              3 / 8.0, 1 / 2.0, 2 / 3.0, 3 / 4.0, 1.0, 4 / 3.0, 3 / 2.0, 2.0, 3.0, 4.0, 8.0, 16.0]
-STREAM_GROUPS = ("g_grain", "g_flow", "g_out")
+STREAM_GROUPS = ("g_grain", "g_flow", "g_out", "g_layer")
+MIX_COLOR = "#63e6be"
+LEVEL_DEFAULTS = (0.0, -3.0, -3.0)
 MAX_PITCH = 24.0
 BUFFER_MIN, BUFFER_MAX = 1, 8
 LFO_SHAPES = ["Sine", "Tri", "Drift", "S&H"]   # GX_LFO_*
@@ -102,13 +104,19 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
         self._pending_drag = None
         self.last_tap = (None, 0.0)     # (symbol, time) of the last tap on a value, for a double tap
         self.env_view = False
-        self.view = 0                   # 0 buffer, 1 mod
+        self.view = 0                   # 0 buffer, 1 mod, 2 mix
         self.mod_box = None             # the Mod button
+        self.mix_box = None             # the Mix button
         self.mod_view = None            # values the mod page was drawn for
+        self.mix_view = None            # values the mix page was drawn for
         self._mod_layout_key = None
         self._mod_items = {}
         self._mod_vals = {}
         self.mod_boxes = []             # mod page: (x0, y0, x1, y1, kind, arg)
+        self._mix_layout_key = None
+        self._mix_items = {}
+        self._mix_vals = {}
+        self.mix_boxes = []             # mix page: (x0, y0, x1, y1, kind, arg)
         self.lfo_dots = []
         self.env_bar = None
         self.env_bar_box = None
@@ -164,6 +172,11 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
         self._mod_layout_key = None
         self._mod_items.clear()
         self._mod_vals.clear()
+        self._mix_layout_key = None
+        self._mix_items.clear()
+        self._mix_vals.clear()
+        self.mix_view = None
+        self.mix_boxes = []
 
     def _forget_mod_markers(self):
         for item in (*self.lfo_dots, self.env_bar, self.env_meter):
@@ -248,6 +261,26 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
 
     def _stream(self):
         return min(max(int(round(self._zval("stream", 1))), 1), STREAMS)
+
+    def _has_ctrl(self, sym):
+        try:
+            return sym in self.processor.controllers_dict
+        except Exception:
+            return False
+
+    def _stream_param(self, s, param_sym, face_sym, default):
+        """Read a per-stream parameter; for the selected stream prefer its live encoder value."""
+        if s == self._stream() and not self.sync_pending and face_sym and self._has_ctrl(face_sym):
+            return self._zval(face_sym, default)
+        full = "s%d_%s" % (s, param_sym)
+        if self._has_ctrl(full):
+            return self._zval(full, default)
+        return default
+
+    def _stream_shape01(self, s):
+        if self._has_ctrl("s%d_shape" % s):
+            return min(max(self._stream_param(s, "shape", "grain_shape", 0.0) / 100.0, 0.0), 1.0)
+        return min(max(self._zval("shape", 0.0), 0.0), 1.0)
 
     def _on_mask(self):
         return int(round(self._mon("on_mask", 1)))
@@ -385,13 +418,27 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
                 self.drawn = size
                 self._clear_canvas()
                 self.tab_view = None
-                self.top_view = self.bottom_view = self.offset_view = self.mod_view = None
+                self.top_view = self.bottom_view = self.offset_view = self.mod_view = self.mix_view = None
                 self.level_poly = None
                 self.grain_items, self.lfo_dots = [], []
                 self.env_bar = self.env_bar_box = self.env_meter = self.env_meter_box = None
                 self.bottom_boxes = {}
             self._draw_top()
             self._draw_mod()
+            return
+        if self.view == 2:
+            if self.drawn != size:
+                self.drawn = size
+                self._clear_canvas()
+                self.tab_view = None
+                self.top_view = self.bottom_view = self.offset_view = self.mod_view = self.mix_view = None
+                self.level_poly = None
+                self.grain_items, self.lfo_dots = [], []
+                self.env_bar = self.env_bar_box = self.env_meter = self.env_meter_box = None
+                self.bottom_boxes = {}
+                self.mod_boxes = []
+            self._draw_top()
+            self._draw_mix()
             return
         if self.drawn != size:
             self.drawn = size
@@ -461,8 +508,9 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
         hh = self._header_h()
         fx0 = self._content_x()
         avail = max(self.width, 80) - fx0 - 4
-        fw = max(84, min(140, int(avail * 0.30)))
-        mw = max(68, min(110, int(avail * 0.22)))
+        fw = max(76, min(124, int(avail * 0.25)))
+        mw = max(56, min(92, int(avail * 0.16)))
+        xw = max(56, min(92, int(avail * 0.16)))
         self.freeze_box = (fx0, fx0 + fw)
         ftext = "Frz %d%%" % amount
         self._item("freeze_rect", "rectangle", fx0, 2, fx0 + fw, hh - 2, outline=FREEZE_COLOR, fill=(FREEZE_COLOR if frozen else ""), tags="top")
@@ -474,6 +522,12 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
         self._item("mod_rect", "rectangle", mx0, 2, mx0 + mw, hh - 2, outline=LFO_COLORS[0], fill=(LFO_COLORS[0] if on else ""), tags="top")
         self._item("mod_text", "text", mx0 + mw / 2, hh / 2, text="Mod", font=self._fit_font("Mod", mw - 10, bfs),
                       fill=("#000000" if on else LFO_COLORS[0]), tags="top")
+        xx0 = mx0 + mw + 6
+        self.mix_box = (xx0, xx0 + xw)
+        mix_on = self.view == 2
+        self._item("mix_rect", "rectangle", xx0, 2, xx0 + xw, hh - 2, outline=MIX_COLOR, fill=(MIX_COLOR if mix_on else ""), tags="top")
+        self._item("mix_text", "text", xx0 + xw / 2, hh / 2, text="Mix", font=self._fit_font("Mix", xw - 10, bfs),
+                      fill=("#000000" if mix_on else MIX_COLOR), tags="top")
         small = (zynthian_gui_config.font_family, max(7, fs - 2))
         right = "%s · %d/%d" % (title, active, POOL) if title else "%d/%d" % (active, POOL)
         self._item("top_status", "text", max(self.width, 80) - 4, hh / 2, text=right, anchor="e", font=small,
@@ -576,7 +630,7 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
             self._configure(item, fill=STREAM_COLORS[s], state="normal")
 
     def _draw_bottom(self):
-        shape = min(max(self._zval("shape", 0), 0), 1)
+        shape = self._stream_shape01(self._stream())
         buf = self._buffer_s()
         minoff = int(round(self._mon("min_offset", 0)))
         sync = self._zval("sync", 0) >= 0.5
@@ -977,6 +1031,149 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
             mx0, my0, mx1, my1 = self.env_meter_box
             self._coords(self.env_meter, mx0, my0, mx0 + (mx1 - mx0) * ev, my1)
 
+    # ---------- mix page ----------
+    def _mix_mirror_face(self, sym, value):
+        """When editing a per-stream parameter of the selected stream, keep its encoder in sync."""
+        if not sym.startswith("s") or "_" not in sym:
+            return
+        head, tail = sym.split("_", 1)
+        if len(head) != 2 or not head[1].isdigit():
+            return
+        if int(head[1]) != self._stream():
+            return
+        face_map = {"level": "level", "pan": "pan", "shape": "grain_shape", "fb_send": "fb_send", "drive": "drive"}
+        face = face_map.get(tail)
+        if face and self._has_ctrl(face):
+            self._zset(face, value)
+
+    def _draw_mix(self):
+        c = self.widget_canvas
+        hh = self._header_h()
+        w, h = max(self.width, 80), max(self.height, 60)
+        x0, y0, x1, y1 = self._content_x(), hh + 6, w - 2, h - 4
+        sel = self._stream()
+        mask = self._on_mask()
+        strips = []
+        for i in range(STREAMS):
+            s = i + 1
+            on = bool(mask & (1 << i))
+            lvl = round(self._stream_param(s, "level", "level", LEVEL_DEFAULTS[i]), 1)
+            pan = int(round(self._stream_param(s, "pan", "pan", 0.0)))
+            fb = int(round(self._stream_param(s, "fb_send", "fb_send", 100.0)))
+            shp = int(round(self._stream_param(s, "shape", "grain_shape", 0.0)))
+            drv = int(round(self._stream_param(s, "drive", "drive", 0.0)))
+            strips.append((on, lvl, pan, fb, shp, drv))
+        view = (w, h, sel, tuple(strips))
+        layout_key = (w, h)
+        fs = self._font_size()
+        bfs = self._btn_font_size()
+        small = (zynthian_gui_config.font_family, max(7, fs - 3))
+        gap = 6
+        col_w = (x1 - x0 - gap * (STREAMS - 1)) / float(STREAMS)
+        hdr_h = max(26, min(36, int((y1 - y0) * 0.14)))
+        bar_h = max(24, min(34, int((y1 - y0) * 0.14)))
+        mini_h = max(24, min(34, int((y1 - y0) * 0.14)))
+        if layout_key != self._mix_layout_key:
+            self._mix_layout_key = layout_key
+            c.delete("mix")
+            self._mix_items.clear()
+            self._mix_vals.clear()
+            self.mix_boxes = []
+            for i in range(STREAMS):
+                cx0 = x0 + i * (col_w + gap)
+                cx1 = cx0 + col_w
+                self._mix_items[("frame", i)] = c.create_rectangle(cx0, y0, cx1, y1, outline=DIM, width=1, tags="mix")
+                # Header / On-Off toggle
+                hx0, hy0, hx1, hy1 = cx0 + 4, y0 + 4, cx1 - 4, y0 + 4 + hdr_h
+                self._mix_items[("on_r", i)] = c.create_rectangle(hx0, hy0, hx1, hy1, outline=DIM, fill="", tags="mix")
+                self._mix_items[("on_t", i)] = c.create_text((hx0 + hx1) / 2, (hy0 + hy1) / 2, text="", tags="mix")
+                self._mix_items[("on_w", i)] = hx1 - hx0 - 8
+                self.mix_boxes.append((hx0, hy0, hx1, hy1, "mix_on", i))
+                # Bottom mini-row: FB, Shp, Drv
+                my1 = y1 - 4
+                my0 = my1 - mini_h
+                mgap = 3
+                mw = (cx1 - cx0 - 8 - 2 * mgap) / 3.0
+                for k, kind in enumerate(("mix_fb", "mix_shape", "mix_drive")):
+                    bx0 = cx0 + 4 + k * (mw + mgap)
+                    bx1 = bx0 + mw
+                    self._mix_items[("mini_bg", i, k)] = c.create_rectangle(bx0, my0, bx1, my1, outline=DIM, fill="#1c1c1c", tags="mix")
+                    self._mix_items[("mini_fill", i, k)] = c.create_rectangle(bx0 + 1, my0 + 1, bx0 + 1, my1 - 1, outline="", fill=DIM, tags="mix")
+                    self._mix_items[("mini_t", i, k)] = c.create_text((bx0 + bx1) / 2, (my0 + my1) / 2, text="", font=small, fill=zynthian_gui_config.color_tx, tags="mix")
+                    self._mix_items[("mini_box", i, k)] = (bx0, my0, bx1, my1)
+                    self.mix_boxes.append((bx0, my0, bx1, my1, kind, i))
+                # Pan bar above mini-row
+                py1 = my0 - 4
+                py0 = py1 - bar_h
+                px0, px1 = cx0 + 4, cx1 - 4
+                pmid = (px0 + px1) / 2.0
+                self._mix_items[("pan_bg", i)] = c.create_rectangle(px0, py0, px1, py1, outline=DIM, fill="#1c1c1c", tags="mix")
+                self._mix_items[("pan_fill", i)] = c.create_rectangle(pmid, py0 + 1, pmid, py1 - 1, outline="", fill=DIM, tags="mix")
+                c.create_line(pmid, py0 + 2, pmid, py1 - 2, fill=DIM, tags="mix")
+                self._mix_items[("pan_t", i)] = c.create_text(pmid, (py0 + py1) / 2, text="C", fill=zynthian_gui_config.color_tx, tags="mix")
+                self._mix_items[("pan_box", i)] = (px0, py0, px1, py1)
+                self.mix_boxes.append((px0, py0, px1, py1, "mix_pan", i))
+                # Level fader between header and Pan bar
+                ly0 = hy1 + 5
+                ly1 = py0 - 5
+                lx0, lx1 = cx0 + 4, cx1 - 4
+                self._mix_items[("lvl_bg", i)] = c.create_rectangle(lx0, ly0, lx1, ly1, outline=DIM, fill="#181818", tags="mix")
+                self._mix_items[("lvl_fill", i)] = c.create_rectangle(lx0 + 1, ly1 - 1, lx1 - 1, ly1 - 1, outline="", fill=DIM, tags="mix")
+                self._mix_items[("lvl_t", i)] = c.create_text((lx0 + lx1) / 2, (ly0 + ly1) / 2, text="", fill=zynthian_gui_config.color_tx, tags="mix")
+                self._mix_items[("lvl_box", i)] = (lx0, ly0, lx1, ly1)
+                self.mix_boxes.append((lx0, ly0, lx1, ly1, "mix_level", i))
+        if view == self.mix_view:
+            return
+        self.mix_view = view
+        mv = self._mix_vals
+        for i in range(STREAMS):
+            on, lvl, pan, fb, shp, drv = strips[i]
+            selected = (i + 1 == sel)
+            col = STREAM_COLORS[i] if on else DIM
+            dim_fill = "#2d3a45" if not on else col
+            if mv.get(("frame", i)) != (selected, on):
+                mv[("frame", i)] = (selected, on)
+                c.itemconfig(self._mix_items[("frame", i)], outline=col, width=2 if selected else 1)
+                lbl = "Layer %d" % (i + 1) if on else "Layer %d · off" % (i + 1)
+                c.itemconfig(self._mix_items[("on_r", i)], outline=col, fill=col if on else "")
+                c.itemconfig(self._mix_items[("on_t", i)], text=lbl,
+                             font=self._fit_font(lbl, self._mix_items[("on_w", i)], bfs),
+                             fill="#000000" if on else col)
+            if mv.get(("lvl", i)) != (lvl, on):
+                mv[("lvl", i)] = (lvl, on)
+                lx0, ly0, lx1, ly1 = self._mix_items[("lvl_box", i)]
+                frac = min(max((lvl + 60.0) / 66.0, 0.0), 1.0)
+                fy = ly1 - 1 - frac * max(ly1 - ly0 - 2, 1.0)
+                c.coords(self._mix_items[("lvl_fill", i)], lx0 + 1, fy, lx1 - 1, ly1 - 1)
+                c.itemconfig(self._mix_items[("lvl_fill", i)], fill=dim_fill)
+                ltxt = "off" if lvl <= -59.5 else ("%+.0f dB" % lvl)
+                c.itemconfig(self._mix_items[("lvl_t", i)], text=ltxt,
+                             font=self._fit_font(ltxt, lx1 - lx0 - 8, bfs),
+                             fill="#000000" if (on and frac > 0.55) else zynthian_gui_config.color_tx)
+            if mv.get(("pan", i)) != (pan, on):
+                mv[("pan", i)] = (pan, on)
+                px0, py0, px1, py1 = self._mix_items[("pan_box", i)]
+                pmid = (px0 + px1) / 2.0
+                half = (px1 - px0 - 2) / 2.0
+                ppos = pmid + (pan / 100.0) * half
+                c.coords(self._mix_items[("pan_fill", i)], min(pmid, ppos), py0 + 1, max(pmid, ppos), py1 - 1)
+                c.itemconfig(self._mix_items[("pan_fill", i)], fill=dim_fill)
+                ptxt = "C" if pan == 0 else ("L%d" % -pan if pan < 0 else "R%d" % pan)
+                c.itemconfig(self._mix_items[("pan_t", i)], text=ptxt,
+                             font=self._fit_font(ptxt, px1 - px0 - 8, bfs),
+                             fill="#000000" if (on and abs(pan) > 45) else zynthian_gui_config.color_tx)
+            for k, (val, prefix) in enumerate(((fb, "FB"), (shp, "Shp"), (drv, "Drv"))):
+                if mv.get(("mini", i, k)) != (val, on):
+                    mv[("mini", i, k)] = (val, on)
+                    bx0, by0, bx1, by1 = self._mix_items[("mini_box", i, k)]
+                    frac = min(max(val / 100.0, 0.0), 1.0)
+                    c.coords(self._mix_items[("mini_fill", i, k)], bx0 + 1, by0 + 1,
+                             bx0 + 1 + frac * max(bx1 - bx0 - 2, 0.0), by1 - 1)
+                    c.itemconfig(self._mix_items[("mini_fill", i, k)], fill="#2b4540" if on else "#262626")
+                    mtxt = "%s %d" % (prefix, val)
+                    c.itemconfig(self._mix_items[("mini_t", i, k)], text=mtxt,
+                                 font=self._fit_font(mtxt, bx1 - bx0 - 4, max(7, fs - 2)))
+
     # ---------- touch ----------
     def _hit(self, event):
         hh = self._header_h()
@@ -989,6 +1186,8 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
                     return ("freeze", None)
                 if self.mod_box and self.mod_box[0] - pad <= event.x <= self.mod_box[1] + pad:
                     return ("mod", None)
+                if self.mix_box and self.mix_box[0] - pad <= event.x <= self.mix_box[1] + pad:
+                    return ("mix", None)
                 if pad == 0:
                     continue
                 return None
@@ -997,6 +1196,10 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
                     return (name, None)
             if self.view == 1:
                 for x0, y0, x1, y1, kind, arg in self.mod_boxes:
+                    if x0 - pad <= event.x <= x1 + pad and y0 - pad <= event.y <= y1 + pad:
+                        return (kind, arg)
+            if self.view == 2:
+                for x0, y0, x1, y1, kind, arg in self.mix_boxes:
                     if x0 - pad <= event.x <= x1 + pad and y0 - pad <= event.y <= y1 + pad:
                         return (kind, arg)
         return None
@@ -1008,9 +1211,22 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
             return (("env_attack", "env_time", 0), ("env_release", "env_time", 300),
                     ("env_sensitivity", "env_sens", 0))[arg]
         if name == "shape":
+            s = self._stream()
+            if self._has_ctrl("s%d_shape" % s):
+                return "s%d_shape" % s, "mix_pct", 0
             return "shape", "shape_value", 0
         if name == "freeze":
             return "freeze_amount", "freeze_value", 0
+        if name == "mix_level":
+            return "s%d_level" % (arg + 1), "mix_level", LEVEL_DEFAULTS[arg]
+        if name == "mix_pan":
+            return "s%d_pan" % (arg + 1), "mix_pan", 0
+        if name == "mix_fb":
+            return "s%d_fb_send" % (arg + 1), "mix_pct", 100
+        if name == "mix_shape":
+            return "s%d_shape" % (arg + 1), "mix_pct", 0
+        if name == "mix_drive":
+            return "s%d_drive" % (arg + 1), "mix_pct", 0
         if name == "cell":
             return self._cell_sym(arg[0], self._stream(), arg[1]), "cell", 0
         if name == "lrate" and self._zval("lfo%d_sync" % (arg + 1), 0) >= 0.5:
@@ -1040,26 +1256,33 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
             return
         if self.last_tap[0] == sym and now - self.last_tap[1] < DOUBLE_TAP:
             self._zset(sym, reset)
+            self._mix_mirror_face(sym, reset)
             self._last_param_ts = now
             self.press = None
             self.last_tap = (None, 0.0)
             self.refresh_gui(sample_telemetry=False)
             return
         self.last_tap = (sym, now)
-        start = event.y if kind in ("cell", "rate", "env_time", "env_sens", "note") else event.x
+        start = event.y if kind in ("cell", "rate", "env_time", "env_sens", "note", "mix_level") else event.x
         self.drag = (sym, self._zval(sym, reset), start, kind)
 
     def _apply_drag(self, x, y):
         if not self.drag:
             return
         sym, v0, start, kind = self.drag
-        delta = start - y if kind in ("cell", "rate", "env_time", "env_sens", "note") else x - start  # up / right: more
+        delta = start - y if kind in ("cell", "rate", "env_time", "env_sens", "note", "mix_level") else x - start  # up / right: more
         if kind in ("cell", "depth"):
             v = int(min(max(round(v0 + delta * CELL_PER_PX), -100), 100))
         elif kind == "note":
             v = min(max(round(v0 - delta / 12.0), 0), len(DIV_NAMES) - 1)
         elif kind == "smooth":
             v = min(max(round(v0 + delta * CELL_PER_PX), 0), 100)
+        elif kind == "mix_level":
+            v = float(min(max(round(v0 + delta * 0.4, 1), -60.0), 6.0))
+        elif kind == "mix_pan":
+            v = float(min(max(round(v0 + delta * 1.2), -100), 100))
+        elif kind == "mix_pct":
+            v = float(min(max(round(v0 + delta * CELL_PER_PX), 0), 100))
         elif kind == "env_time":
             lo, hi = (0, 1000) if sym == "env_attack" else (10, 5000)
             v = min(max(round((v0 + 10) * 2 ** (delta / 24.0) - 10), lo), hi)
@@ -1076,10 +1299,13 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
             v = min(max(v0 * 2 ** (delta * RATE_OCT_PER_PX), LFO_MIN_HZ), LFO_MAX_HZ)
             v = round(v, 2 if v < 10 else 1)
         if self._zset(sym, v):
+            self._mix_mirror_face(sym, v)
             if kind == "freeze_value":
                 self._draw_top()
-            elif kind == "shape_value":
+            elif kind == "shape_value" or (kind == "mix_pct" and self.view == 0):
                 self._draw_bottom()
+            elif kind in ("mix_level", "mix_pan", "mix_pct"):
+                self._draw_mix()
             else:
                 self._draw_mod()
 
@@ -1124,6 +1350,12 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
         elif name == "mod":
             self.view = 0 if self.view == 1 else 1
             self.drawn = None
+        elif name == "mix":
+            self.view = 0 if self.view == 2 else 2
+            self.drawn = None
+        elif name == "mix_on":
+            on = bool(self._on_mask() & (1 << i))
+            self._zset("s%d_on" % (i + 1), 0 if on else 1)
         elif name == "lsync":
             sym = "lfo%d_sync" % (i + 1)
             self._zset(sym, 0 if self._zval(sym, 0) >= 0.5 else 1)

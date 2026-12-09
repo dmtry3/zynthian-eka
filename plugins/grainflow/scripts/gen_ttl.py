@@ -13,7 +13,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STREAMS = 3
 
 # Knob pages, in this order (higher displayPriority first).
-GROUPS = [("g_main", "Main"), ("g_grain", "Grain"), ("g_flow", "Flow"), ("g_out", "Out")]
+GROUPS = [("g_main", "Main"), ("g_grain", "Grain"), ("g_flow", "Flow"), ("g_out", "Out"), ("g_layer", "Layer")]
 
 # (symbol, name, default, min, max, extra properties, group). Indices 0.. in this order.
 CONTROLS = [
@@ -40,6 +40,11 @@ CONTROLS = [
      " ,\n        ".join('[ rdfs:label "%s" ; rdf:value %d ]' % (name, i)
                            for i, name in enumerate(gen_presets.INTERVALS)) + " ;", "g_flow"),
     ("spread", "Spread %", 50, 0, 100, "", "g_flow"),
+    # Layer page: per-stream Pan, Shape, Feedback Send and Drive.
+    ("pan", "Pan %", 0, -100, 100, "", "g_layer"),
+    ("grain_shape", "Shape %", 0, 0, 100, "", "g_layer"),
+    ("fb_send", "FB Send %", 100, 0, 100, "", "g_layer"),
+    ("drive", "Drive %", 0, 0, 100, "", "g_layer"),
 ]
 
 # The 8 values of a stream (same order as the Grain/Out knobs), then "on".
@@ -103,6 +108,14 @@ def params():
             for d in ("filter", "scan"):
                 out.append(("m%d_s%d_%s" % (l + 1, s + 1, d), "Source %d to stream %d %s %%" % (l + 1, s + 1, d), "atom:Int", 0, -100, 100))
     out.append(("lv2_enabled", "Enabled", "atom:Int", 1, 0, 1))
+    for s in range(STREAMS):
+        out.append(("s%d_pan" % (s + 1), "Stream %d pan %%" % (s + 1), "atom:Float", 0, -100, 100))
+    for s in range(STREAMS):
+        out.append(("s%d_shape" % (s + 1), "Stream %d shape %%" % (s + 1), "atom:Float", 0, 0, 100))
+    for s in range(STREAMS):
+        out.append(("s%d_fb_send" % (s + 1), "Stream %d FB send %%" % (s + 1), "atom:Float", 100, 0, 100))
+    for s in range(STREAMS):
+        out.append(("s%d_drive" % (s + 1), "Stream %d drive %%" % (s + 1), "atom:Float", 0, 0, 100))
     return out
 
 
@@ -192,6 +205,10 @@ def main():
              ("cur_interval", "Selected intervals", 0, 0, len(gen_presets.INTERVALS) - 1),
              ("cur_spread", "Selected spread %", 50, 0, 100)]
     mons += [("grain_pitch%d" % (k + 1), "Grain %d pitch" % (k + 1), 0, -36, 36) for k in range(16)]
+    mons += [("cur_pan", "Selected pan %", 0, -100, 100),
+             ("cur_grain_shape", "Selected shape %", 0, 0, 100),
+             ("cur_fb_send", "Selected FB send %", 100, 0, 100),
+             ("cur_drive", "Selected drive %", 0, 0, 100)]
     for sym, name, d, lo, hi in mons:
         ports.append("""    [
         a lv2:OutputPort , lv2:ControlPort ;

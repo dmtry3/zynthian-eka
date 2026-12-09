@@ -9,9 +9,11 @@ URI = "http://dmtry3.github.io/zynthian-eka/grainflow"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # stream values in knob order, then the ones set in the widget
-KEYS = ["offset", "rate", "length", "pitch", "reverse", "filter", "spray", "level", "fine", "spread", "interval", "on", "scan"]
+KEYS = ["offset", "rate", "length", "pitch", "reverse", "filter", "spray", "level", "fine", "spread", "interval", "on", "scan",
+        "pan", "shape", "fb_send", "drive"]
 DEFAULT = {"offset": 100, "rate": 100, "length": 500, "pitch": 0, "reverse": 0, "filter": 0, "spray": 0,
-           "level": 0, "fine": 0, "spread": 0, "interval": 0, "on": 0, "scan": 0}
+           "level": 0, "fine": 0, "spread": 0, "interval": 0, "on": 0, "scan": 0,
+           "pan": 0, "shape": None, "fb_send": 100, "drive": 0}
 INTERVALS = ["Off", "Oct", "Oct +-", "Fifth", "Major", "Minor", "Sus", "Penta", "Wide",
              "Q Oct", "Q Fifth", "Q Major", "Q Minor", "Q Penta"]   # gx_interval_names
 IV = {n: i for i, n in enumerate(INTERVALS)}
@@ -54,9 +56,11 @@ MODS = {
 RATE_MODS = {"living_cloud": (70, 0)}  # depth %: other LFO -> this LFO's rate
 
 
-def st(offset, rate, length, pitch=0, fine=0, reverse=0, filt=0, spread=0, level=0, spray=0, iv="Off", scan=0):
+def st(offset, rate, length, pitch=0, fine=0, reverse=0, filt=0, spread=0, level=0, spray=0, iv="Off", scan=0,
+       pan=0, shape=None, fb_send=100, drive=0):
     return {"offset": offset, "rate": rate, "length": length, "pitch": pitch, "fine": fine, "reverse": reverse,
-            "filter": filt, "spread": spread, "level": level, "spray": spray, "interval": IV[iv], "on": 1, "scan": scan}
+            "filter": filt, "spread": spread, "level": level, "spray": spray, "interval": IV[iv], "on": 1, "scan": scan,
+            "pan": pan, "shape": shape, "fb_send": fb_send, "drive": drive}
 
 
 # Extra State settings, shared by TTL generation and audio rendering fixtures.
@@ -172,7 +176,7 @@ PRESETS = [
       st(1000, 300, 2500, pitch=-12, filt=-30, spread=100, level=-3)]),
 ]
 PORTS = ["stream", "mix", "feedback", "freeze", "offset", "rate", "length", "pitch", "reverse", "filter", "spray", "level",
-         "scan", "fine", "interval", "spread"]
+         "scan", "fine", "interval", "spread", "pan", "grain_shape", "fb_send", "drive"]
 
 
 def manifest_entries():
@@ -194,7 +198,11 @@ def write_presets_ttl():
         sel = next((i for i, s in enumerate(streams) if s["on"]), 0)
         s_sel = streams[sel]
         ports = {"stream": sel + 1, "mix": mix, "feedback": fb, "freeze": 0}
-        ports.update({k: s_sel[k] for k in PORTS[4:]})
+        for k in PORTS[4:]:
+            if k == "grain_shape":
+                ports[k] = s_sel["shape"] if s_sel["shape"] is not None else shape * 100.0
+            else:
+                ports[k] = s_sel[k]
         lines = ["<%s#preset_%s>" % (URI, pid), "    a pset:Preset ;", "    lv2:appliesTo <%s> ;" % URI,
                  "    rdfs:label \"%s\" ;" % label, "    pset:bank <%s#bank_factory> ;" % URI, "    lv2:port"]
         lines.append(" ,\n".join('        [ lv2:symbol "%s" ; pset:value %.1f ]' % (k, ports[k]) for k in PORTS) + " ;")
@@ -202,7 +210,7 @@ def write_presets_ttl():
         st_lines = []
         for i, s in enumerate(streams):
             for k in KEYS:
-                v = s[k]
+                v = (shape * 100.0) if (k == "shape" and s[k] is None) else s[k]
                 st_lines.append("        <%s#s%d_%s> %s" % (URI, i + 1, k, str(int(v)) if k in ("on", "interval") else "%.1f" % v))
         st_lines.append("        <%s#buffer> %d" % (URI, buf))
         st_lines.append("        <%s#shape> %g" % (URI, shape))

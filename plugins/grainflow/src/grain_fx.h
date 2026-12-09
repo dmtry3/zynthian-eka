@@ -70,6 +70,10 @@ typedef struct {
   float spray;       /* 0..1: random start time (+-Rate) and place (+-Length) of each grain */
   int   interval;    /* 0 off; 1..8 random intervals; GX_Q_FIRST..GX_NINTERVALS-1 quantized Pitch */
   float scan;        /* -2..2: source cursor speed; 0 off, +1 normal forward, -1 normal backward */
+  float pan;         /* -1..1: stereo balance (-1 left, 0 center, +1 right) */
+  float shape;       /* 0..1: per-stream grain envelope (0 Hann -> 1 flat plateau with short edges) */
+  float fb_send;     /* 0..1: share of this stream sent into Feedback */
+  float drive;       /* 0..1: soft saturation on the stream bus */
 } GxStream;
 
 typedef struct {
@@ -128,7 +132,7 @@ typedef struct {
   uint32_t rng;
   float    win[GX_WIN + 2];
   GxSvf    svf[GX_STREAMS][2];
-  float    fgain[GX_STREAMS];  /* stream gains in use, ramped */
+  float    fgain_l[GX_STREAMS], fgain_r[GX_STREAMS]; /* stream L/R gains (level * pan), ramped */
   float    dry, wet;           /* < 0: not set yet */
   float    in_peak;            /* input peak, decaying, for the widget */
   float    bypass_mix;

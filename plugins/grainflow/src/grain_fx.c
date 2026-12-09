@@ -76,6 +76,10 @@ void gx_default_params(GxParams* p) {
     t->length_ms = 500.0f;
     t->spread = 0.0f;
     t->gain = 1.0f;
+    t->pan = 0.0f;
+    t->shape = 0.0f;
+    t->fb_send = 1.0f;
+    t->drive = 0.0f;
   }
   p->mix = 0.5f;
   p->gain = 1.0f;
@@ -125,7 +129,7 @@ void gx_reset(GrainFx* x) {
   x->last_l = x->last_r = 0.0f;
   memset(x->g, 0, sizeof x->g);
   memset(x->svf, 0, sizeof x->svf);
-  for (int s = 0; s < GX_STREAMS; s++) { x->next[s] = 0.0; x->fgain[s] = -1.0f; }
+  for (int s = 0; s < GX_STREAMS; s++) { x->next[s] = 0.0; x->fgain_l[s] = x->fgain_r[s] = -1.0f; }
   memset(x->scan_pos, 0, sizeof x->scan_pos);
   memset(x->scan_offset, 0, sizeof x->scan_offset);
   memset(x->scan_active, 0, sizeof x->scan_active);
@@ -392,8 +396,10 @@ static void spawn(GrainFx* x, const GxParams* p, int s, int t, uint64_t head) {
   g->fade = g->fade_n = 0;
   /* Overlapping grains at the same pitch read the same delayed signal and add up in phase:
    * scale by the sum of the windows, so Rate and Length do not change the level much. */
-  /* Broader range than the old Sharp window; retain at least 1 ms per edge. */
-  float taper = 1.0f - 0.98f * clampf(p->shape, 0, 1);
+  /* Broader range than the old Sharp window; retain at least 1 ms per edge.
+   * Per-stream shape takes precedence; fallback to legacy global p->shape if stream shape is 0. */
+  float shp = st->shape > 0.0f ? st->shape : p->shape;
+  float taper = 1.0f - 0.98f * clampf(shp, 0, 1);
   taper = fminf(1, fmaxf(taper, (float)(0.002 * x->sr / g->len)));
   g->win_step = (float)GX_WIN / (g->len * taper);
   float mean = 1.0f - taper * 0.5f;
@@ -470,6 +476,11 @@ static inline float softclip(float v) {
   if (a <= 0.7f) return v;
   float y = 0.7f + 0.3f * tanhf((a - 0.7f) / 0.3f);
   return v < 0 ? -y : y;
+}
+
+/* Soft saturation for per-stream Drive (0..1): unity small-signal gain, warm harmonics as drive rises. */
+static inline float saturate(float v, float pre, float inv_norm) {
+  return tanhf(v * pre) * inv_norm;
 }
 
 static void chunk(GrainFx* x, const GxParams* p, const float* il, const float* ir, float* ol, float* orr, int n) {
@@ -676,29 +687,51 @@ static void chunk(GrainFx* x, const GxParams* p, const float* il, const float* i
   float dry = cosf(clampf(p->mix, 0.0f, 1.0f) * (float)M_PI * 0.5f);
   float wet = sinf(clampf(p->mix, 0.0f, 1.0f) * (float)M_PI * 0.5f) * p->gain;
   if (x->dry < 0.0f) { x->dry = dry; x->wet = wet; }
-  float wl[GX_CHUNK], wr[GX_CHUNK];
+  float wl[GX_CHUNK], wr[GX_CHUNK], fbl[GX_CHUNK], fbr[GX_CHUNK];
   memset(wl, 0, sizeof(float) * n);
   memset(wr, 0, sizeof(float) * n);
+  memset(fbl, 0, sizeof(float) * n);
+  memset(fbr, 0, sizeof(float) * n);
   for (int s = 0; s < GX_STREAMS; s++) {
-    float gt = p->s[s].on ? p->s[s].gain * x->am[s] : 0.0f;
-    if (x->fgain[s] < 0.0f) x->fgain[s] = gt;
-    float g0 = x->fgain[s], dg = (gt - g0) / n;
-    x->fgain[s] = gt;
-    if (g0 == 0.0f && gt == 0.0f) continue;          /* silent stream: its filter state may rest */
+    float base_g = p->s[s].on ? p->s[s].gain * x->am[s] : 0.0f;
+    float pan = clampf(p->s[s].pan, -1.0f, 1.0f);
+    float pl = pan > 0.0f ? cosf(pan * (float)M_PI * 0.5f) : 1.0f;
+    float pr = pan < 0.0f ? cosf(-pan * (float)M_PI * 0.5f) : 1.0f;
+    float gtl = base_g * pl, gtr = base_g * pr;
+    if (x->fgain_l[s] < 0.0f) { x->fgain_l[s] = gtl; x->fgain_r[s] = gtr; }
+    float g0l = x->fgain_l[s], dgl = (gtl - g0l) / n;
+    float g0r = x->fgain_r[s], dgr = (gtr - g0r) / n;
+    x->fgain_l[s] = gtl; x->fgain_r[s] = gtr;
+    if (g0l == 0.0f && gtl == 0.0f && g0r == 0.0f && gtr == 0.0f) continue; /* silent stream: its filter state may rest */
     float fg; int hp;
     float base_filter = clampf(p->s[s].filter, -1, 1);
     /* Modulate within the selected filter type to avoid switching SVF topology at zero. */
     float filter = base_filter > 0 ? clampf(base_filter + x->fm[s], 1e-8f, 1)
                                    : clampf(base_filter + x->fm[s], -1, 0);
     svf_coefs(filter, x->sr, &fg, &hp);
+    float drive = clampf(p->s[s].drive, 0.0f, 1.0f);
+    float pre = 1.0f + 5.0f * drive;
+    float inv_norm = drive > 0.0f ? 1.0f / tanhf(pre) : 1.0f;
+    float fbs = clampf(p->s[s].fb_send, 0.0f, 1.0f);
     for (int i = 0; i < n; i++) {
-      float gg = g0 + dg * (i + 1);
-      wl[i] += gg * svf(&x->svf[s][0], x->sl[s][i], fg, hp);
-      wr[i] += gg * svf(&x->svf[s][1], x->sr_[s][i], fg, hp);
+      float gl = g0l + dgl * (i + 1), gr = g0r + dgr * (i + 1);
+      float sl = svf(&x->svf[s][0], x->sl[s][i], fg, hp);
+      float sr = svf(&x->svf[s][1], x->sr_[s][i], fg, hp);
+      if (drive > 0.0f) {
+        sl = saturate(sl, pre, inv_norm);
+        sr = saturate(sr, pre, inv_norm);
+      }
+      float out_l = gl * sl, out_r = gr * sr;
+      wl[i] += out_l;
+      wr[i] += out_r;
+      if (fbs > 0.0f) {
+        fbl[i] += fbs * out_l;
+        fbr[i] += fbs * out_r;
+      }
     }
   }
-  memcpy(x->fbl, wl, sizeof(float) * n);              /* for Feedback in the next chunk */
-  memcpy(x->fbr, wr, sizeof(float) * n);
+  memcpy(x->fbl, fbl, sizeof(float) * n);              /* for Feedback in the next chunk */
+  memcpy(x->fbr, fbr, sizeof(float) * n);
   x->fbn = n;
   float d0 = x->dry, dd = (dry - d0) / n, e0 = x->wet, de = (wet - e0) / n;
   x->dry = dry; x->wet = wet;

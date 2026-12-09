@@ -25,7 +25,11 @@
         [ lv2:symbol "scan" ; pset:value 0.0 ] ,
         [ lv2:symbol "fine" ; pset:value 5.0 ] ,
         [ lv2:symbol "interval" ; pset:value 0.0 ] ,
-        [ lv2:symbol "spread" ; pset:value 100.0 ] ;
+        [ lv2:symbol "spread" ; pset:value 100.0 ] ,
+        [ lv2:symbol "pan" ; pset:value 0.0 ] ,
+        [ lv2:symbol "grain_shape" ; pset:value 15.0 ] ,
+        [ lv2:symbol "fb_send" ; pset:value 100.0 ] ,
+        [ lv2:symbol "drive" ; pset:value 0.0 ] ;
     state:state [
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_offset> 700.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_rate> 70.0 ;
@@ -40,6 +44,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_on> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_shape> 15.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_offset> 1600.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_rate> 110.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_length> 1000.0 ;
@@ -53,6 +61,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_on> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_shape> 15.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_offset> 2400.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_rate> 160.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_length> 1200.0 ;
@@ -66,6 +78,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_on> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_shape> 15.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#buffer> 8 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#shape> 0.15 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#sync> 0 ;
@@ -164,7 +180,11 @@
         [ lv2:symbol "scan" ; pset:value 0.0 ] ,
         [ lv2:symbol "fine" ; pset:value 0.0 ] ,
         [ lv2:symbol "interval" ; pset:value 0.0 ] ,
-        [ lv2:symbol "spread" ; pset:value 90.0 ] ;
+        [ lv2:symbol "spread" ; pset:value 90.0 ] ,
+        [ lv2:symbol "pan" ; pset:value 0.0 ] ,
+        [ lv2:symbol "grain_shape" ; pset:value 25.0 ] ,
+        [ lv2:symbol "fb_send" ; pset:value 100.0 ] ,
+        [ lv2:symbol "drive" ; pset:value 0.0 ] ;
     state:state [
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_offset> 180.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_rate> 45.0 ;
@@ -179,6 +199,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_on> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_shape> 25.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_offset> 700.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_rate> 90.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_length> 700.0 ;
@@ -192,6 +216,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_on> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_shape> 25.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_offset> 1200.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_rate> 120.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_length> 800.0 ;
@@ -205,6 +233,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_on> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_shape> 25.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#buffer> 4 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#shape> 0.25 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#sync> 0 ;
@@ -303,7 +335,11 @@
         [ lv2:symbol "scan" ; pset:value 12.0 ] ,
         [ lv2:symbol "fine" ; pset:value 7.0 ] ,
         [ lv2:symbol "interval" ; pset:value 0.0 ] ,
-        [ lv2:symbol "spread" ; pset:value 100.0 ] ;
+        [ lv2:symbol "spread" ; pset:value 100.0 ] ,
+        [ lv2:symbol "pan" ; pset:value 0.0 ] ,
+        [ lv2:symbol "grain_shape" ; pset:value 0.0 ] ,
+        [ lv2:symbol "fb_send" ; pset:value 100.0 ] ,
+        [ lv2:symbol "drive" ; pset:value 0.0 ] ;
     state:state [
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_offset> 800.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_rate> 65.0 ;
@@ -318,6 +354,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_on> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_scan> 12.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_offset> 1600.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_rate> 100.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_length> 1200.0 ;
@@ -331,6 +371,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_on> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_offset> 2200.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_rate> 150.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_length> 1500.0 ;
@@ -344,6 +388,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_on> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#buffer> 8 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#shape> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#sync> 0 ;
@@ -442,7 +490,11 @@
         [ lv2:symbol "scan" ; pset:value 0.0 ] ,
         [ lv2:symbol "fine" ; pset:value 0.0 ] ,
         [ lv2:symbol "interval" ; pset:value 13.0 ] ,
-        [ lv2:symbol "spread" ; pset:value 90.0 ] ;
+        [ lv2:symbol "spread" ; pset:value 90.0 ] ,
+        [ lv2:symbol "pan" ; pset:value 0.0 ] ,
+        [ lv2:symbol "grain_shape" ; pset:value 65.0 ] ,
+        [ lv2:symbol "fb_send" ; pset:value 100.0 ] ,
+        [ lv2:symbol "drive" ; pset:value 0.0 ] ;
     state:state [
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_offset> 500.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_rate> 125.0 ;
@@ -457,6 +509,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_interval> 13 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_on> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_shape> 65.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_offset> 1000.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_rate> 250.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_length> 300.0 ;
@@ -470,6 +526,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_interval> 9 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_on> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_shape> 65.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_offset> 1500.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_rate> 500.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_length> 500.0 ;
@@ -483,6 +543,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_on> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_shape> 65.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#buffer> 4 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#shape> 0.65 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#sync> 1 ;
@@ -581,7 +645,11 @@
         [ lv2:symbol "scan" ; pset:value 0.0 ] ,
         [ lv2:symbol "fine" ; pset:value 0.0 ] ,
         [ lv2:symbol "interval" ; pset:value 9.0 ] ,
-        [ lv2:symbol "spread" ; pset:value 80.0 ] ;
+        [ lv2:symbol "spread" ; pset:value 80.0 ] ,
+        [ lv2:symbol "pan" ; pset:value 0.0 ] ,
+        [ lv2:symbol "grain_shape" ; pset:value 0.0 ] ,
+        [ lv2:symbol "fb_send" ; pset:value 100.0 ] ,
+        [ lv2:symbol "drive" ; pset:value 0.0 ] ;
     state:state [
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_offset> 500.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_rate> 90.0 ;
@@ -596,6 +664,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_interval> 9 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_on> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_offset> 900.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_rate> 150.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_length> 400.0 ;
@@ -609,6 +681,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_interval> 10 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_on> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_offset> 1400.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_rate> 220.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_length> 600.0 ;
@@ -622,6 +698,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_on> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#buffer> 4 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#shape> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#sync> 0 ;
@@ -720,7 +800,11 @@
         [ lv2:symbol "scan" ; pset:value 25.0 ] ,
         [ lv2:symbol "fine" ; pset:value 0.0 ] ,
         [ lv2:symbol "interval" ; pset:value 0.0 ] ,
-        [ lv2:symbol "spread" ; pset:value 70.0 ] ;
+        [ lv2:symbol "spread" ; pset:value 70.0 ] ,
+        [ lv2:symbol "pan" ; pset:value 0.0 ] ,
+        [ lv2:symbol "grain_shape" ; pset:value 0.0 ] ,
+        [ lv2:symbol "fb_send" ; pset:value 100.0 ] ,
+        [ lv2:symbol "drive" ; pset:value 0.0 ] ;
     state:state [
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_offset> 100.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_rate> 45.0 ;
@@ -735,6 +819,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_on> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_scan> 25.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_offset> 900.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_rate> 80.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_length> 600.0 ;
@@ -748,6 +836,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_on> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_scan> -15.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_offset> 1800.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_rate> 100.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_length> 800.0 ;
@@ -761,6 +853,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_on> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_scan> 10.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#buffer> 4 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#shape> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#sync> 0 ;
@@ -859,7 +955,11 @@
         [ lv2:symbol "scan" ; pset:value 0.0 ] ,
         [ lv2:symbol "fine" ; pset:value 5.0 ] ,
         [ lv2:symbol "interval" ; pset:value 0.0 ] ,
-        [ lv2:symbol "spread" ; pset:value 100.0 ] ;
+        [ lv2:symbol "spread" ; pset:value 100.0 ] ,
+        [ lv2:symbol "pan" ; pset:value 0.0 ] ,
+        [ lv2:symbol "grain_shape" ; pset:value 0.0 ] ,
+        [ lv2:symbol "fb_send" ; pset:value 100.0 ] ,
+        [ lv2:symbol "drive" ; pset:value 0.0 ] ;
     state:state [
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_offset> 900.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_rate> 65.0 ;
@@ -874,6 +974,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_on> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_offset> 1600.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_rate> 100.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_length> 1200.0 ;
@@ -887,6 +991,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_on> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_offset> 2400.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_rate> 140.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_length> 1600.0 ;
@@ -900,6 +1008,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_on> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#buffer> 8 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#shape> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#sync> 0 ;
@@ -998,7 +1110,11 @@
         [ lv2:symbol "scan" ; pset:value 0.0 ] ,
         [ lv2:symbol "fine" ; pset:value 0.0 ] ,
         [ lv2:symbol "interval" ; pset:value 0.0 ] ,
-        [ lv2:symbol "spread" ; pset:value 50.0 ] ;
+        [ lv2:symbol "spread" ; pset:value 50.0 ] ,
+        [ lv2:symbol "pan" ; pset:value 0.0 ] ,
+        [ lv2:symbol "grain_shape" ; pset:value 0.0 ] ,
+        [ lv2:symbol "fb_send" ; pset:value 100.0 ] ,
+        [ lv2:symbol "drive" ; pset:value 0.0 ] ;
     state:state [
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_offset> 100.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_rate> 100.0 ;
@@ -1013,6 +1129,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_on> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_offset> 250.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_rate> 120.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_length> 400.0 ;
@@ -1026,6 +1146,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_on> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_offset> 400.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_rate> 150.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_length> 600.0 ;
@@ -1039,6 +1163,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_on> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#buffer> 4 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#shape> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#sync> 0 ;
@@ -1137,7 +1265,11 @@
         [ lv2:symbol "scan" ; pset:value 0.0 ] ,
         [ lv2:symbol "fine" ; pset:value 10.0 ] ,
         [ lv2:symbol "interval" ; pset:value 0.0 ] ,
-        [ lv2:symbol "spread" ; pset:value 60.0 ] ;
+        [ lv2:symbol "spread" ; pset:value 60.0 ] ,
+        [ lv2:symbol "pan" ; pset:value 0.0 ] ,
+        [ lv2:symbol "grain_shape" ; pset:value 0.0 ] ,
+        [ lv2:symbol "fb_send" ; pset:value 100.0 ] ,
+        [ lv2:symbol "drive" ; pset:value 0.0 ] ;
     state:state [
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_offset> 12.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_rate> 12.0 ;
@@ -1152,6 +1284,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_on> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_offset> 18.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_rate> 12.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_length> 35.0 ;
@@ -1165,6 +1301,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_on> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_offset> 30.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_rate> 20.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_length> 40.0 ;
@@ -1178,6 +1318,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_on> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#buffer> 4 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#shape> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#sync> 0 ;
@@ -1276,7 +1420,11 @@
         [ lv2:symbol "scan" ; pset:value 0.0 ] ,
         [ lv2:symbol "fine" ; pset:value 14.0 ] ,
         [ lv2:symbol "interval" ; pset:value 0.0 ] ,
-        [ lv2:symbol "spread" ; pset:value 90.0 ] ;
+        [ lv2:symbol "spread" ; pset:value 90.0 ] ,
+        [ lv2:symbol "pan" ; pset:value 0.0 ] ,
+        [ lv2:symbol "grain_shape" ; pset:value 0.0 ] ,
+        [ lv2:symbol "fb_send" ; pset:value 100.0 ] ,
+        [ lv2:symbol "drive" ; pset:value 0.0 ] ;
     state:state [
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_offset> 25.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_rate> 40.0 ;
@@ -1291,6 +1439,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_on> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_offset> 40.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_rate> 45.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_length> 100.0 ;
@@ -1304,6 +1456,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_on> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_offset> 60.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_rate> 50.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_length> 120.0 ;
@@ -1317,6 +1473,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_on> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#buffer> 4 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#shape> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#sync> 0 ;
@@ -1415,7 +1575,11 @@
         [ lv2:symbol "scan" ; pset:value 0.0 ] ,
         [ lv2:symbol "fine" ; pset:value 0.0 ] ,
         [ lv2:symbol "interval" ; pset:value 0.0 ] ,
-        [ lv2:symbol "spread" ; pset:value 30.0 ] ;
+        [ lv2:symbol "spread" ; pset:value 30.0 ] ,
+        [ lv2:symbol "pan" ; pset:value 0.0 ] ,
+        [ lv2:symbol "grain_shape" ; pset:value 0.0 ] ,
+        [ lv2:symbol "fb_send" ; pset:value 100.0 ] ,
+        [ lv2:symbol "drive" ; pset:value 0.0 ] ;
     state:state [
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_offset> 90.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_rate> 40.0 ;
@@ -1430,6 +1594,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_on> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_offset> 120.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_rate> 50.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_length> 80.0 ;
@@ -1443,6 +1611,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_on> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_offset> 30.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_rate> 60.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_length> 120.0 ;
@@ -1456,6 +1628,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_on> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#buffer> 4 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#shape> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#sync> 0 ;
@@ -1554,7 +1730,11 @@
         [ lv2:symbol "scan" ; pset:value 0.0 ] ,
         [ lv2:symbol "fine" ; pset:value 0.0 ] ,
         [ lv2:symbol "interval" ; pset:value 0.0 ] ,
-        [ lv2:symbol "spread" ; pset:value 0.0 ] ;
+        [ lv2:symbol "spread" ; pset:value 0.0 ] ,
+        [ lv2:symbol "pan" ; pset:value 0.0 ] ,
+        [ lv2:symbol "grain_shape" ; pset:value 0.0 ] ,
+        [ lv2:symbol "fb_send" ; pset:value 100.0 ] ,
+        [ lv2:symbol "drive" ; pset:value 0.0 ] ;
     state:state [
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_offset> 30.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_rate> 50.0 ;
@@ -1569,6 +1749,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_on> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_offset> 40.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_rate> 60.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_length> 150.0 ;
@@ -1582,6 +1766,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_on> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_offset> 90.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_rate> 40.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_length> 80.0 ;
@@ -1595,6 +1783,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_on> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#buffer> 4 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#shape> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#sync> 0 ;
@@ -1693,7 +1885,11 @@
         [ lv2:symbol "scan" ; pset:value 0.0 ] ,
         [ lv2:symbol "fine" ; pset:value 0.0 ] ,
         [ lv2:symbol "interval" ; pset:value 0.0 ] ,
-        [ lv2:symbol "spread" ; pset:value 70.0 ] ;
+        [ lv2:symbol "spread" ; pset:value 70.0 ] ,
+        [ lv2:symbol "pan" ; pset:value 0.0 ] ,
+        [ lv2:symbol "grain_shape" ; pset:value 0.0 ] ,
+        [ lv2:symbol "fb_send" ; pset:value 100.0 ] ,
+        [ lv2:symbol "drive" ; pset:value 0.0 ] ;
     state:state [
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_offset> 500.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_rate> 80.0 ;
@@ -1708,6 +1904,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_on> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_offset> 800.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_rate> 100.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_length> 300.0 ;
@@ -1721,6 +1921,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_on> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_offset> 650.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_rate> 120.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_length> 500.0 ;
@@ -1734,6 +1938,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_on> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#buffer> 4 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#shape> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#sync> 0 ;
@@ -1832,7 +2040,11 @@
         [ lv2:symbol "scan" ; pset:value 0.0 ] ,
         [ lv2:symbol "fine" ; pset:value 0.0 ] ,
         [ lv2:symbol "interval" ; pset:value 0.0 ] ,
-        [ lv2:symbol "spread" ; pset:value 0.0 ] ;
+        [ lv2:symbol "spread" ; pset:value 0.0 ] ,
+        [ lv2:symbol "pan" ; pset:value 0.0 ] ,
+        [ lv2:symbol "grain_shape" ; pset:value 100.0 ] ,
+        [ lv2:symbol "fb_send" ; pset:value 100.0 ] ,
+        [ lv2:symbol "drive" ; pset:value 0.0 ] ;
     state:state [
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_offset> 8.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_rate> 20.0 ;
@@ -1847,6 +2059,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_on> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_shape> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_offset> 15.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_rate> 35.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_length> 18.0 ;
@@ -1860,6 +2076,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_on> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_shape> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_offset> 40.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_rate> 80.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_length> 30.0 ;
@@ -1873,6 +2093,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_on> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_shape> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#buffer> 4 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#shape> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#sync> 0 ;
@@ -1971,7 +2195,11 @@
         [ lv2:symbol "scan" ; pset:value 0.0 ] ,
         [ lv2:symbol "fine" ; pset:value 6.0 ] ,
         [ lv2:symbol "interval" ; pset:value 0.0 ] ,
-        [ lv2:symbol "spread" ; pset:value 100.0 ] ;
+        [ lv2:symbol "spread" ; pset:value 100.0 ] ,
+        [ lv2:symbol "pan" ; pset:value 0.0 ] ,
+        [ lv2:symbol "grain_shape" ; pset:value 0.0 ] ,
+        [ lv2:symbol "fb_send" ; pset:value 100.0 ] ,
+        [ lv2:symbol "drive" ; pset:value 0.0 ] ;
     state:state [
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_offset> 300.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_rate> 60.0 ;
@@ -1986,6 +2214,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_on> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_offset> 700.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_rate> 80.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_length> 1000.0 ;
@@ -1999,6 +2231,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_on> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_offset> 1200.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_rate> 120.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_length> 1500.0 ;
@@ -2012,6 +2248,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_on> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#buffer> 4 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#shape> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#sync> 0 ;
@@ -2110,7 +2350,11 @@
         [ lv2:symbol "scan" ; pset:value 0.0 ] ,
         [ lv2:symbol "fine" ; pset:value 0.0 ] ,
         [ lv2:symbol "interval" ; pset:value 0.0 ] ,
-        [ lv2:symbol "spread" ; pset:value 100.0 ] ;
+        [ lv2:symbol "spread" ; pset:value 100.0 ] ,
+        [ lv2:symbol "pan" ; pset:value 0.0 ] ,
+        [ lv2:symbol "grain_shape" ; pset:value 0.0 ] ,
+        [ lv2:symbol "fb_send" ; pset:value 100.0 ] ,
+        [ lv2:symbol "drive" ; pset:value 0.0 ] ;
     state:state [
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_offset> 1500.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_rate> 20.0 ;
@@ -2125,6 +2369,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_on> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_offset> 2500.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_rate> 40.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_length> 600.0 ;
@@ -2138,6 +2386,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_on> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_offset> 2000.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_rate> 60.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_length> 400.0 ;
@@ -2151,6 +2403,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_on> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#buffer> 4 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#shape> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#sync> 0 ;
@@ -2249,7 +2505,11 @@
         [ lv2:symbol "scan" ; pset:value 0.0 ] ,
         [ lv2:symbol "fine" ; pset:value 0.0 ] ,
         [ lv2:symbol "interval" ; pset:value 0.0 ] ,
-        [ lv2:symbol "spread" ; pset:value 30.0 ] ;
+        [ lv2:symbol "spread" ; pset:value 30.0 ] ,
+        [ lv2:symbol "pan" ; pset:value 0.0 ] ,
+        [ lv2:symbol "grain_shape" ; pset:value 0.0 ] ,
+        [ lv2:symbol "fb_send" ; pset:value 100.0 ] ,
+        [ lv2:symbol "drive" ; pset:value 0.0 ] ;
     state:state [
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_offset> 400.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_rate> 400.0 ;
@@ -2264,6 +2524,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_on> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_offset> 800.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_rate> 800.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_length> 800.0 ;
@@ -2277,6 +2541,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_on> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_offset> 600.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_rate> 400.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_length> 400.0 ;
@@ -2290,6 +2558,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_on> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#buffer> 4 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#shape> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#sync> 1 ;
@@ -2388,7 +2660,11 @@
         [ lv2:symbol "scan" ; pset:value 0.0 ] ,
         [ lv2:symbol "fine" ; pset:value 0.0 ] ,
         [ lv2:symbol "interval" ; pset:value 0.0 ] ,
-        [ lv2:symbol "spread" ; pset:value 0.0 ] ;
+        [ lv2:symbol "spread" ; pset:value 0.0 ] ,
+        [ lv2:symbol "pan" ; pset:value 0.0 ] ,
+        [ lv2:symbol "grain_shape" ; pset:value 0.0 ] ,
+        [ lv2:symbol "fb_send" ; pset:value 100.0 ] ,
+        [ lv2:symbol "drive" ; pset:value 0.0 ] ;
     state:state [
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_offset> 30.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_rate> 25.0 ;
@@ -2403,6 +2679,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_on> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_offset> 50.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_rate> 30.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_length> 80.0 ;
@@ -2416,6 +2696,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_on> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_offset> 40.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_rate> 40.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_length> 60.0 ;
@@ -2429,6 +2713,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_on> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#buffer> 4 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#shape> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#sync> 0 ;
@@ -2527,7 +2815,11 @@
         [ lv2:symbol "scan" ; pset:value 0.0 ] ,
         [ lv2:symbol "fine" ; pset:value 0.0 ] ,
         [ lv2:symbol "interval" ; pset:value 0.0 ] ,
-        [ lv2:symbol "spread" ; pset:value 0.0 ] ;
+        [ lv2:symbol "spread" ; pset:value 0.0 ] ,
+        [ lv2:symbol "pan" ; pset:value 0.0 ] ,
+        [ lv2:symbol "grain_shape" ; pset:value 100.0 ] ,
+        [ lv2:symbol "fb_send" ; pset:value 100.0 ] ,
+        [ lv2:symbol "drive" ; pset:value 0.0 ] ;
     state:state [
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_offset> 100.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_rate> 125.0 ;
@@ -2542,6 +2834,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_on> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_shape> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_offset> 250.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_rate> 250.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_length> 60.0 ;
@@ -2555,6 +2851,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_on> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_shape> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_offset> 375.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_rate> 375.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_length> 60.0 ;
@@ -2568,6 +2868,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_on> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_shape> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#buffer> 4 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#shape> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#sync> 1 ;
@@ -2666,7 +2970,11 @@
         [ lv2:symbol "scan" ; pset:value 0.0 ] ,
         [ lv2:symbol "fine" ; pset:value 0.0 ] ,
         [ lv2:symbol "interval" ; pset:value 7.0 ] ,
-        [ lv2:symbol "spread" ; pset:value 80.0 ] ;
+        [ lv2:symbol "spread" ; pset:value 80.0 ] ,
+        [ lv2:symbol "pan" ; pset:value 0.0 ] ,
+        [ lv2:symbol "grain_shape" ; pset:value 0.0 ] ,
+        [ lv2:symbol "fb_send" ; pset:value 100.0 ] ,
+        [ lv2:symbol "drive" ; pset:value 0.0 ] ;
     state:state [
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_offset> 300.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_rate> 110.0 ;
@@ -2681,6 +2989,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_interval> 7 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_on> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_offset> 450.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_rate> 220.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_length> 220.0 ;
@@ -2694,6 +3006,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_interval> 3 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_on> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_offset> 600.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_rate> 330.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_length> 400.0 ;
@@ -2707,6 +3023,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_interval> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_on> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#buffer> 4 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#shape> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#sync> 0 ;
@@ -2805,7 +3125,11 @@
         [ lv2:symbol "scan" ; pset:value 0.0 ] ,
         [ lv2:symbol "fine" ; pset:value 0.0 ] ,
         [ lv2:symbol "interval" ; pset:value 4.0 ] ,
-        [ lv2:symbol "spread" ; pset:value 90.0 ] ;
+        [ lv2:symbol "spread" ; pset:value 90.0 ] ,
+        [ lv2:symbol "pan" ; pset:value 0.0 ] ,
+        [ lv2:symbol "grain_shape" ; pset:value 0.0 ] ,
+        [ lv2:symbol "fb_send" ; pset:value 100.0 ] ,
+        [ lv2:symbol "drive" ; pset:value 0.0 ] ;
     state:state [
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_offset> 200.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_rate> 40.0 ;
@@ -2820,6 +3144,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_interval> 4 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_on> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_offset> 500.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_rate> 60.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_length> 800.0 ;
@@ -2833,6 +3161,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_interval> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_on> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_offset> 400.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_rate> 50.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_length> 600.0 ;
@@ -2846,6 +3178,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_interval> 5 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_on> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#buffer> 4 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#shape> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#sync> 0 ;
@@ -2944,7 +3280,11 @@
         [ lv2:symbol "scan" ; pset:value 0.0 ] ,
         [ lv2:symbol "fine" ; pset:value 0.0 ] ,
         [ lv2:symbol "interval" ; pset:value 0.0 ] ,
-        [ lv2:symbol "spread" ; pset:value 30.0 ] ;
+        [ lv2:symbol "spread" ; pset:value 30.0 ] ,
+        [ lv2:symbol "pan" ; pset:value 0.0 ] ,
+        [ lv2:symbol "grain_shape" ; pset:value 100.0 ] ,
+        [ lv2:symbol "fb_send" ; pset:value 100.0 ] ,
+        [ lv2:symbol "drive" ; pset:value 0.0 ] ;
     state:state [
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_offset> 250.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_rate> 125.0 ;
@@ -2959,6 +3299,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_on> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_shape> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_offset> 375.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_rate> 250.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_length> 120.0 ;
@@ -2972,6 +3316,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_on> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_shape> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_offset> 500.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_rate> 500.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_length> 250.0 ;
@@ -2985,6 +3333,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_on> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_shape> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#buffer> 4 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#shape> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#sync> 1 ;
@@ -3083,7 +3435,11 @@
         [ lv2:symbol "scan" ; pset:value 0.0 ] ,
         [ lv2:symbol "fine" ; pset:value 0.0 ] ,
         [ lv2:symbol "interval" ; pset:value 0.0 ] ,
-        [ lv2:symbol "spread" ; pset:value 100.0 ] ;
+        [ lv2:symbol "spread" ; pset:value 100.0 ] ,
+        [ lv2:symbol "pan" ; pset:value 0.0 ] ,
+        [ lv2:symbol "grain_shape" ; pset:value 0.0 ] ,
+        [ lv2:symbol "fb_send" ; pset:value 100.0 ] ,
+        [ lv2:symbol "drive" ; pset:value 0.0 ] ;
     state:state [
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_offset> 800.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_rate> 40.0 ;
@@ -3098,6 +3454,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_on> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_offset> 1600.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_rate> 70.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_length> 900.0 ;
@@ -3111,6 +3471,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_on> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_offset> 1200.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_rate> 80.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_length> 700.0 ;
@@ -3124,6 +3488,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_on> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#buffer> 4 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#shape> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#sync> 0 ;
@@ -3222,7 +3590,11 @@
         [ lv2:symbol "scan" ; pset:value 0.0 ] ,
         [ lv2:symbol "fine" ; pset:value 0.0 ] ,
         [ lv2:symbol "interval" ; pset:value 1.0 ] ,
-        [ lv2:symbol "spread" ; pset:value 100.0 ] ;
+        [ lv2:symbol "spread" ; pset:value 100.0 ] ,
+        [ lv2:symbol "pan" ; pset:value 0.0 ] ,
+        [ lv2:symbol "grain_shape" ; pset:value 100.0 ] ,
+        [ lv2:symbol "fb_send" ; pset:value 100.0 ] ,
+        [ lv2:symbol "drive" ; pset:value 0.0 ] ;
     state:state [
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_offset> 80.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_rate> 25.0 ;
@@ -3237,6 +3609,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_interval> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_on> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_shape> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_offset> 200.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_rate> 60.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_length> 40.0 ;
@@ -3250,6 +3626,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_on> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_shape> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_offset> 150.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_rate> 40.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_length> 80.0 ;
@@ -3263,6 +3643,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_on> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_shape> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#buffer> 4 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#shape> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#sync> 0 ;
@@ -3361,7 +3745,11 @@
         [ lv2:symbol "scan" ; pset:value 0.0 ] ,
         [ lv2:symbol "fine" ; pset:value 5.0 ] ,
         [ lv2:symbol "interval" ; pset:value 0.0 ] ,
-        [ lv2:symbol "spread" ; pset:value 100.0 ] ;
+        [ lv2:symbol "spread" ; pset:value 100.0 ] ,
+        [ lv2:symbol "pan" ; pset:value 0.0 ] ,
+        [ lv2:symbol "grain_shape" ; pset:value 0.0 ] ,
+        [ lv2:symbol "fb_send" ; pset:value 100.0 ] ,
+        [ lv2:symbol "drive" ; pset:value 0.0 ] ;
     state:state [
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_offset> 800.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_rate> 200.0 ;
@@ -3376,6 +3764,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_on> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s1_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s1_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_offset> 600.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_rate> 250.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_length> 1500.0 ;
@@ -3389,6 +3781,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_on> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s2_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s2_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_offset> 1000.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_rate> 300.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_length> 2500.0 ;
@@ -3402,6 +3798,10 @@
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_interval> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_on> 1 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#s3_scan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_pan> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_shape> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_fb_send> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/grainflow#s3_drive> 0.0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#buffer> 4 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#shape> 0 ;
         <http://dmtry3.github.io/zynthian-eka/grainflow#sync> 0 ;

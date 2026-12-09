@@ -116,9 +116,9 @@ spec.loader.exec_module(W)
 
 
 # ---------- fake plugin and Zynthian ----------
-DEFAULTS = [[100, 100, 500, 12, 0, 0, 0, 0, 0, 0, 0, 0],
-            [250, 120, 400, 0, 0, 0, 0, -3, 0, 0, 0, 50],
-            [400, 150, 600, -12, 0, 0, 0, -3, 0, 0, 0, 50]]
+DEFAULTS = [[100, 100, 500, 12, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 100, 0],
+            [250, 120, 400, 0, 0, 0, 0, -3, 0, 0, 0, 50, 0, 0, 100, 0],
+            [400, 150, 600, -12, 0, 0, 0, -3, 0, 0, 0, 50, 0, 0, 100, 0]]
 
 
 class Plugin:
@@ -140,7 +140,8 @@ class Plugin:
             for v in range(len(W.FACES)):
                 if face[v] != self.face[v]:
                     self.q[sel][v] = face[v]
-                    self.ctl["s%d_%s" % (sel + 1, W.FACES[v])].value = face[v]
+                    psym = "shape" if W.FACES[v] == "grain_shape" else W.FACES[v]
+                    self.ctl["s%d_%s" % (sel + 1, psym)].value = face[v]
             self.face = face
         for i in range(3):
             self.on[i] = int(self.ctl["s%d_on" % (i + 1)].value)
@@ -197,7 +198,8 @@ for i in range(3):
         for d in ("pitch", "offset", "length", "level", "filter", "scan"):
             ctl["m%d_s%d_%s" % (l + 1, i + 1, d)] = Zctrl(0)
     for v, s in enumerate(W.FACES):
-        ctl["s%d_%s" % (i + 1, s)] = Zctrl(DEFAULTS[i][v])
+        psym = "shape" if s == "grain_shape" else s
+        ctl["s%d_%s" % (i + 1, psym)] = Zctrl(DEFAULTS[i][v])
 for l, (hz, shp) in enumerate(((0.3, 0), (1.0, 2))):
     ctl["lfo%d_rate" % (l + 1)] = Zctrl(hz)
     ctl["lfo%d_shape" % (l + 1)] = Zctrl(shp)
@@ -213,7 +215,8 @@ proc.controllers_dict = ctl
 proc.plugin = Plugin(ctl)
 control = Control()
 control.shown = True
-control.list_data = [("g_main", 0, 0, proc, 0), ("g_grain", 0, 0, proc, 0), ("g_flow", 0, 0, proc, 0), ("g_out", 0, 0, proc, 0)]
+control.list_data = [("g_main", 0, 0, proc, 0), ("g_grain", 0, 0, proc, 0), ("g_flow", 0, 0, proc, 0),
+                     ("g_out", 0, 0, proc, 0), ("g_layer", 0, 0, proc, 0)]
 control.screen_info = control.list_data[0]
 
 w = W.zynthian_widget_eka_grain_flow(control)
@@ -313,7 +316,28 @@ check(ctl["buffer"].value == 5, "Buffer +")
 bx = w.bottom_boxes["shape"]
 sx, sy = (bx[0] + bx[2]) / 2, (bx[1] + bx[3]) / 2
 w._on_press(Ev(sx, sy)); w._on_motion(Ev(sx + 50, sy)); w._on_release(Ev(sx + 50, sy))
-check(ctl["shape"].value == 0.5, "Shape drag reaches intermediate envelope")
+check(ctl["s1_shape"].value > 0 and ctl["grain_shape"].value == ctl["s1_shape"].value,
+      "Shape drag updates selected stream shape and Layer encoder")
+tick()
+# Mix view: toggle Mix button, adjust Level/Pan/FB/Drive on strips and toggle layer on/off
+xx0, xx1 = w.mix_box
+tap((xx0 + xx1) / 2, lh / 2)
+check(w.view == 2, "Mix button opens Mixer screen")
+tick()
+lvl_box = [b for b in w.mix_boxes if b[4] == "mix_level" and b[5] == 1][0]
+lx, ly = (lvl_box[0] + lvl_box[2]) / 2, (lvl_box[1] + lvl_box[3]) / 2
+w._on_press(Ev(lx, ly)); w._on_motion(Ev(lx, ly - 15)); w._on_release(Ev(lx, ly - 15))
+check(ctl["s2_level"].value > -3.0, "Mixer Level fader raises stream 2 level")
+pan_box = [b for b in w.mix_boxes if b[4] == "mix_pan" and b[5] == 0][0]
+px, py = (pan_box[0] + pan_box[2]) / 2, (pan_box[1] + pan_box[3]) / 2
+w._on_press(Ev(px, py)); w._on_motion(Ev(px + 30, py)); w._on_release(Ev(px + 30, py))
+check(ctl["s1_pan"].value > 0 and ctl["pan"].value == ctl["s1_pan"].value,
+      "Mixer Pan bar updates stream 1 pan and mirrors to Pan encoder")
+on_box = [b for b in w.mix_boxes if b[4] == "mix_on" and b[5] == 1][0]
+tap((on_box[0] + on_box[2]) / 2, (on_box[1] + on_box[3]) / 2)
+check(ctl["s2_on"].value == 1, "Mixer Layer 2 header toggles stream 2 on")
+tap((xx0 + xx1) / 2, lh / 2)
+check(w.view == 0, "Mix button returns to Buffer screen")
 tick()
 bx = w.bottom_boxes["sync"]
 tap((bx[0] + bx[2]) / 2, (bx[1] + bx[3]) / 2)
@@ -334,13 +358,13 @@ ctl["fine"].value = 10
 ctl["interval"].value = 2
 ctl["spread"].value = 70
 tick()
-check(proc.plugin.q[0][8:] == [25, 10, 2, 70], "all four Flow encoders update the selected stream")
+check(proc.plugin.q[0][8:12] == [25, 10, 2, 70], "all four Flow encoders update the selected stream")
 x0, y0, x1, y1 = w.tab_boxes[1]
 tap((x0 + x1) / 2, (y0 + y1) / 2)
 tick(2)
 check(control.selected is None, "selecting a stream keeps the Flow page open")
-check([ctl[s].value for s in W.FACES[8:]] == [0, 0, 0, 50], "Flow encoders show stream 2 values")
-check(proc.plugin.q[0][8:] == [25, 10, 2, 70], "stale Flow encoders did not overwrite stream 1")
+check([ctl[s].value for s in W.FACES[8:12]] == [0, 0, 0, 50], "Flow encoders show stream 2 values")
+check(proc.plugin.q[0][8:12] == [25, 10, 2, 70], "stale Flow encoders did not overwrite stream 1")
 ctl["scan"].value = -15
 ctl["fine"].value = -8
 ctl["interval"].value = 3
@@ -348,14 +372,31 @@ ctl["spread"].value = 90
 tick()
 ctl["stream"].value = 1
 tick(2)
-check([ctl[s].value for s in W.FACES[8:]] == [25, 10, 2, 70], "switching back restores stream 1 Flow values")
-check(proc.plugin.q[1][8:] == [-15, -8, 3, 90], "stream 2 keeps its own Flow values")
+check([ctl[s].value for s in W.FACES[8:12]] == [25, 10, 2, 70], "switching back restores stream 1 Flow values")
+check(proc.plugin.q[1][8:12] == [-15, -8, 3, 90], "stream 2 keeps its own Flow values")
 # Loading State while Flow is open must refresh these controls too.
-proc.plugin.q[0][8:] = [40, 5, 1, 60]
+proc.plugin.q[0][8:12] = [40, 5, 1, 60]
 proc.plugin.loads += 1
 proc.plugin.face = None
 tick(2)
-check([ctl[s].value for s in W.FACES[8:]] == [40, 5, 1, 60], "preset restore refreshes all Flow encoders")
+check([ctl[s].value for s in W.FACES[8:12]] == [40, 5, 1, 60], "preset restore refreshes all Flow encoders")
+# Layer encoders synchronize per stream just like Flow.
+control.screen_info = control.list_data[4]  # Layer is open
+control.selected = None
+ctl["pan"].value = -35
+ctl["grain_shape"].value = 40
+ctl["fb_send"].value = 50
+ctl["drive"].value = 25
+tick()
+check(proc.plugin.q[0][12:16] == [-35, 40, 50, 25], "all four Layer encoders update the selected stream")
+x0, y0, x1, y1 = w.tab_boxes[1]
+tap((x0 + x1) / 2, (y0 + y1) / 2)
+tick(2)
+check(control.selected is None, "selecting a stream keeps the Layer page open")
+check([ctl[s].value for s in W.FACES[12:16]] == [0, 0, 100, 0], "Layer encoders show stream 2 values")
+ctl["stream"].value = 1
+tick(2)
+check([ctl[s].value for s in W.FACES[12:16]] == [-35, 40, 50, 25], "switching back restores stream 1 Layer values")
 
 # Mod page: open it, change LFO 2's shape, drag a cell of the selected stream (1), drag LFO 1's rate
 mx0, mx1 = w.mod_box
@@ -601,7 +642,7 @@ def performance_check():
             g.refresh_gui(sample_telemetry=False)
         assert len(g._coord_cache) < 30 and len(g._config_cache) < 30
     # Views and resizes invalidate per-item caches and populate fresh items.
-    for view in (0, 1):
+    for view in (0, 1, 2):
         g.view = view
         for width, height in ((800,480), (480,240), (800,300)):
             g.width, g.height, g.drawn = width, height, None

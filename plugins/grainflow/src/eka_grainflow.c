@@ -29,20 +29,21 @@
 
 /* Control input ports come first: Zynthian numbers LV2 parameters from len(control ports)+1. */
 enum { P_STREAM = 0, P_MIX, P_FEEDBACK, P_FREEZE,           /* page Main */
-       P_FACE0,                                             /* Grain (4), Out (4), Flow (4); grouped by TTL */
-       P_CTL_END = P_FACE0 + 12,
+       P_FACE0,                                             /* Grain (4), Out (4), Flow (4), Layer (4); grouped by TTL */
+       P_CTL_END = P_FACE0 + 16,
        P_IN_L = P_CTL_END, P_IN_R, P_OUT_L, P_OUT_R, P_CONTROL, P_NOTIFY,
        P_PEAK, P_ACTIVE, P_LOADS, P_MIN_OFFSET, P_SEL, P_ON_MASK, P_CUR0,
        P_LFO0 = P_CUR0 + 8,                                 /* lfo1, lfo2: their values now, -1..1 */
        P_ENV = P_LFO0 + GX_LFOS,                            /* the input level as the Env source sees it, 0..1 */
        P_BPM, P_RATE_DIV, P_OFFSET_DIV,                     /* tempo; note values of the selected stream (-1: no sync) */
        P_GRAIN0, P_FREEZE_PHASE = P_GRAIN0 + 16, P_RECORD_PEAK,
-       P_CUR_FLOW0, P_GRAIN_PITCH0 = P_CUR_FLOW0 + 4, P_END = P_GRAIN_PITCH0 + 16 };
+       P_CUR_FLOW0, P_GRAIN_PITCH0 = P_CUR_FLOW0 + 4,
+       P_CUR_LAYER0 = P_GRAIN_PITCH0 + 16, P_END = P_CUR_LAYER0 + 4 };
 #define N_GRAIN_PORTS 16
 
-/* The original 8 values of a stream: Grain then Out. Flow maps to existing extra parameters. */
+/* The original 8 values of a stream: Grain then Out. Flow and Layer map to extra parameters. */
 enum { V_OFFSET = 0, V_RATE, V_LENGTH, V_PITCH, V_REVERSE, V_FILTER, V_SPRAY, V_LEVEL, NV };
-#define NFACES (NV + 4)
+#define NFACES (NV + 8)
 static const char* const v_names[NV] = { "offset", "rate", "length", "pitch", "reverse", "filter", "spray", "level" };
 static const float v_min[NV] = { 1, GX_MIN_RATE_MS, GX_MIN_LENGTH_MS, -GX_MAX_PITCH, 0, -100, 0, -60 };
 static const float v_max[NV] = { 8000, GX_MAX_RATE_MS, GX_MAX_LENGTH_MS, GX_MAX_PITCH, 100, 100, 100, 6 };
@@ -67,7 +68,9 @@ enum { Q_STREAM0 = 0, Q_PER_STREAM = NV + 4, Q_BUFFER = Q_PER_STREAM * GX_STREAM
        Q_LFO_MODE0 = Q_SCAN0 + GX_STREAMS, Q_ENV_ATTACK = Q_LFO_MODE0 + GX_LFOS,
        Q_ENV_RELEASE, Q_ENV_SENS, Q_SMOOTH0, Q_LFO_SYNC0 = Q_SMOOTH0 + GX_LFOS,
        Q_LFO_DIV0 = Q_LFO_SYNC0 + GX_LFOS, Q_CELL_EXTRA0 = Q_LFO_DIV0 + GX_LFOS,
-       Q_ENABLED = Q_CELL_EXTRA0 + GX_MSRC * GX_STREAMS * 2, NQ };
+       Q_ENABLED = Q_CELL_EXTRA0 + GX_MSRC * GX_STREAMS * 2,
+       Q_PAN0, Q_SHAPE0 = Q_PAN0 + GX_STREAMS, Q_FB_SEND0 = Q_SHAPE0 + GX_STREAMS,
+       Q_DRIVE0 = Q_FB_SEND0 + GX_STREAMS, NQ = Q_DRIVE0 + GX_STREAMS };
 static const char* const m_names[GX_MDST] = { "pitch", "offset", "length", "level", "filter", "scan" };
 static const float lfo_rate_def[GX_LFOS] = { 0.3f, 1.0f };
 static const int lfo_shape_def[GX_LFOS] = { GX_LFO_SINE, GX_LFO_DRIFT };
@@ -137,12 +140,24 @@ static inline void write_port(Plugin* P, int idx, float val) {
 static int q_index(int s, int v) { return s * Q_PER_STREAM + v; }       /* v = Q_ON, Q_FINE too */
 static int q_face(int s, int v) {
   if (v < NV) return q_index(s, v);
-  static const int extra[] = { -1, Q_FINE, Q_INTERVAL, Q_SPREAD };  /* Scan, Fine, Intervals, Spread */
-  return v == NV ? Q_SCAN0 + s : q_index(s, extra[v - NV]);
+  if (v < NV + 4) {
+    static const int extra[] = { -1, Q_FINE, Q_INTERVAL, Q_SPREAD };  /* Scan, Fine, Intervals, Spread */
+    return v == NV ? Q_SCAN0 + s : q_index(s, extra[v - NV]);
+  }
+  switch (v - (NV + 4)) {
+    case 0: return Q_PAN0 + s;
+    case 1: return Q_SHAPE0 + s;
+    case 2: return Q_FB_SEND0 + s;
+    default: return Q_DRIVE0 + s;
+  }
 }
 
 static void q_name(int i, char* out, size_t n) {
-  if (i == Q_ENABLED) snprintf(out, n, "lv2_enabled");
+  if (i >= Q_DRIVE0) snprintf(out, n, "s%d_drive", i - Q_DRIVE0 + 1);
+  else if (i >= Q_FB_SEND0) snprintf(out, n, "s%d_fb_send", i - Q_FB_SEND0 + 1);
+  else if (i >= Q_SHAPE0) snprintf(out, n, "s%d_shape", i - Q_SHAPE0 + 1);
+  else if (i >= Q_PAN0) snprintf(out, n, "s%d_pan", i - Q_PAN0 + 1);
+  else if (i == Q_ENABLED) snprintf(out, n, "lv2_enabled");
   else if (i == Q_BUFFER) snprintf(out, n, "buffer");
   else if (i == Q_SHAPE) snprintf(out, n, "shape");
   else if (i == Q_SYNC) snprintf(out, n, "sync");
@@ -173,6 +188,7 @@ static void q_name(int i, char* out, size_t n) {
 
 static int q_is_lfo_rate(int i) { return i >= Q_LFO0 && i < Q_CELL0 && (i - Q_LFO0) % 2 == 0; }
 static int q_is_int(int i) {
+  if (i >= Q_PAN0) return 0;
   if (i == Q_SHAPE || i == Q_FREEZE_AMOUNT || (i >= Q_SCAN0 && i < Q_LFO_MODE0)) return 0;
   if (i >= Q_CELL_EXTRA0) return 1;
   if (i >= Q_LFO_SYNC0) return 1;
@@ -182,6 +198,10 @@ static int q_is_int(int i) {
 }
 
 static float q_clamp(int i, float v) {
+  if (i >= Q_DRIVE0) return clampf(v, 0, 100);
+  if (i >= Q_FB_SEND0) return clampf(v, 0, 100);
+  if (i >= Q_SHAPE0) return clampf(v, 0, 100);
+  if (i >= Q_PAN0) return clampf(v, -100, 100);
   if (i == Q_ENABLED) return !isfinite(v) || v >= 0.5f;
   if (i >= Q_CELL_EXTRA0) return clampf(roundf(v), -100, 100);
   if (i >= Q_LFO_DIV0) return clampf(roundf(v), 0, GX_NDIVS - 1);
@@ -224,6 +244,7 @@ static void q_defaults(Plugin* P) {
   P->q[Q_ENV_RELEASE] = 300;
   for (int l = 0; l < GX_LFOS; l++) P->q[Q_LFO_DIV0 + l] = 12;
   P->q[Q_ENABLED] = 1.0f;
+  for (int s = 0; s < GX_STREAMS; s++) P->q[Q_FB_SEND0 + s] = 100.0f;
 }
 
 static void apply_params(Plugin* P) {
@@ -244,10 +265,14 @@ static void apply_params(Plugin* P) {
     t->interval = (int)v[Q_INTERVAL];
     t->gain = gx_db(v[V_LEVEL]);
     t->scan = P->q[Q_SCAN0 + s] * 0.01f;
+    t->pan = P->q[Q_PAN0 + s] * 0.01f;
+    t->shape = P->q[Q_SHAPE0 + s] * 0.01f;
+    t->fb_send = P->q[Q_FB_SEND0 + s] * 0.01f;
+    t->drive = P->q[Q_DRIVE0 + s] * 0.01f;
   }
   p->buffer_s = P->q[Q_BUFFER];
   p->sync = P->q[Q_SYNC] >= 0.5f;
-  p->shape = P->q[Q_SHAPE];
+  p->shape = 0.0f;
   for (int l = 0; l < GX_LFOS; l++) {
     p->lfo[l].rate = P->q[Q_LFO0 + 2 * l];
     p->lfo[l].shape = (int)P->q[Q_LFO0 + 2 * l + 1];
@@ -365,7 +390,16 @@ static void read_events(Plugin* P) {
     float v;
     if (i >= 0 && atom_number(P, val, &v)) {
       float nv = q_clamp(i, v);
-      if (nv != P->q[i]) { P->q[i] = nv; P->param_changed = 1; }
+      if (nv != P->q[i]) {
+        P->q[i] = nv;
+        P->param_changed = 1;
+        /* Legacy global shape (0..1): mirror to the selected stream's per-stream shape (0..100). */
+        if (i == Q_SHAPE) {
+          int si = Q_SHAPE0 + P->sel;
+          P->q[si] = nv * 100.0f;
+          P->dirty[si] = 1;
+        }
+      }
     }
   }
 }
@@ -447,6 +481,8 @@ static void run(LV2_Handle h, uint32_t n) {
     write_port(P, P_CUR0 + v, P->q[q_index(P->sel, v)]);
   for (int v = 0; v < 4; v++)
     write_port(P, P_CUR_FLOW0 + v, P->q[q_face(P->sel, NV + v)]);
+  for (int v = 0; v < 4; v++)
+    write_port(P, P_CUR_LAYER0 + v, P->q[q_face(P->sel, NV + 4 + v)]);
   if (P->param_changed) {
     write_port(P, P_MIN_OFFSET, quantize_step(gx_min_offset_ms(&P->fx, &P->params, P->sel), 1.0f));
     P->param_changed = 0;
@@ -517,6 +553,7 @@ static LV2_State_Status restore(LV2_Handle h, LV2_State_Retrieve_Function retrie
   (void)flags; (void)f;
   Plugin* P = (Plugin*)h;
   q_defaults(P);                                     /* values missing in an older preset */
+  int has_legacy_shape = 0, has_stream_shape = 0;
   for (int i = 0; i < NQ; i++) {
     size_t size; uint32_t type, fl;
     const void* d = retrieve(sh, P->q_urid[i], &size, &type, &fl);
@@ -526,7 +563,12 @@ static LV2_State_Status restore(LV2_Handle h, LV2_State_Retrieve_Function retrie
     else if (type == P->atom_Int && size == sizeof(int32_t)) P->q[i] = q_clamp(i, (float)*(const int32_t*)d);
     else if (type == P->atom_Double && size == sizeof(double)) P->q[i] = q_clamp(i, (float)*(const double*)d);
     else if (type == P->atom_Long && size == sizeof(int64_t)) P->q[i] = q_clamp(i, (float)*(const int64_t*)d);
+    else continue;
+    if (i == Q_SHAPE) has_legacy_shape = 1;
+    if (i >= Q_SHAPE0 && i < Q_SHAPE0 + GX_STREAMS) has_stream_shape = 1;
   }
+  if (has_legacy_shape && !has_stream_shape)
+    for (int s = 0; s < GX_STREAMS; s++) P->q[Q_SHAPE0 + s] = P->q[Q_SHAPE] * 100.0f;
   P->face_seen = 0;                                  /* the knobs still show the old values: do not copy them */
   P->param_changed = 1;
   memset(P->fx.scan_active, 0, sizeof P->fx.scan_active);
