@@ -11,6 +11,7 @@
 #define EP_MOD_SLOTS  4
 #define EP_LFOS       2
 #define EP_FADE_MS    2.0f
+#define EP_END_FADE_MS 5.0f
 #define EP_SCENES     8
 #define EP_STEPS      32
 #define EP_STEPS_MIN  4

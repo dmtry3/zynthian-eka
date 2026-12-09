@@ -10,6 +10,14 @@ SR = 48000
 
 
 def write_wav(path, samples):
+    n = len(samples)
+    fade_n = min(int(SR * 0.015), n // 5)
+    if fade_n > 1:
+        samples = list(samples)
+        for i in range(fade_n):
+            t = (fade_n - 1 - i) / (fade_n - 1)
+            g = 0.5 * (1.0 - math.cos(math.pi * t))
+            samples[n - fade_n + i] *= g
     peak = max((abs(x) for x in samples), default=1.0)
     scale = 0.92 / peak if peak > 1e-6 else 1.0
     data = bytearray()

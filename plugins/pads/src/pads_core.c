@@ -1084,6 +1084,10 @@ static void render_voices(EpCore* c, float* out_l, float* out_r,
     float ap1_g = 0.87f;
     float ap2_g = 0.52f;
     double loop_len = v->end_frame - v->start_frame;
+    double end_fade_frames = base_step * (c->sr * (EP_END_FADE_MS * 0.001));
+    double max_end_fade = loop_len * 0.25;
+    if (end_fade_frames > max_end_fade) end_fade_frames = max_end_fade;
+    double inv_end_fade = (end_fade_frames > 1e-6) ? (1.0 / end_fade_frames) : 0.0;
 
     float peak_voice = 0.0f;
 
@@ -1184,7 +1188,17 @@ static void render_voices(EpCore* c, float* out_l, float* out_r,
       if (v->fade_step > 0.0f) {
         fg = fg * fg * (3.0f - 2.0f * fg);
       }
-      float amp = v->atk_env * v->env * fg;
+      float end_fg = 1.0f;
+      if (!v->loop_mode && inv_end_fade > 0.0) {
+        double rem_frames = v->reverse ? (v->pos - v->start_frame) : (v->end_frame - v->pos);
+        if (rem_frames < end_fade_frames) {
+          float t = (float)(rem_frames * inv_end_fade);
+          if (t < 0.0f) t = 0.0f;
+          if (t > 1.0f) t = 1.0f;
+          end_fg = t * t * (3.0f - 2.0f * t);
+        }
+      }
+      float amp = v->atk_env * v->env * fg * end_fg;
       float ol = l * amp * gain_l;
       float or_ = r * amp * gain_r;
       ol_buf[i] += ol;
