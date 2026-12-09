@@ -320,6 +320,8 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         self.slicer_popup = None   # None or pad_idx (0..15) when Interactive Slicer is open
         self.slicer_points = []    # sorted boundary percentages [0.0, ..., 100.0] (2..17 items)
         self.slicer_sel = 0        # selected slice index (0..len(points)-2)
+        self.slicer_zoom = 1.0     # 1.0, 2.0, 4.0, 8.0 waveform zoom
+        self.slicer_view_start = 0.0  # 0..100% left edge of zoomed waveform view
         self.slicer_choke_grp = 1  # 0=Off, 1..4=Choke Grp 1..4
         self.slicer_path = ""      # sample path currently loaded in slicer
         self.slicer_edited = False # True once user manually edits markers
@@ -726,15 +728,16 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                     self._wave_meta[pad] = meta
                 self._wave_pages[pad][sub] = chunk
                 if len(self._wave_pages[pad]) == EP_WAVE_PAGES:
-                    wbuf = b"".join(self._wave_pages[pad][k] for k in range(EP_WAVE_PAGES))[:NPEAKS * 2]
-                    vals = struct.unpack("<%db" % (NPEAKS * 2), wbuf)
-                    peaks = [(vals[2 * i] / 127.0, vals[2 * i + 1] / 127.0) for i in range(NPEAKS)]
-                    self.pad_peaks[pad] = peaks
-                    self.pad_peaks_gen[pad] = meta
+                    if meta != self.pad_peaks_gen[pad] or not self.pad_peaks[pad]:
+                        wbuf = b"".join(self._wave_pages[pad][k] for k in range(EP_WAVE_PAGES))[:NPEAKS * 2]
+                        vals = struct.unpack("<%db" % (NPEAKS * 2), wbuf)
+                        peaks = [(vals[2 * i] / 127.0, vals[2 * i + 1] / 127.0) for i in range(NPEAKS)]
+                        self.pad_peaks[pad] = peaks
+                        self.pad_peaks_gen[pad] = meta
+                        ppath = self._pad_path(pad)
+                        if ppath:
+                            self.peak_cache[ppath] = peaks
                     self._pad_wave_seq[pad] = self._live_wave_seq
-                    ppath = self._pad_path(pad)
-                    if ppath:
-                        self.peak_cache[ppath] = peaks
         elif EP_VIEW_PAGE_SCENE_EXT <= req < EP_VIEW_PAGE_SCENE_EXT + EP_SCENES * EP_SCENE_PAGES:
             sc = (req - EP_VIEW_PAGE_SCENE_EXT) // EP_SCENE_PAGES
             sub = (req - EP_VIEW_PAGE_SCENE_EXT) % EP_SCENE_PAGES
@@ -779,14 +782,16 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                 if self._pad_meta[sp] != dseq or sub not in self._pad_pages[sp]:
                     return EP_VIEW_PAGE_PAD + sp * 2 + sub
 
-        # 4. Active waveform peaks (6 pages, or 1 page if empty)
+        # 4. Active waveform peaks (6 pages, or 1-page meta probe if already cached)
         if self.slicer_popup is not None:
             wp = self.slicer_popup & 15
         elif self.sample_popup is not None:
             wp = self.sample_popup & 15
         else:
-            wp = self._want_wave_pad & 15
-        if wseq > 0 and self._pad_wave_seq[wp] != wseq:
+            wp = sp
+        if wseq > 0 and (self._pad_wave_seq[wp] != wseq or self.pad_peaks[wp] is None):
+            if len(self._wave_pages[wp]) == EP_WAVE_PAGES:
+                return EP_VIEW_PAGE_WAVE + wp * EP_WAVE_PAGES
             for sub in range(EP_WAVE_PAGES):
                 if sub not in self._wave_pages[wp]:
                     return EP_VIEW_PAGE_WAVE + wp * EP_WAVE_PAGES + sub
@@ -1920,11 +1925,57 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         self.copy_from_dst = None
         self.slicer_popup = p
         self.slicer_sel = 0
+        self.slicer_zoom = 1.0
+        self.slicer_view_start = 0.0
         self.slicer_assigned = {}
         self.slicer_touched_src = False
         pinfo = self.pads_data[p] if (self.pads_data and 0 <= p < len(self.pads_data)) else None
         self.slicer_orig_range = (p, float(pinfo[4]), float(pinfo[5])) if pinfo else (p, 0.0, 100.0)
         self._slicer_recompute(p)
+
+    def _slicer_view_span(self):
+        z = max(1.0, min(8.0, float(self.slicer_zoom)))
+        span = 100.0 / z
+        v0 = max(0.0, min(100.0 - span, float(self.slicer_view_start)))
+        self.slicer_view_start = v0
+        return v0, v0 + span
+
+    def _slicer_set_zoom(self, new_zoom, center_pct=None):
+        z = max(1.0, min(8.0, float(new_zoom)))
+        if center_pct is None:
+            slices = self._slicer_slices()
+            if slices and 0 <= self.slicer_sel < len(slices):
+                sp, ep = slices[self.slicer_sel]
+                center_pct = 0.5 * (sp + ep)
+            else:
+                v0, v1 = self._slicer_view_span()
+                center_pct = 0.5 * (v0 + v1)
+        span = 100.0 / z
+        self.slicer_zoom = z
+        self.slicer_view_start = max(0.0, min(100.0 - span, center_pct - 0.5 * span))
+
+    def _slicer_ensure_visible(self, pct):
+        v0, v1 = self._slicer_view_span()
+        span = v1 - v0
+        if span >= 99.9:
+            return
+        margin = span * 0.12
+        if pct < v0 + margin or pct > v1 - margin:
+            self.slicer_view_start = max(0.0, min(100.0 - span, pct - 0.5 * span))
+
+    def _slicer_add_marker_at(self, pct):
+        pts = self.slicer_points
+        if len(pts) < 2 or len(pts) >= EP_PADS + 1:
+            return
+        pct = round(max(pts[0] + 0.5, min(pts[-1] - 0.5, float(pct))), 2)
+        for existing in pts:
+            if abs(existing - pct) < 0.6:
+                return
+        pts.append(pct)
+        pts.sort()
+        idx = pts.index(pct)
+        self.slicer_sel = max(0, min(len(pts) - 2, idx))
+        self.slicer_edited = True
 
     def _close_slicer(self):
         if self.slicer_popup is None:
@@ -3457,13 +3508,40 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                       text="SLICER  P%d: %s" % (p + 1, sname),
                       fill=pad_col, font=(fam, fs, "bold"))
 
-        close_w = max(28, hdr_h + 2)
-        play_w = max(50, int((px1 - px0) * 0.11))
-        load_w = max(72, int((px1 - px0) * 0.16))
+        close_w = max(26, hdr_h)
+        play_w = max(44, int((px1 - px0) * 0.09))
+        load_w = max(56, int((px1 - px0) * 0.12))
+        zbtn_w = max(24, int((px1 - px0) * 0.048))
+        zval_w = max(32, int((px1 - px0) * 0.065))
+        nav_w = max(24, int((px1 - px0) * 0.048))
         cx_close = px1 - close_w - 3
         cx_play = cx_close - play_w - 4
         cx_load = cx_play - load_w - 4
-        self._add_btn(c, cx_load, py0 + 4, cx_load + load_w, py0 + hdr_h - 3, "Load WAV",
+        cx_zp = cx_load - zbtn_w - 6
+        cx_zv = cx_zp - zval_w - 2
+        cx_zm = cx_zv - zbtn_w - 2
+        cx_nx = cx_zm - nav_w - 6
+        cx_pr = cx_nx - nav_w - 2
+
+        can_nav = bool(path and n_sl > 1)
+        self._add_btn(c, cx_pr, py0 + 4, cx_pr + nav_w, py0 + hdr_h - 3, "<",
+                      "#242836" if can_nav else COL_PANEL,
+                      "#e0e4f0" if can_nav else "#585c6c", fam, fsmall, "slicer_nav", (p, -1))
+        self._add_btn(c, cx_nx, py0 + 4, cx_nx + nav_w, py0 + hdr_h - 3, ">",
+                      "#242836" if can_nav else COL_PANEL,
+                      "#e0e4f0" if can_nav else "#585c6c", fam, fsmall, "slicer_nav", (p, 1))
+        can_zm = bool(path and self.slicer_zoom > 1.05)
+        can_zp = bool(path and self.slicer_zoom < 7.95)
+        self._add_btn(c, cx_zm, py0 + 4, cx_zm + zbtn_w, py0 + hdr_h - 3, "-",
+                      "#233240" if can_zm else COL_PANEL,
+                      "#74c0fc" if can_zm else "#585c6c", fam, fs, "slicer_zoom", -1)
+        self._add_btn(c, cx_zv, py0 + 4, cx_zv + zval_w, py0 + hdr_h - 3, "%dx" % int(round(self.slicer_zoom)),
+                      "#1e3a52" if self.slicer_zoom > 1.05 else "#1a1c24",
+                      "#74c0fc" if self.slicer_zoom > 1.05 else "#9a9aaa", fam, fsmall, "slicer_zoom", 0)
+        self._add_btn(c, cx_zp, py0 + 4, cx_zp + zbtn_w, py0 + hdr_h - 3, "+",
+                      "#233240" if can_zp else COL_PANEL,
+                      "#74c0fc" if can_zp else "#585c6c", fam, fs, "slicer_zoom", 1)
+        self._add_btn(c, cx_load, py0 + 4, cx_load + load_w, py0 + hdr_h - 3, "Load",
                       COL_ACCENT, "#000000", fam, fsmall, "slicer_load", p)
         self._add_btn(c, cx_play, py0 + 4, cx_play + play_w, py0 + hdr_h - 3, "Play",
                       "#26422c" if n_sl else COL_PANEL,
@@ -3477,69 +3555,122 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         body_y = py0 + hdr_h + 6
         body_h = max(120, py1 - body_y - 6)
 
-        # 1. Interactive Waveform with draggable slice markers
-        wh = max(68, int(body_h * 0.42))
+        # 1. Interactive Zoomable Waveform + Overview Minimap Scrollbar
+        v0, v1 = self._slicer_view_span()
+        vspan = max(0.1, v1 - v0)
+        zoomed = (self.slicer_zoom > 1.05 and bool(path))
+        mini_h = 15 if zoomed else 0
+        mini_gap = 3 if zoomed else 0
+        wh = max(64, int(body_h * 0.42) - mini_h - mini_gap)
         wy0, wy1 = body_y, body_y + wh
         wx0, wx1 = ix0 + 2, ix1 - 2
         ww = max(1.0, wx1 - wx0)
         c.create_rectangle(ix0, wy0, ix1, wy1, fill="#101218", outline="#383844", width=1)
 
+        def _pct_to_x(pct):
+            return wx0 + ((pct - v0) / vspan) * ww
+
         if path and slices:
-            # Highlight currently selected slice
+            # Highlight currently selected slice clipped to visible window [v0, v1]
             sp_s, ep_s = slices[self.slicer_sel]
-            sx0 = wx0 + (sp_s / 100.0) * ww
-            sx1 = wx0 + (ep_s / 100.0) * ww
-            c.create_rectangle(sx0, wy0 + 1, sx1, wy1 - 1, fill="#1f3142", outline="")
-            c.create_rectangle(sx0, wy0 + 1, sx1, wy0 + 4, fill=COL_PEND, width=0)
+            cs0 = max(v0, min(v1, sp_s))
+            cs1 = max(v0, min(v1, ep_s))
+            if cs1 > cs0:
+                sx0 = _pct_to_x(cs0)
+                sx1 = _pct_to_x(cs1)
+                c.create_rectangle(sx0, wy0 + 1, sx1, wy1 - 1, fill="#1f3142", outline="")
+                c.create_rectangle(sx0, wy0 + 1, sx1, wy0 + 4, fill=COL_PEND, width=0)
 
         if path and peaks:
             n = len(peaks)
             mid = (wy0 + wy1) * 0.5
             amp = (wy1 - wy0) * 0.40
-            step_x = ww / float(max(1, n))
+            f0 = (v0 / 100.0) * (n - 1)
+            f1 = (v1 / 100.0) * (n - 1)
+            i0 = max(0, int(math.floor(f0)))
+            i1 = min(n - 1, int(math.ceil(f1)))
             top_pts = []
             bot_pts = []
-            for i, (mn, mx) in enumerate(peaks):
-                xx = round(wx0 + i * step_x, 1)
+            for i in range(i0, i1 + 1):
+                pct_i = (i * 100.0) / float(max(1, n - 1))
+                xx = round(max(wx0, min(wx1, _pct_to_x(pct_i))), 1)
+                mn, mx = peaks[i]
                 top_pts.append(xx)
                 top_pts.append(round(mid - mx * amp - 0.5, 1))
                 bot_pts.append(round(mid - mn * amp + 0.5, 1))
                 bot_pts.append(xx)
-            bot_pts.reverse()
-            c.create_polygon(tuple(top_pts + bot_pts), fill=COL_WAVE, outline="")
+            if len(top_pts) >= 4:
+                bot_pts.reverse()
+                c.create_polygon(tuple(top_pts + bot_pts), fill=COL_WAVE, outline="")
         elif path:
             c.create_text((ix0 + ix1) / 2, (wy0 + wy1) / 2, text="Reading waveform...",
                           fill=COL_DIM, font=(fam, fsmall))
         else:
             c.create_text((ix0 + ix1) / 2, (wy0 + wy1) / 2,
-                          text="Tap here or Load WAV to load a sample for slicing",
+                          text="Tap here or Load to load a sample for slicing",
                           fill="#66d9e8", font=(fam, fs))
 
         if path and slices:
-            # Draw slice numbers & draggable interior markers
+            # Playhead line if auditioning this pad
+            ph = self._mon("out_pad_playhead", -1.0)
+            if ph >= 0.0 and p == self.sel_pad:
+                ph_pct = ph * 100.0
+                if v0 <= ph_pct <= v1:
+                    phx = _pct_to_x(ph_pct)
+                    c.create_line(phx, wy0 + 1, phx, wy1 - 1, fill="#63e6be", width=2)
+            # Draw slice numbers & draggable markers (including outer Start/End!)
             for si, (sp, ep) in enumerate(slices):
-                lx = wx0 + (sp / 100.0) * ww
-                rx = wx0 + (ep / 100.0) * ww
+                if ep < v0 or sp > v1:
+                    continue
+                lx = _pct_to_x(max(v0, sp))
+                rx = _pct_to_x(min(v1, ep))
                 if (rx - lx) >= 14:
                     c.create_text(lx + 4, wy0 + 7, anchor="nw", text=str(si + 1),
                                   fill="#ffffff" if si == self.slicer_sel else "#a0a8be",
                                   font=(fam, ftiny, "bold" if si == self.slicer_sel else "normal"))
-            for mi in range(1, len(self.slicer_points) - 1):
-                mx = wx0 + (self.slicer_points[mi] / 100.0) * ww
+            npts = len(self.slicer_points)
+            for mi in range(npts):
+                mpct = self.slicer_points[mi]
+                if mpct < v0 - 0.5 or mpct > v1 + 0.5:
+                    continue
+                mx = max(wx0, min(wx1, _pct_to_x(mpct)))
                 is_adj = (mi == self.slicer_sel or mi == self.slicer_sel + 1)
-                mcol = "#ffffff" if is_adj else COL_PEND
+                is_outer = (mi == 0 or mi == npts - 1)
+                mcol = "#ffffff" if is_adj else ("#74c0fc" if is_outer else COL_PEND)
                 c.create_line(mx, wy0 + 1, mx, wy1 - 1, fill=mcol, width=2 if is_adj else 1)
-                # Top draggable handle triangle
-                c.create_polygon(mx - 5, wy0 + 1, mx + 5, wy0 + 1, mx, wy0 + 9,
+                # Top handle triangle (+ bottom triangle on selected slice boundaries)
+                c.create_polygon(mx - 6, wy0 + 1, mx + 6, wy0 + 1, mx, wy0 + 10,
                                  fill=mcol, outline="")
-            self.hit_boxes.append((ix0, wy0, ix1, wy1, "slicer_wave", (p, wx0, wx1)))
+                if is_adj:
+                    c.create_polygon(mx - 6, wy1 - 1, mx + 6, wy1 - 1, mx, wy1 - 10,
+                                     fill=mcol, outline="")
+            self.hit_boxes.append((ix0, wy0, ix1, wy1, "slicer_wave", (p, wx0, wx1, v0, v1)))
         elif not path:
             self.hit_boxes.append((ix0, wy0, ix1, wy1, "slicer_load", p))
 
+        # Overview Minimap Scrollbar when zoomed (> 1x)
+        if zoomed:
+            my0 = wy1 + mini_gap
+            my1 = my0 + mini_h
+            c.create_rectangle(ix0, my0, ix1, my1, fill="#12141c", outline="#2e3240", width=1)
+            for mpct in self.slicer_points[1:-1]:
+                tx = wx0 + (mpct / 100.0) * ww
+                c.create_line(tx, my0 + 2, tx, my1 - 2, fill="#7a6830", width=1)
+            vx0 = wx0 + (v0 / 100.0) * ww
+            vx1 = wx0 + (v1 / 100.0) * ww
+            c.create_rectangle(vx0, my0 + 1, vx1, my1 - 1, fill="#24425c", outline="#74c0fc", width=1)
+            c.create_text((ix0 + ix1) / 2, (my0 + my1) / 2,
+                          text="%d%%–%d%%" % (int(round(v0)), int(round(v1))),
+                          fill="#cfe8ff", font=(fam, max(6, ftiny - 1), "bold"))
+            self.hit_boxes.append((ix0, my0, ix1, my1, "slicer_pan", (wx0, wx1)))
+            wave_bottom = my1
+        else:
+            wave_bottom = wy1
+
         # 3 compact control rows below waveform
         gap_y = 6
-        rh = max(26, int((body_h - wh - 3 * gap_y) / 3.0))
-        y = wy1 + gap_y
+        rh = max(25, int((body_h - (wave_bottom - body_y) - 3 * gap_y) / 3.0))
+        y = wave_bottom + gap_y
 
         # Row 1: Mode (4 | 8 | 16 | Trans) + [Sens slider in Trans] + [+ Add] + [- Del]
         sm_w = iw * 0.40
@@ -4977,23 +5108,66 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                 self._slicer_audition(arg, self.slicer_sel)
                 return
 
-            if action == "slicer_wave":
-                p_i, wx0, wx1 = arg
+            if action == "slicer_zoom":
+                if arg == 0:
+                    self._slicer_set_zoom(1.0)
+                elif arg > 0:
+                    self._slicer_set_zoom(self.slicer_zoom * 2.0)
+                else:
+                    self._slicer_set_zoom(self.slicer_zoom * 0.5)
+                self.refresh_gui()
+                return
+
+            if action == "slicer_nav":
+                p_i, delta = arg
+                slices = self._slicer_slices()
+                if slices:
+                    self.slicer_sel = (self.slicer_sel + delta) % len(slices)
+                    sp, ep = slices[self.slicer_sel]
+                    self._slicer_ensure_visible(0.5 * (sp + ep))
+                    self._slicer_audition(p_i, self.slicer_sel)
+                self.refresh_gui()
+                return
+
+            if action == "slicer_pan":
+                wx0, wx1 = arg
                 ww = max(1.0, wx1 - wx0)
+                pct = max(0.0, min(100.0, (x - wx0) * 100.0 / ww))
+                span = 100.0 / max(1.0, float(self.slicer_zoom))
+                self.slicer_view_start = max(0.0, min(100.0 - span, pct - 0.5 * span))
+                self.drag_info = ("slicer_pan", [wx0, wx1], y, 0)
+                self.refresh_gui()
+                return
+
+            if action == "slicer_wave":
+                p_i, wx0, wx1, v0, v1 = arg
+                ww = max(1.0, wx1 - wx0)
+                vspan = max(0.1, v1 - v0)
                 pts = self.slicer_points
                 best_mi = -1
-                best_dist = 15.0
-                for mi in range(1, len(pts) - 1):
-                    mx = wx0 + (pts[mi] / 100.0) * ww
+                best_dist = 20.0
+                for mi in range(len(pts)):
+                    mpct = pts[mi]
+                    if mpct < v0 - 1.0 or mpct > v1 + 1.0:
+                        continue
+                    mx = wx0 + ((mpct - v0) / vspan) * ww
                     d = abs(x - mx)
                     if d < best_dist:
                         best_dist = d
                         best_mi = mi
-                if best_mi > 0:
+                if best_mi >= 0:
                     self.slicer_sel = min(best_mi, max(0, len(pts) - 2))
-                    self.drag_info = ("slicer_marker", [p_i, best_mi, wx0, wx1], y, 0)
+                    self.drag_info = ("slicer_marker", [p_i, best_mi, wx0, wx1, v0, v1], y, 0)
                 else:
-                    pct = max(0.0, min(100.0, (x - wx0) * 100.0 / ww))
+                    pct = max(0.0, min(100.0, v0 + ((x - wx0) / ww) * vspan))
+                    tk = ("slicer_wave", p_i)
+                    if self.last_tap[0] == tk and (now - self.last_tap[1]) < 0.35:
+                        self._slicer_add_marker_at(pct)
+                        self.last_tap = (None, 0.0)
+                        self._slicer_audition(p_i, self.slicer_sel)
+                        self.refresh_gui()
+                        return
+                    self.last_tap = (tk, now)
                     si = 0
                     for i in range(len(pts) - 1):
                         if pts[i] <= pct <= pts[i + 1]:
@@ -6108,18 +6282,33 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             return
         kind, arg, y0, start_val = self.drag_info
         if kind == "slicer_marker":
-            p_i, mi, wx0, wx1 = arg
+            if len(arg) >= 6:
+                p_i, mi, wx0, wx1, v0, v1 = arg[:6]
+            else:
+                p_i, mi, wx0, wx1 = arg[:4]
+                v0, v1 = 0.0, 100.0
             pts = self.slicer_points
-            if 0 < mi < len(pts) - 1:
+            if 0 <= mi < len(pts):
                 ww = max(1.0, wx1 - wx0)
-                pct = max(0.0, min(100.0, (event.x - wx0) * 100.0 / ww))
-                lo = pts[mi - 1] + 0.5
-                hi = pts[mi + 1] - 0.5
+                vspan = max(0.1, v1 - v0)
+                pct = max(0.0, min(100.0, v0 + ((event.x - wx0) / ww) * vspan))
+                lo = 0.0 if mi == 0 else (pts[mi - 1] + 0.4)
+                hi = 100.0 if mi == len(pts) - 1 else (pts[mi + 1] - 0.4)
                 nv = round(max(lo, min(hi, pct)), 2)
                 if nv != pts[mi]:
                     pts[mi] = nv
                     self.slicer_edited = True
                     self._refresh_drag()
+            return
+        if kind == "slicer_pan":
+            wx0, wx1 = arg
+            ww = max(1.0, wx1 - wx0)
+            pct = max(0.0, min(100.0, (event.x - wx0) * 100.0 / ww))
+            span = 100.0 / max(1.0, float(self.slicer_zoom))
+            nv0 = max(0.0, min(100.0 - span, pct - 0.5 * span))
+            if abs(nv0 - self.slicer_view_start) > 0.1:
+                self.slicer_view_start = nv0
+                self._refresh_drag()
             return
         if kind == "slicer_sens":
             p_i, sx0, sx1, last_s = arg
@@ -6457,6 +6646,12 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         self._cancel_choke_hold()
         if self.drag_info:
             kind = self.drag_info[0]
+            if kind == "slicer_marker":
+                p_i = self.drag_info[1][0]
+                self.drag_info = None
+                self._slicer_audition(p_i, self.slicer_sel)
+                self.refresh_gui()
+                return
             if kind == "choke_hold":
                 _, grp, t0, _ = self.drag_info
                 self.drag_info = None
