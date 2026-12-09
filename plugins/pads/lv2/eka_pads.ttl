@@ -20,6 +20,7 @@
 <http://dmtry3.github.io/zynthian-eka/pads#g_play_mutes> a pg:Group ; lv2:symbol "g_play_mutes" ; lv2:name "Play Mutes"     ; lv2:index 9  ; lv2:displayPriority 55 .
 <http://dmtry3.github.io/zynthian-eka/pads#g_play_perf>  a pg:Group ; lv2:symbol "g_play_perf"  ; lv2:name "Play Perf"      ; lv2:index 10 ; lv2:displayPriority 50 .
 <http://dmtry3.github.io/zynthian-eka/pads#g_sound>      a pg:Group ; lv2:symbol "g_sound"      ; lv2:name "Pad Sound"      ; lv2:index 0  ; lv2:displayPriority 40 .
+<http://dmtry3.github.io/zynthian-eka/pads#g_env>        a pg:Group ; lv2:symbol "g_env"        ; lv2:name "Pad Env & Speed" ; lv2:index 11 ; lv2:displayPriority 35 .
 <http://dmtry3.github.io/zynthian-eka/pads#g_shape>      a pg:Group ; lv2:symbol "g_shape"      ; lv2:name "Pad Shape"      ; lv2:index 1  ; lv2:displayPriority 30 .
 <http://dmtry3.github.io/zynthian-eka/pads#g_mix>        a pg:Group ; lv2:symbol "g_mix"        ; lv2:name "Pad Mix"        ; lv2:index 2  ; lv2:displayPriority 20 .
 <http://dmtry3.github.io/zynthian-eka/pads#g_aux>        a pg:Group ; lv2:symbol "g_aux"        ; lv2:name "Pad Sends"      ; lv2:index 5  ; lv2:displayPriority 15 .
@@ -548,4 +549,34 @@
     [ a lv2:OutputPort , lv2:ControlPort ; lv2:index 116 ; lv2:symbol "out_view_d28"   ; lv2:name "View D28"   ; lv2:portProperty lv2:connectionOptional ; lv2:minimum 0  ; lv2:maximum 16777215 ; ] ,
     [ a lv2:OutputPort , lv2:ControlPort ; lv2:index 117 ; lv2:symbol "out_view_d29"   ; lv2:name "View D29"   ; lv2:portProperty lv2:connectionOptional ; lv2:minimum 0  ; lv2:maximum 16777215 ; ] ,
     [ a lv2:OutputPort , lv2:ControlPort ; lv2:index 118 ; lv2:symbol "out_view_d30"   ; lv2:name "View D30"   ; lv2:portProperty lv2:connectionOptional ; lv2:minimum 0  ; lv2:maximum 16777215 ; ] ,
-    [ a lv2:OutputPort , lv2:ControlPort ; lv2:index 119 ; lv2:symbol "out_view_d31"   ; lv2:name "View D31"   ; lv2:portProperty lv2:connectionOptional ; lv2:minimum 0  ; lv2:maximum 16777215 ; ] .
+    [ a lv2:OutputPort , lv2:ControlPort ; lv2:index 119 ; lv2:symbol "out_view_d31"   ; lv2:name "View D31"   ; lv2:portProperty lv2:connectionOptional ; lv2:minimum 0  ; lv2:maximum 16777215 ; ] ,
+    # Page: Pad Env & Speed (appended optional encoder ports 120..123)
+    [
+        a lv2:InputPort , lv2:ControlPort ;
+        lv2:index 120 ; lv2:symbol "pad_attack" ; lv2:name "Attack" ;
+        pg:group <http://dmtry3.github.io/zynthian-eka/pads#g_env> ;
+        lv2:portProperty lv2:connectionOptional ;
+        lv2:default 0.0 ; lv2:minimum 0.0 ; lv2:maximum 100.0 ;
+        units:unit units:pc ;
+    ] , [
+        a lv2:InputPort , lv2:ControlPort ;
+        lv2:index 121 ; lv2:symbol "pad_release" ; lv2:name "Release" ;
+        pg:group <http://dmtry3.github.io/zynthian-eka/pads#g_env> ;
+        lv2:portProperty lv2:connectionOptional ;
+        lv2:default 15.0 ; lv2:minimum 0.0 ; lv2:maximum 100.0 ;
+        units:unit units:pc ;
+    ] , [
+        a lv2:InputPort , lv2:ControlPort ;
+        lv2:index 122 ; lv2:symbol "pad_speed" ; lv2:name "Speed" ;
+        pg:group <http://dmtry3.github.io/zynthian-eka/pads#g_env> ;
+        lv2:portProperty lv2:connectionOptional ;
+        lv2:default 100.0 ; lv2:minimum 25.0 ; lv2:maximum 200.0 ;
+        units:unit units:pc ;
+    ] , [
+        a lv2:InputPort , lv2:ControlPort ;
+        lv2:index 123 ; lv2:symbol "pad_reso" ; lv2:name "Filter Reso" ;
+        pg:group <http://dmtry3.github.io/zynthian-eka/pads#g_env> ;
+        lv2:portProperty lv2:connectionOptional ;
+        lv2:default 20.0 ; lv2:minimum 0.0 ; lv2:maximum 100.0 ;
+        units:unit units:pc ;
+    ] .

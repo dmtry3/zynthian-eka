@@ -220,7 +220,8 @@ typedef struct {
   /* Per-voice WSOLA time-stretch state (bypassed when speed == 100%) */
   double gr_pos[2];       /* dual grain fractional frame positions */
   float  gr_phase;        /* 0..1 phase of grain 0 (grain 1 is +0.5 mod 1) */
-  float  gr_inc;          /* per-sample phase increment (~40 ms grain) */
+  float  gr_inc;          /* per-sample phase increment */
+  float  gr_corr;         /* 0..1 normalized overlap correlation (for constant-energy blend) */
   int    gr_init;         /* 1 once grain positions initialized */
   uint64_t age;
 } EpVoice;

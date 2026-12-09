@@ -380,7 +380,8 @@ static void trigger_voice_single(EpCore* c, int pad, int vel, float pitch_off, f
 
   v->fade = 1.0f;
   v->fade_step = 0.0f;
-  v->gr_inc = 1.0f / (float)(c->sr * 0.040 + 1.0);
+  v->gr_inc = 1.0f / (float)(c->sr * 0.072 + 1.0);
+  v->gr_corr = 1.0f;
   v->gr_init = 0;
   v->punch_env = 1.0f;
   v->punch_coef = (float)exp(-1.0 / (0.025 * c->sr));
@@ -990,68 +991,122 @@ static inline void sample_read_hq(const EpSource* s, double pos, double step, fl
   *out_r = (float)(sum_r * inv_w);
 }
 
-/* Lightweight WSOLA phase-alignment for spawning a grain near target_pos.
- * Matches a short mono template starting at ref_pos (the currently dominant grain)
- * against candidates in [target_pos - search, target_pos + search] inside [lo, hi]. */
+/* Two-stage overlap-centered WSOLA phase alignment for spawning a grain near target_pos.
+ * Aligns the midpoint of the upcoming crossfade (offset = hop/2) to exact 1-sample accuracy
+ * across a +-640-sample (~13.3 ms, down to 75 Hz) search window, and returns the normalized
+ * correlation in [0..1] for constant-energy crossfade compensation. */
 static double wsola_align_pos(const EpSource* s, double target_pos, double ref_pos,
-                              double lo, double hi, int reverse) {
-  if (!s || !s->data || s->frames < 16) return target_pos;
+                              double lo, double hi, double hop_frames, int reverse,
+                              float* out_corr) {
+  if (out_corr) *out_corr = 0.5f;
+  if (!s || !s->data || s->frames < 32) return target_pos;
   int64_t ilo = (int64_t)lo;
   int64_t ihi = (int64_t)hi;
   if (ilo < 0) ilo = 0;
   if (ihi >= s->frames) ihi = s->frames - 1;
-  if (ihi - ilo < 64) return target_pos;
+  if (ihi - ilo < 128) return target_pos;
 
   const int dir = reverse ? -1 : 1;
-  const int stride = 8;
-  const int ntaps = 16;
-  const int span = (ntaps - 1) * stride;
+  const int64_t mid_off = (int64_t)llround(hop_frames * 0.35);
   int64_t ref_i = (int64_t)llround(ref_pos);
   int64_t tgt_i = (int64_t)llround(target_pos);
   if (ref_i < ilo) ref_i = ilo;
   if (ref_i > ihi) ref_i = ihi;
 
-  float tmpl[16];
-  float ref_e = 0.0f;
-  for (int k = 0; k < ntaps; k++) {
-    int64_t idx = ref_i + (int64_t)(k * stride * dir);
+  /* Stage 1 (coarse): 20 taps spaced by 8 samples (~3.3 ms), search +-640 samples step 8 */
+  const int c_stride = 8;
+  const int c_taps = 20;
+  const int c_span = (c_taps - 1) * c_stride;
+  float c_tmpl[20];
+  float c_ref_e = 0.0f;
+  int64_t ref_m = ref_i + mid_off * dir;
+  for (int k = 0; k < c_taps; k++) {
+    int64_t idx = ref_m + (int64_t)(k * c_stride * dir);
     if (idx < ilo) idx = ilo;
     else if (idx > ihi) idx = ihi;
     float m = 0.5f * (s->data[idx * 2] + s->data[idx * 2 + 1]);
-    tmpl[k] = m;
-    ref_e += m * m;
+    c_tmpl[k] = m;
+    c_ref_e += m * m;
   }
-  if (ref_e < 1e-8f) return target_pos;
+  if (c_ref_e < 1e-8f) return target_pos;
 
-  const int search = 256;
+  const int search = 640;
   int64_t c_min = tgt_i - search;
   int64_t c_max = tgt_i + search;
-  int64_t min_valid = reverse ? (ilo + span) : ilo;
-  int64_t max_valid = reverse ? ihi : (ihi - span);
+  int64_t min_valid = reverse ? (ilo + mid_off + c_span) : ilo;
+  int64_t max_valid = reverse ? ihi : (ihi - mid_off - c_span);
   if (min_valid > max_valid) return target_pos;
   if (c_min < min_valid) c_min = min_valid;
   if (c_max > max_valid) c_max = max_valid;
   if (c_min > c_max) return target_pos;
 
-  double best_pos = target_pos;
+  int64_t best_coarse = tgt_i;
+  if (best_coarse < c_min) best_coarse = c_min;
+  if (best_coarse > c_max) best_coarse = c_max;
   float best_score = -1e30f;
   for (int64_t cand = c_min; cand <= c_max; cand += 8) {
     float dot = 0.0f, ce = 0.0f;
-    for (int k = 0; k < ntaps; k++) {
-      int64_t idx = cand + (int64_t)(k * stride * dir);
+    int64_t cm = cand + mid_off * dir;
+    for (int k = 0; k < c_taps; k++) {
+      int64_t idx = cm + (int64_t)(k * c_stride * dir);
       float m = 0.5f * (s->data[idx * 2] + s->data[idx * 2 + 1]);
-      dot += tmpl[k] * m;
+      dot += c_tmpl[k] * m;
       ce += m * m;
     }
     if (ce > 1e-8f) {
-      float score = dot / sqrtf(ce * ref_e);
+      float score = dot / sqrtf(ce * c_ref_e);
       if (score > best_score) {
         best_score = score;
-        best_pos = (double)cand;
+        best_coarse = cand;
       }
     }
   }
-  return best_pos;
+
+  /* Stage 2 (fine): exact 1-sample search around best_coarse +-8 with 24 denser taps (stride 3) */
+  const int f_stride = 3;
+  const int f_taps = 24;
+  float f_tmpl[24];
+  float f_ref_e = 0.0f;
+  for (int k = 0; k < f_taps; k++) {
+    int64_t idx = ref_m + (int64_t)(k * f_stride * dir);
+    if (idx < ilo) idx = ilo;
+    else if (idx > ihi) idx = ihi;
+    float m = 0.5f * (s->data[idx * 2] + s->data[idx * 2 + 1]);
+    f_tmpl[k] = m;
+    f_ref_e += m * m;
+  }
+  if (f_ref_e < 1e-8f) return (double)best_coarse;
+
+  int64_t f_min = best_coarse - 8;
+  int64_t f_max = best_coarse + 8;
+  if (f_min < c_min) f_min = c_min;
+  if (f_max > c_max) f_max = c_max;
+
+  int64_t best_fine = best_coarse;
+  float best_fscore = -1e30f;
+  for (int64_t cand = f_min; cand <= f_max; cand++) {
+    float dot = 0.0f, ce = 0.0f;
+    int64_t cm = cand + mid_off * dir;
+    for (int k = 0; k < f_taps; k++) {
+      int64_t idx = cm + (int64_t)(k * f_stride * dir);
+      if (idx < ilo) idx = ilo;
+      else if (idx > ihi) idx = ihi;
+      float m = 0.5f * (s->data[idx * 2] + s->data[idx * 2 + 1]);
+      dot += f_tmpl[k] * m;
+      ce += m * m;
+    }
+    if (ce > 1e-8f) {
+      float score = dot / sqrtf(ce * f_ref_e);
+      if (score > best_fscore) {
+        best_fscore = score;
+        best_fine = cand;
+      }
+    }
+  }
+  if (out_corr) {
+    *out_corr = best_fscore < 0.0f ? 0.0f : (best_fscore > 1.0f ? 1.0f : best_fscore);
+  }
+  return (double)best_fine;
 }
 
 /* Render a contiguous voice block without sequencer events inside it */
@@ -1149,7 +1204,13 @@ static void render_voices(EpCore* c, float* out_l, float* out_r,
     float eff_speed = (v->plock_speed >= 25.0f) ? v->plock_speed : p->speed;
     double speed_ratio = (double)clampf(eff_speed, 25.0f, 200.0f) * 0.01;
     int stretch_on = fabs(speed_ratio - 1.0) >= 0.005;
-    if (!stretch_on) v->gr_init = 0;
+    double grain_sec = (speed_ratio < 1.0) ? 0.072 : 0.048;
+    double hop_frames = 0.5 * grain_sec * c->sr * base_step;
+    if (stretch_on) {
+      v->gr_inc = 1.0f / (float)(c->sr * grain_sec + 1.0);
+    } else {
+      v->gr_init = 0;
+    }
     float punch_st = clampf(p->punch, -100.0f, 100.0f) * 0.24f;
 
     float filt = clampf(p->filter + v->plock_filter + pad_mod_sum(c, v, pad, EP_MDST_FILTER), -100.0f, 100.0f);
@@ -1226,6 +1287,7 @@ static void render_voices(EpCore* c, float* out_l, float* out_r,
         if (!v->gr_init) {
           v->gr_init = 1;
           v->gr_phase = 0.0f;
+          v->gr_corr = 1.0f;
           v->gr_pos[0] = v->pos;
           v->gr_pos[1] = v->pos;
         }
@@ -1238,8 +1300,10 @@ static void render_voices(EpCore* c, float* out_l, float* out_r,
         if (v->gr_pos[1] >= v->start_frame && v->gr_pos[1] <= v->end_frame) {
           sample_read_hq(s, v->gr_pos[1], step, &l1, &r1);
         }
-        l = l0 * w0 + l1 * w1;
-        r = r0 * w0 + r1 * w1;
+        float denom = sqrtf(w0 * w0 + w1 * w1 + 2.0f * v->gr_corr * w0 * w1);
+        float comp = (denom > 0.25f) ? (1.0f / denom) : 1.0f;
+        l = (l0 * w0 + l1 * w1) * comp;
+        r = (r0 * w0 + r1 * w1) * comp;
       }
       float env_in = 0.5f * (fabsf(l) + fabsf(r)) * v->env;
       v->env_fol += (env_in > v->env_fol ? env_atk : env_rel) * (env_in - v->env_fol);
@@ -1362,11 +1426,13 @@ static void render_voices(EpCore* c, float* out_l, float* out_r,
         float prev_ph = v->gr_phase;
         v->gr_phase += v->gr_inc;
         if (prev_ph < 0.5f && v->gr_phase >= 0.5f) {
-          v->gr_pos[1] = wsola_align_pos(s, v->pos, v->gr_pos[0], v->start_frame, v->end_frame, v->reverse);
+          v->gr_pos[1] = wsola_align_pos(s, v->pos, v->gr_pos[0], v->start_frame, v->end_frame,
+                                         hop_frames, v->reverse, &v->gr_corr);
         }
         if (v->gr_phase >= 1.0f) {
           v->gr_phase -= 1.0f;
-          v->gr_pos[0] = wsola_align_pos(s, v->pos, v->gr_pos[1], v->start_frame, v->end_frame, v->reverse);
+          v->gr_pos[0] = wsola_align_pos(s, v->pos, v->gr_pos[1], v->start_frame, v->end_frame,
+                                         hop_frames, v->reverse, &v->gr_corr);
         }
       }
 

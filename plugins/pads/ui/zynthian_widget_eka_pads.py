@@ -1075,6 +1075,10 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             ("pad_lfo2_rate", p[23] if len(p) > 23 else 4.0),
             ("pad_mod1_amt",  p[32] if len(p) > 32 else 0.0),
             ("pad_mod2_amt",  p[33] if len(p) > 33 else 0.0),
+            ("pad_attack",    p[36] if len(p) > 36 else 0.0),
+            ("pad_reso",      p[37] if len(p) > 37 else 20.0),
+            ("pad_release",   p[40] if len(p) > 40 else 15.0),
+            ("pad_speed",     p[41] if len(p) > 41 else 100.0),
         )
         for sym, val in mapping:
             self._zset(sym, val)
@@ -2101,6 +2105,10 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             ("pad_lfo2_rate", 4.0),
             ("pad_mod1_amt", 0.0),
             ("pad_mod2_amt", 0.0),
+            ("pad_attack", 0.0),
+            ("pad_release", 15.0),
+            ("pad_speed", 100.0),
+            ("pad_reso", 20.0),
             ("pad_note1", 36),
             ("pad_note2", 37),
             ("pad_note3", 38),
@@ -5774,16 +5782,24 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         if sym == "_pad_attack":
             self._send_cmd(CMD_SET_MOD_AMT, a=5, b=p, c=0, val=int(round(val)))
             self._local_set_pad_field(p, 36, float(val))
+            if p == self.sel_pad:
+                self._zset("pad_attack", float(val))
         elif sym == "_pad_reso":
             self._send_cmd(CMD_SET_MOD_AMT, a=5, b=p, c=1, val=int(round(val)))
             self._local_set_pad_field(p, 37, float(val))
+            if p == self.sel_pad:
+                self._zset("pad_reso", float(val))
         elif sym == "_pad_release":
             self._send_cmd(CMD_SET_MOD_AMT, a=5, b=p, c=15, val=int(round(val)))
             self._local_set_pad_field(p, 40, float(val))
+            if p == self.sel_pad:
+                self._zset("pad_release", float(val))
         elif sym == "_pad_speed":
             sv = max(25, min(200, int(round(val))))
             self._send_cmd(CMD_SET_MOD_AMT, a=5, b=p, c=16, val=sv)
             self._local_set_pad_field(p, 41, float(sv))
+            if p == self.sel_pad:
+                self._zset("pad_speed", float(sv))
         else:
             if sym == "pad_end":
                 val = int(round(val))

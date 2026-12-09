@@ -101,7 +101,12 @@ enum {
   P_OUT_BPM,                                      /* index 85 */
   P_OUT_BAR_PHASE,                                /* index 86 */
   P_OUT_VIEW_META,                                /* index 87 */
-  P_OUT_VIEW_D0                                   /* index 88..119 (32 packed 24-bit words) */
+  P_OUT_VIEW_D0,                                  /* index 88..119 (32 packed 24-bit words) */
+  /* Appended optional per-pad encoder ports (indices 120..123) */
+  P_PAD_ATTACK = P_OUT_VIEW_D0 + EP_VIEW_WORDS,   /* index 120 */
+  P_PAD_RELEASE,                                  /* index 121 */
+  P_PAD_SPEED,                                    /* index 122 */
+  P_PAD_RESO                                      /* index 123 */
 };
 
 #define N_CTL     P_END
@@ -221,12 +226,20 @@ typedef struct {
   const float* in_perf_break;
   const float* in_perf_repeat;
   const float* in_perf_16lvl;
+  const float* in_pad_attack;
+  const float* in_pad_release;
+  const float* in_pad_speed;
+  const float* in_pad_reso;
   float prev_pad_steps;
   float prev_pad_beg;
   float prev_pad_aux[EP_AUX_BUSES];
   float prev_pad_lfo_rate[EP_LFOS];
   float prev_pad_mod_amt[2];
   float prev_pad_note[4];
+  float prev_pad_attack;
+  float prev_pad_release;
+  float prev_pad_speed;
+  float prev_pad_reso;
   float prev_perf_filter;
   float prev_perf_reso;
   float prev_perf_stutter;
@@ -1464,6 +1477,10 @@ static void snapshot_prev_controls(EkaPads* P) {
   for (int k = 0; k < 4; k++) {
     if (P->in_pad_note[k]) P->prev_pad_note[k] = *P->in_pad_note[k];
   }
+  if (P->in_pad_attack)  P->prev_pad_attack  = *P->in_pad_attack;
+  if (P->in_pad_release) P->prev_pad_release = *P->in_pad_release;
+  if (P->in_pad_speed)   P->prev_pad_speed   = *P->in_pad_speed;
+  if (P->in_pad_reso)    P->prev_pad_reso    = *P->in_pad_reso;
   P->have_prev_ctl = 1;
   P->have_prev_steps = 1;
 }
@@ -1816,6 +1833,10 @@ static void connect_port(LV2_Handle h, uint32_t port, void* data) {
     case P_OUT_BPM:       P->out_bpm = (float*)data; break;
     case P_OUT_BAR_PHASE: P->out_bar_phase = (float*)data; break;
     case P_OUT_VIEW_META: P->out_view_meta = (float*)data; break;
+    case P_PAD_ATTACK:    P->in_pad_attack  = (const float*)data; break;
+    case P_PAD_RELEASE:   P->in_pad_release = (const float*)data; break;
+    case P_PAD_SPEED:     P->in_pad_speed   = (const float*)data; break;
+    case P_PAD_RESO:      P->in_pad_reso    = (const float*)data; break;
     default:
       if (port >= P_OUT_LVL0 && port < P_OUT_LVL0 + EP_PADS)
         P->out_lvl[port - P_OUT_LVL0] = (float*)data;
@@ -2023,6 +2044,10 @@ static void run(LV2_Handle h, uint32_t nframes) {
     for (int k = 0; k < 4; k++) {
       if (P->in_pad_note[k]) P->prev_pad_note[k] = *P->in_pad_note[k];
     }
+    if (P->in_pad_attack)  P->prev_pad_attack  = *P->in_pad_attack;
+    if (P->in_pad_release) P->prev_pad_release = *P->in_pad_release;
+    if (P->in_pad_speed)   P->prev_pad_speed   = *P->in_pad_speed;
+    if (P->in_pad_reso)    P->prev_pad_reso    = *P->in_pad_reso;
     P->have_prev_steps = 1;
   } else {
     int sc = P->core.seq.scene;
@@ -2082,6 +2107,50 @@ static void run(LV2_Handle h, uint32_t nframes) {
           P->view_dirty = 1;
           P->seq_notify_dirty = 1;
         }
+      }
+    }
+    if (P->in_pad_attack) {
+      float v = *P->in_pad_attack;
+      if (fabsf(v - P->prev_pad_attack) > 1e-3f) {
+        P->prev_pad_attack = v;
+        if (v < 0.0f) v = 0.0f;
+        if (v > 100.0f) v = 100.0f;
+        P->core.pad[pd].attack = v;
+        P->view_dirty = 1;
+        P->seq_notify_dirty = 1;
+      }
+    }
+    if (P->in_pad_release) {
+      float v = *P->in_pad_release;
+      if (fabsf(v - P->prev_pad_release) > 1e-3f) {
+        P->prev_pad_release = v;
+        if (v < 0.0f) v = 0.0f;
+        if (v > 100.0f) v = 100.0f;
+        P->core.pad[pd].release = v;
+        P->view_dirty = 1;
+        P->seq_notify_dirty = 1;
+      }
+    }
+    if (P->in_pad_speed) {
+      float v = *P->in_pad_speed;
+      if (fabsf(v - P->prev_pad_speed) > 1e-3f) {
+        P->prev_pad_speed = v;
+        if (v < 25.0f) v = 25.0f;
+        if (v > 200.0f) v = 200.0f;
+        P->core.pad[pd].speed = v;
+        P->view_dirty = 1;
+        P->seq_notify_dirty = 1;
+      }
+    }
+    if (P->in_pad_reso) {
+      float v = *P->in_pad_reso;
+      if (fabsf(v - P->prev_pad_reso) > 1e-3f) {
+        P->prev_pad_reso = v;
+        if (v < 0.0f) v = 0.0f;
+        if (v > 100.0f) v = 100.0f;
+        P->core.pad[pd].reso = v;
+        P->view_dirty = 1;
+        P->seq_notify_dirty = 1;
       }
     }
     if (P->in_pad_steps) {
