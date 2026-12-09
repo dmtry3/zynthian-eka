@@ -87,9 +87,9 @@ NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 
 # Row colors (bottom row = Kick/Snare, up to Perc/FX)
 ROW_COLORS = ["#ff6b6b", "#ffa94d", "#4dabf7", "#9775fa"]
-# Choke group colors (G1..G4: Coral, Amber, Sky, Violet — consistent across Play, Pads & Sample popup)
-CHOKE_COLORS = ("#ff6b6b", "#ffa94d", "#4dabf7", "#9775fa")
-CHOKE_FILLS = ("#421c22", "#422c18", "#193247", "#2e2247")
+# Choke group colors (G1..G4: soft Mint, Sky, Lavender, Peach — light palette, never clashes with red Mute)
+CHOKE_COLORS = ("#63e6be", "#74c0fc", "#b197fc", "#ffd8a8")
+CHOKE_FILLS = ("#1d312c", "#1d2c3a", "#282338", "#332a20")
 COL_BG = "#16161a"
 COL_PANEL = "#222228"
 COL_PAD = "#2a2a32"
