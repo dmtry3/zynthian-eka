@@ -7,9 +7,9 @@
 - **License:** MPL-2.0
 - **Pinned build dependencies:**
   - Eigen `c29c800126982c561e8d0b9255dc65474cd98de3` (MPL-2.0 / BSD notices retained)
-  - PFFFT `02fe7715a5bf8bfd914681c53429600f94e0f536` (UCAR / FFTPACK terms in `pffft.c`)
+  - PFFFT `02fe7715a5bf8bfd914681c53429600f94e0f536` (vendored under `third_party/pffft/`; UCAR / FFTPACK terms in `pffft.c`)
 
-Source archives and extracted code are downloaded and verified by `scripts/build-bungee.py` (pinned URLs and SHA256 hashes) into ignored `build/bungee/` and linked statically with hidden symbols (`-Wl,--exclude-libs,ALL`). No system package installation is required.
+Bungee and Eigen source archives and extracted code are downloaded and verified by `scripts/build-bungee.py` (pinned URLs and SHA256 hashes) into ignored `build/bungee/`; PFFFT is vendored in `third_party/pffft/`. All are linked statically with hidden symbols (`-Wl,--exclude-libs,ALL`). No system package installation is required.
 
 Configuration and modifications applied by `scripts/build-bungee.py`:
 - Uses Bungee Basic with standard quality (`log2SynthesisHopAdjust = 0`).

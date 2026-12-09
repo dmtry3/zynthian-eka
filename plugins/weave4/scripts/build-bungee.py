@@ -10,8 +10,9 @@ import tarfile
 import urllib.request
 ROOT=Path(__file__).resolve().parents[1]
 BASE=ROOT/'build/bungee'
+PFFFT=ROOT/'third_party/pffft'
 REV='61f52bf34be577d189d388772ddfa3696dee77d8'
-PACKAGES=[('bungee', 'https://codeload.github.com/bungee-audio-stretch/bungee/tar.gz/61f52bf34be577d189d388772ddfa3696dee77d8', '33a00cb1b8a47dd6bc012ee98c419205243e052d1880aca5ff08efea19064566'), ('eigen', 'https://codeload.github.com/eigenteam/eigen-git-mirror/tar.gz/c29c800126982c561e8d0b9255dc65474cd98de3', '57bad130ebe3ec0eda84e0cf998b9c5083473e520e96a97616bc69ca08c68514'), ('pffft', 'https://bitbucket.org/jpommier/pffft/get/02fe7715a5bf8bfd914681c53429600f94e0f536.tar.gz', '9adeb18ac7bb52e9fb921c31c0c6a4e9ae150cc6fcb20a899d4b3a2275176ded')]
+PACKAGES=[('bungee', 'https://codeload.github.com/bungee-audio-stretch/bungee/tar.gz/61f52bf34be577d189d388772ddfa3696dee77d8', '33a00cb1b8a47dd6bc012ee98c419205243e052d1880aca5ff08efea19064566'), ('eigen', 'https://codeload.github.com/eigenteam/eigen-git-mirror/tar.gz/c29c800126982c561e8d0b9255dc65474cd98de3', '57bad130ebe3ec0eda84e0cf998b9c5083473e520e96a97616bc69ca08c68514')]
 
 def main():
     BASE.mkdir(parents=True,exist_ok=True)
@@ -49,12 +50,12 @@ def main():
 """
         text=text.replace(marker,reset+marker,1);header.write_text(text)
     objects=BASE/'objects';objects.mkdir(exist_ok=True)
-    common=['g++','-O3','-DNDEBUG','-fPIC','-std=c++20','-fwrapv','-DBUNGEE_SELF_TEST=0','-Deigen_assert=BUNGEE_ASSERT1','-DEIGEN_DONT_PARALLELIZE=1','-DBUNGEE_VERSION="'+REV+'"','-I'+str(source),'-I'+str(BASE/'eigen'),'-I'+str(BASE/'pffft')]
+    common=['g++','-O3','-DNDEBUG','-fPIC','-std=c++20','-fwrapv','-DBUNGEE_SELF_TEST=0','-Deigen_assert=BUNGEE_ASSERT1','-DEIGEN_DONT_PARALLELIZE=1','-DBUNGEE_VERSION="'+REV+'"','-I'+str(source),'-I'+str(BASE/'eigen'),'-I'+str(PFFFT)]
     queue=[]
     for path in sorted((source/'src').glob('*.cpp')):
         out=objects/(path.name+'.o');queue.append((out,common+['-c',str(path),'-o',str(out)]))
     for name in ('pffft.c','fftpack.c'):
-        out=objects/(name+'.o');queue.append((out,['cc','-O3','-fPIC','-ffast-math','-fno-finite-math-only','-c',str(BASE/'pffft'/name),'-o',str(out)]))
+        out=objects/(name+'.o');queue.append((out,['cc','-O3','-fPIC','-ffast-math','-fno-finite-math-only','-c',str(PFFFT/name),'-o',str(out)]))
     def compile_one(item):
         out,cmd=item
         if not out.exists():
@@ -66,7 +67,7 @@ def main():
     shutil.copyfile(source/'LICENSE',notices/'LICENSE-Bungee-MPL2.txt')
     for path in (BASE/'eigen').glob('COPYING*'):
         shutil.copyfile(path,notices/('LICENSE-Eigen-'+path.name+'.txt'))
-    text=(BASE/'pffft/pffft.c').read_text()
+    text=(PFFFT/'pffft.c').read_text()
     (notices/'LICENSE-PFFFT-FFTPACK.txt').write_text(text[:text.index('*/')+2]+'\n')
     print(BASE/'libbungee.a')
 if __name__=='__main__':main()
