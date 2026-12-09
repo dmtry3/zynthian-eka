@@ -129,6 +129,7 @@ void ep_pad_defaults(EpPadParams* p, int pad_index) {
   p->link_pad = 0;
   p->link_mode = EP_LINK_LAYER;
   p->release = 15.0f; /* ~25 ms default click-free gate release */
+  p->speed = 100.0f;  /* 100% = 1.00x (time-stretch bypassed) */
 }
 
 static void init_scene_ranges(EpScene* sc) {
@@ -368,6 +369,8 @@ static void trigger_voice_single(EpCore* c, int pad, int vel, float pitch_off, f
 
   v->fade = 1.0f;
   v->fade_step = 0.0f;
+  v->gr_inc = 1.0f / (float)(c->sr * 0.040 + 1.0);
+  v->gr_init = 0;
   v->punch_env = 1.0f;
   v->punch_coef = (float)exp(-1.0 / (0.025 * c->sr));
   v->age = ++c->voice_seq;
@@ -955,6 +958,70 @@ static inline void sample_read_hq(const EpSource* s, double pos, double step, fl
   *out_r = (float)(sum_r * inv_w);
 }
 
+/* Lightweight WSOLA phase-alignment for spawning a grain near target_pos.
+ * Matches a short mono template starting at ref_pos (the currently dominant grain)
+ * against candidates in [target_pos - search, target_pos + search] inside [lo, hi]. */
+static double wsola_align_pos(const EpSource* s, double target_pos, double ref_pos,
+                              double lo, double hi, int reverse) {
+  if (!s || !s->data || s->frames < 16) return target_pos;
+  int64_t ilo = (int64_t)lo;
+  int64_t ihi = (int64_t)hi;
+  if (ilo < 0) ilo = 0;
+  if (ihi >= s->frames) ihi = s->frames - 1;
+  if (ihi - ilo < 64) return target_pos;
+
+  const int dir = reverse ? -1 : 1;
+  const int stride = 8;
+  const int ntaps = 16;
+  const int span = (ntaps - 1) * stride;
+  int64_t ref_i = (int64_t)llround(ref_pos);
+  int64_t tgt_i = (int64_t)llround(target_pos);
+  if (ref_i < ilo) ref_i = ilo;
+  if (ref_i > ihi) ref_i = ihi;
+
+  float tmpl[16];
+  float ref_e = 0.0f;
+  for (int k = 0; k < ntaps; k++) {
+    int64_t idx = ref_i + (int64_t)(k * stride * dir);
+    if (idx < ilo) idx = ilo;
+    else if (idx > ihi) idx = ihi;
+    float m = 0.5f * (s->data[idx * 2] + s->data[idx * 2 + 1]);
+    tmpl[k] = m;
+    ref_e += m * m;
+  }
+  if (ref_e < 1e-8f) return target_pos;
+
+  const int search = 256;
+  int64_t c_min = tgt_i - search;
+  int64_t c_max = tgt_i + search;
+  int64_t min_valid = reverse ? (ilo + span) : ilo;
+  int64_t max_valid = reverse ? ihi : (ihi - span);
+  if (min_valid > max_valid) return target_pos;
+  if (c_min < min_valid) c_min = min_valid;
+  if (c_max > max_valid) c_max = max_valid;
+  if (c_min > c_max) return target_pos;
+
+  double best_pos = target_pos;
+  float best_score = -1e30f;
+  for (int64_t cand = c_min; cand <= c_max; cand += 8) {
+    float dot = 0.0f, ce = 0.0f;
+    for (int k = 0; k < ntaps; k++) {
+      int64_t idx = cand + (int64_t)(k * stride * dir);
+      float m = 0.5f * (s->data[idx * 2] + s->data[idx * 2 + 1]);
+      dot += tmpl[k] * m;
+      ce += m * m;
+    }
+    if (ce > 1e-8f) {
+      float score = dot / sqrtf(ce * ref_e);
+      if (score > best_score) {
+        best_score = score;
+        best_pos = (double)cand;
+      }
+    }
+  }
+  return best_pos;
+}
+
 /* Render a contiguous voice block without sequencer events inside it */
 static void render_voices(EpCore* c, float* out_l, float* out_r,
                           float* const aux_l[EP_AUX_BUSES],
@@ -1047,6 +1114,9 @@ static void render_voices(EpCore* c, float* out_l, float* out_r,
 
     float eff_pitch = clampf(p->pitch + v->plock_pitch + pad_mod_sum(c, v, pad, EP_MDST_PITCH) * 0.12f, -36.0f, 36.0f);
     double base_step = ((double)s->rate / c->sr) * pow(2.0, (double)eff_pitch / 12.0);
+    double speed_ratio = (double)clampf(p->speed, 25.0f, 200.0f) * 0.01;
+    int stretch_on = fabs(speed_ratio - 1.0) >= 0.005;
+    if (!stretch_on) v->gr_init = 0;
     float punch_st = clampf(p->punch, -100.0f, 100.0f) * 0.24f;
 
     float filt = clampf(p->filter + v->plock_filter + pad_mod_sum(c, v, pad, EP_MDST_FILTER), -100.0f, 100.0f);
@@ -1092,7 +1162,7 @@ static void render_voices(EpCore* c, float* out_l, float* out_r,
     float ap1_g = 0.87f;
     float ap2_g = 0.52f;
     double loop_len = v->end_frame - v->start_frame;
-    double end_fade_frames = base_step * (c->sr * (EP_END_FADE_MS * 0.001));
+    double end_fade_frames = base_step * speed_ratio * (c->sr * (EP_END_FADE_MS * 0.001));
     double max_end_fade = loop_len * 0.25;
     if (end_fade_frames > max_end_fade) end_fade_frames = max_end_fade;
     double inv_end_fade = (end_fade_frames > 1e-6) ? (1.0 / end_fade_frames) : 0.0;
@@ -1117,7 +1187,27 @@ static void render_voices(EpCore* c, float* out_l, float* out_r,
       }
 
       float l = 0.0f, r = 0.0f;
-      sample_read_hq(s, v->pos, step, &l, &r);
+      if (!stretch_on) {
+        sample_read_hq(s, v->pos, step, &l, &r);
+      } else {
+        if (!v->gr_init) {
+          v->gr_init = 1;
+          v->gr_phase = 0.0f;
+          v->gr_pos[0] = v->pos;
+          v->gr_pos[1] = v->pos;
+        }
+        float w0 = 0.5f * (1.0f - cosf(2.0f * (float)M_PI * v->gr_phase));
+        float w1 = 1.0f - w0;
+        float l0 = 0.0f, r0 = 0.0f, l1 = 0.0f, r1 = 0.0f;
+        if (v->gr_pos[0] >= v->start_frame && v->gr_pos[0] <= v->end_frame) {
+          sample_read_hq(s, v->gr_pos[0], step, &l0, &r0);
+        }
+        if (v->gr_pos[1] >= v->start_frame && v->gr_pos[1] <= v->end_frame) {
+          sample_read_hq(s, v->gr_pos[1], step, &l1, &r1);
+        }
+        l = l0 * w0 + l1 * w1;
+        r = r0 * w0 + r1 * w1;
+      }
       float env_in = 0.5f * (fabsf(l) + fabsf(r)) * v->env;
       v->env_fol += (env_in > v->env_fol ? env_atk : env_rel) * (env_in - v->env_fol);
 
@@ -1221,7 +1311,31 @@ static void render_voices(EpCore* c, float* out_l, float* out_r,
       float m = fabsf(ol) > fabsf(or_) ? fabsf(ol) : fabsf(or_);
       if (m > peak_voice) peak_voice = m;
 
-      v->pos += v->reverse ? -step : step;
+      double gstep = v->reverse ? -step : step;
+      if (!stretch_on) {
+        v->pos += gstep;
+      } else {
+        v->pos += gstep * speed_ratio;
+        for (int k = 0; k < 2; k++) {
+          v->gr_pos[k] += gstep;
+          if (v->loop_mode && loop_len > 1.0) {
+            if (v->gr_pos[k] >= v->end_frame) {
+              v->gr_pos[k] = v->start_frame + fmod(v->gr_pos[k] - v->start_frame, loop_len);
+            } else if (v->gr_pos[k] < v->start_frame) {
+              v->gr_pos[k] = v->end_frame - fmod(v->start_frame - v->gr_pos[k], loop_len);
+            }
+          }
+        }
+        float prev_ph = v->gr_phase;
+        v->gr_phase += v->gr_inc;
+        if (prev_ph < 0.5f && v->gr_phase >= 0.5f) {
+          v->gr_pos[1] = wsola_align_pos(s, v->pos, v->gr_pos[0], v->start_frame, v->end_frame, v->reverse);
+        }
+        if (v->gr_phase >= 1.0f) {
+          v->gr_phase -= 1.0f;
+          v->gr_pos[0] = wsola_align_pos(s, v->pos, v->gr_pos[1], v->start_frame, v->end_frame, v->reverse);
+        }
+      }
 
       if (!v->full_sample) {
         v->env *= v->decay_coef;

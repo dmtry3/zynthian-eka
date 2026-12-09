@@ -148,6 +148,7 @@ typedef struct {
   int   link_pad;         /* 0 = off, 1..16 = linked target pad (1-based) */
   int   link_mode;        /* 0 = Layer, 1 = Round-Robin */
   float release;          /* 0..100 % (gate release: 10 ms .. 5000 ms; default 15% ~ 25 ms) */
+  float speed;            /* 25..200 % (time-stretch playback speed 0.25x..2.00x; 100 = bypass) */
 } EpPadParams;
 
 typedef struct {
@@ -204,6 +205,11 @@ typedef struct {
   float hit_vel;          /* 0..1 trigger velocity */
   float hit_rand;         /* -1..+1 random value per trigger */
   float env_fol;          /* 0..1 envelope follower */
+  /* Per-voice WSOLA time-stretch state (bypassed when speed == 100%) */
+  double gr_pos[2];       /* dual grain fractional frame positions */
+  float  gr_phase;        /* 0..1 phase of grain 0 (grain 1 is +0.5 mod 1) */
+  float  gr_inc;          /* per-sample phase increment (~40 ms grain) */
+  int    gr_init;         /* 1 once grain positions initialized */
   uint64_t age;
 } EpVoice;
 

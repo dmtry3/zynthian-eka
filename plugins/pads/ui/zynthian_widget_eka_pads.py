@@ -31,8 +31,8 @@ EP_SCENE_SIZE = EP_PADS * EP_STEPS * 5 + EP_PADS * 2   # 2592 bytes
 EP_SHM_MAGIC = 0x45504144
 EP_SHM_HDR_FMT = "<IIIiiiiiiiffiIiiiiiiiiiiiiiifIiiffif"
 EP_SHM_HDR_SIZE = struct.calcsize(EP_SHM_HDR_FMT)      # 144 bytes
-EP_PAD_FMT = "<ffffffiffffifiiiffffiiffiiiiiiiiffffffiif"
-EP_PAD_SIZE = struct.calcsize(EP_PAD_FMT)              # 164 bytes
+EP_PAD_FMT = "<ffffffiffffifiiiffffiiffiiiiiiiiffffffiiff"
+EP_PAD_SIZE = struct.calcsize(EP_PAD_FMT)              # 168 bytes
 EP_SHM_SIZE = EP_SHM_HDR_SIZE + EP_PADS * EP_PAD_SIZE + EP_SCENES * EP_SCENE_SIZE
 
 # LV2 monitor transport page layout (matches eka_pads.c)
@@ -1958,7 +1958,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             0, 0, 0, 0,
             0.0, 0.0, 0.0, 0.0,
             0.0, 20.0, 0, 0,
-            15.0,
+            15.0, 100.0,
         )
 
     def _reset_all_defaults(self):
@@ -3108,6 +3108,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             slider_rows = (
                 (
                     ("pad_pitch",  0, "Pitch",  -24.0,  24.0, 1.0,   0.0, True,  lambda v: "%+.0fst" % v, "#74c0fc", "#1e3a52"),
+                    ("_pad_speed", 41, "Speed",  25.0, 200.0, 5.0, 100.0, False, lambda v: "%.2fx" % (v / 100.0), "#ffa94d", "#3d2b18"),
                     ("pad_level",  3, "Level",    0.0, 100.0, 2.0,  80.0, False, lambda v: "%d%%" % round(v), "#63e6be", "#1e453b"),
                 ),
                 (
@@ -3142,7 +3143,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                     sx0 = ix0 + c_i * (col_w + col_gap)
                     sx1 = sx0 + col_w
                     v = _val(sym, idx, dflt)
-                    active = (abs(v) > 0.5) if bip else (v > vmin + 0.5)
+                    active = (abs(v - dflt) > 0.5) if sym == "_pad_speed" else ((abs(v) > 0.5) if bip else (v > vmin + 0.5))
                     c.create_rectangle(sx0, ry0, sx1, ry1, fill="#1a1c24",
                                        outline=col_hi if active else "#383844", width=1)
                     if bip:
@@ -5639,6 +5640,10 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         elif sym == "_pad_release":
             self._send_cmd(CMD_SET_MOD_AMT, a=5, b=p, c=15, val=int(round(val)))
             self._local_set_pad_field(p, 40, float(val))
+        elif sym == "_pad_speed":
+            sv = max(25, min(200, int(round(val))))
+            self._send_cmd(CMD_SET_MOD_AMT, a=5, b=p, c=16, val=sv)
+            self._local_set_pad_field(p, 41, float(sv))
         else:
             if sym == "pad_end":
                 val = int(round(val))

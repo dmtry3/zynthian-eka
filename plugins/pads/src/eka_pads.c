@@ -167,7 +167,7 @@ typedef struct {
   float    bar_phase;   /* 0..16 in 16th-note steps */
 } EpViewHdr;
 _Static_assert(sizeof(EpViewHdr) == 144, "EpViewHdr size must match Python widget");
-_Static_assert(sizeof(EpPadParams) == 164, "EpPadParams size must match Python widget");
+_Static_assert(sizeof(EpPadParams) == 168, "EpPadParams size must match Python widget");
 _Static_assert(sizeof(EpScene) == 2592, "EpScene size must match Python widget");
 
 /* Worker messages */
@@ -723,16 +723,17 @@ static size_t seq_encode(const EpCore* c, char* buf, size_t cap) {
                 fabsf(cur->reso - def.reso) > 0.2f ||
                 cur->link_pad != def.link_pad ||
                 cur->link_mode != def.link_mode ||
-                fabsf(cur->release - def.release) > 0.2f);
+                fabsf(cur->release - def.release) > 0.2f ||
+                fabsf(cur->speed - def.speed) > 0.2f);
     if (!diff) continue;
     n = snprintf(buf + pos, cap - pos,
-                 "|P%x:%.1f,%.1f,%.1f,%.1f,%.2f,%.2f,%d,%.1f,%.1f,%.1f,%.1f,%d,%.1f,%d,%d,%d,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%d,%d,%.1f",
+                 "|P%x:%.1f,%.1f,%.1f,%.1f,%.2f,%.2f,%d,%.1f,%.1f,%.1f,%.1f,%d,%.1f,%d,%d,%d,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%d,%d,%.1f,%.1f",
                  p & 0xF, cur->pitch, cur->decay, cur->filter, cur->level,
                  cur->start, cur->end, cur->mode, cur->punch, cur->drive,
                  cur->pan, cur->vel_sens, cur->choke, cur->width,
                  cur->mute, cur->solo, cur->midi_note,
                  cur->aux[0], cur->aux[1], cur->aux[2], cur->aux[3],
-                 cur->attack, cur->reso, cur->link_pad, cur->link_mode, cur->release);
+                 cur->attack, cur->reso, cur->link_pad, cur->link_mode, cur->release, cur->speed);
     if (n < 0 || (size_t)n >= cap - pos) return pos;
     pos += (size_t)n;
   }
@@ -864,9 +865,9 @@ static void seq_decode(EpCore* c, const char* str) {
       p += 3;
       if (pad >= 0 && pad < EP_PADS) {
         EpPadParams* d = &c->pad[pad];
-        float v[25];
+        float v[26];
         int cnt = 0;
-        while (cnt < 25 && *p && *p != '|') {
+        while (cnt < 26 && *p && *p != '|') {
           v[cnt++] = strtof(p, (char**)&p);
           if (*p == ',') p++;
         }
@@ -889,6 +890,7 @@ static void seq_decode(EpCore* c, const char* str) {
           }
           if (cnt > 23) d->link_mode = ((int)lrintf(v[23])) ? EP_LINK_RR : EP_LINK_LAYER;
           if (cnt > 24) d->release = v[24] < 0.0f ? 0.0f : (v[24] > 100.0f ? 100.0f : v[24]);
+          if (cnt > 25) d->speed   = v[25] < 25.0f ? 25.0f : (v[25] > 200.0f ? 200.0f : v[25]);
         }
       }
     } else if (p[0] == 'E' && (p[1] == ':' || p[1] == '=')) {
@@ -1253,6 +1255,10 @@ static void handle_seq_cmd(EkaPads* P, int cmd) {
           P->view_dirty = 1;
         } else if (c == 15) {
           P->core.pad[b].release = (float)(val > 100 ? 100 : val);
+          P->view_dirty = 1;
+        } else if (c == 16) {
+          int sv = val < 25 ? 25 : (val > 200 ? 200 : val);
+          P->core.pad[b].speed = (float)sv;
           P->view_dirty = 1;
         }
       } else if (a == 6) {
@@ -2439,8 +2445,8 @@ static LV2_State_Status state_restore(LV2_Handle h, LV2_State_Retrieve_Function 
   const void* blob = retrieve(handle, P->st_pad_params, &sz, &type, &fl);
   if (blob && sz == sizeof P->core.pad) {
     memcpy(P->core.pad, blob, sz);
-  } else if (blob && (sz == EP_PADS * 64 || sz == EP_PADS * 72 || sz == EP_PADS * 80 || sz == EP_PADS * 144 || sz == EP_PADS * 160)) {
-    /* Legacy 64/72/80/144/160-byte EpPadParams snapshot migration */
+  } else if (blob && (sz == EP_PADS * 64 || sz == EP_PADS * 72 || sz == EP_PADS * 80 || sz == EP_PADS * 144 || sz == EP_PADS * 160 || sz == EP_PADS * 164)) {
+    /* Legacy 64/72/80/144/160/164-byte EpPadParams snapshot migration */
     size_t stride = sz / EP_PADS;
     const uint8_t* src = (const uint8_t*)blob;
     for (int i = 0; i < EP_PADS; i++) {
