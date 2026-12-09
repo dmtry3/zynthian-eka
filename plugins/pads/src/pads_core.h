@@ -168,7 +168,7 @@ typedef struct {
 /* Extended per-step P-Locks (stored alongside EpScene to preserve 2592-byte EpScene layout) */
 typedef struct {
   uint8_t speed_plock;             /* 0 = pad default; 25..200 = override speed % (0.25x..2.00x) */
-  uint8_t aux_plock[EP_AUX_BUSES]; /* 0 = pad default; 1..101 = override aux 0..100 % */
+  uint8_t aux_plock[EP_AUX_BUSES]; /* bits 0..6: 0=Def, 1..101=Aux 0..100%; bit 7: skip bar (0..3) */
 } EpStepExt;
 
 typedef struct {
@@ -242,6 +242,7 @@ typedef struct {
   double pad_phase[EP_PADS];
   int    pad_last_step[EP_PADS];
   int    pad_cur_step[EP_PADS];
+  uint32_t pad_bar[EP_PADS];       /* per-pad loop/bar counter for 4-bar step mask */
   /* Ratchet (sub-step roll) pending counters */
   uint8_t roll_rem[EP_PADS];
   uint8_t roll_vel[EP_PADS];

@@ -225,6 +225,7 @@ void ep_core_reset(EpCore* c) {
     c->seq.pad_phase[i] = 0.0;
     c->seq.pad_last_step[i] = -1;
     c->seq.pad_cur_step[i] = -1;
+    c->seq.pad_bar[i] = 0;
     c->seq.skip_step[i] = -1;
   }
   memset(c->seq.roll_rem, 0, sizeof c->seq.roll_rem);
@@ -330,8 +331,8 @@ static void trigger_voice_single(EpCore* c, int pad, int vel, float pitch_off, f
   if (ext) {
     v->plock_speed = (ext->speed_plock >= 25 && ext->speed_plock <= 200) ? (float)ext->speed_plock : 0.0f;
     for (int a = 0; a < EP_AUX_BUSES; a++) {
-      v->plock_aux[a] = (ext->aux_plock[a] >= 1 && ext->aux_plock[a] <= 101)
-                        ? (float)(ext->aux_plock[a] - 1) : -1.0f;
+      uint8_t av = ext->aux_plock[a] & 0x7Fu;
+      v->plock_aux[a] = (av >= 1 && av <= 101) ? (float)(av - 1) : -1.0f;
     }
   } else {
     v->plock_speed = 0.0f;
@@ -631,6 +632,7 @@ void ep_seq_set_mode(EpCore* c, int mode) {
       c->seq.pad_phase[p] = pp;
       c->seq.pad_last_step[p] = c->seq.host_playing ? seq_align_pad_step(pp, plen, 0.35) : -1;
       c->seq.pad_cur_step[p] = -1;
+      c->seq.pad_bar[p] = 0;
       c->seq.skip_step[p] = -1;
     }
   }
@@ -768,6 +770,7 @@ void ep_seq_sync_host(EpCore* c, double bpm, int playing, double bar_beat, int b
     for (int p = 0; p < EP_PADS; p++) {
       c->seq.pad_phase[p] = 0.0;
       c->seq.pad_last_step[p] = -1;
+      c->seq.pad_bar[p] = 0;
       c->seq.roll_rem[p] = 0;
     }
   }
@@ -905,6 +908,11 @@ static void fire_pad_step(EpCore* c, int p, int abs_step, double samples_per_ste
   EpStep st = sc->steps[p][abs_step];
   EpStepExt ext = c->scenes_ext[c->seq.scene].steps[p][abs_step];
   if (st.vel > 0) {
+    /* 4-bar trig mask: bit 7 of aux_plock[bar 0..3] set => skip this bar */
+    if (ext.aux_plock[c->seq.pad_bar[p] & 3u] & 0x80u) {
+      c->seq.roll_rem[p] = 0;
+      return;
+    }
     int ch = (st.chance == 0 || st.chance > 100) ? 100 : (int)st.chance;
     if (!skip && ch < 100 && rng_pct(&c->rng_state) >= ch) {
       c->seq.roll_rem[p] = 0;
@@ -1805,6 +1813,7 @@ void ep_core_process_aux(EpCore* c, float* out_l, float* out_r,
         for (int p = 0; p < EP_PADS; p++) {
           c->seq.pad_phase[p] = 0.0;
           c->seq.pad_last_step[p] = -1;
+          c->seq.pad_bar[p] = 0;
         }
       } else {
         c->seq.countin_rem = rem;
@@ -1904,6 +1913,7 @@ void ep_core_process_aux(EpCore* c, float* out_l, float* out_r,
               for (int p = 0; p < EP_PADS; p++) {
                 c->seq.pad_phase[p] = c->seq.bar_phase;
                 c->seq.pad_last_step[p] = -1;
+                c->seq.pad_bar[p] = 0;
               }
               sc = &c->scenes[c->seq.scene];
             } else {
@@ -1927,6 +1937,9 @@ void ep_core_process_aux(EpCore* c, float* out_l, float* out_r,
         }
 
         if (ev_kind == 1 && ev_pad >= 0) {
+          if (ev_rel == 0 && c->seq.pad_last_step[ev_pad] >= 0) {
+            c->seq.pad_bar[ev_pad]++;
+          }
           c->seq.pad_last_step[ev_pad] = ev_rel;
           fire_pad_step(c, ev_pad, ev_abs, samples_per_step);
           /* Fire any other polyrhythmic pads landing on the exact same sample */
@@ -1942,6 +1955,9 @@ void ep_core_process_aux(EpCore* c, float* out_l, float* out_r,
             double dp = tp - c->seq.pad_phase[p];
             if (dp < -len * 0.5) dp += len;
             if (dp >= -1e-4 && dp <= 1e-4) {
+              if (nr == 0 && c->seq.pad_last_step[p] >= 0) {
+                c->seq.pad_bar[p]++;
+              }
               c->seq.pad_last_step[p] = nr;
               fire_pad_step(c, p, ps + nr, samples_per_step);
             }

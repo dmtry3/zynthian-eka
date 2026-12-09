@@ -873,10 +873,17 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
     def _step_get_ext(self, scene, pad, step):
         idx = (int(scene) & 7) * EP_SCENE_EXT_SIZE + ((int(pad) & 15) * EP_STEPS + (int(step) & 31)) * 5
         if idx + 5 > len(self._scenes_ext_buf):
-            return 0, 0, 0, 0, 0
-        return struct.unpack_from("<BBBBB", self._scenes_ext_buf, idx)
+            return 0, 0, 0, 0, 0, 0
+        spd, r0, r1, r2, r3 = struct.unpack_from("<BBBBB", self._scenes_ext_buf, idx)
+        bmask = (
+            (1 if (r0 & 0x80) else 0)
+            | (2 if (r1 & 0x80) else 0)
+            | (4 if (r2 & 0x80) else 0)
+            | (8 if (r3 & 0x80) else 0)
+        )
+        return spd, r0 & 0x7F, r1 & 0x7F, r2 & 0x7F, r3 & 0x7F, bmask
 
-    def _local_set_step_ext(self, scene, pad, step, speed=None, aux_i=None, aux_v=None):
+    def _local_set_step_ext(self, scene, pad, step, speed=None, aux_i=None, aux_v=None, bar_mask=None):
         sc = int(scene) & 7
         p = int(pad) & 15
         st = int(step) & 31
@@ -887,7 +894,12 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             cur[0] = sv if (25 <= sv <= 200) else 0
         if aux_i is not None and 0 <= aux_i < 4 and aux_v is not None:
             av = int(aux_v)
-            cur[1 + aux_i] = av if (1 <= av <= 101) else 0
+            low = av if (1 <= av <= 101) else 0
+            cur[1 + aux_i] = (cur[1 + aux_i] & 0x80) | low
+        if bar_mask is not None:
+            bm = int(bar_mask) & 0x0F
+            for k in range(4):
+                cur[1 + k] = (cur[1 + k] & 0x7F) | (0x80 if (bm & (1 << k)) else 0)
         struct.pack_into("<BBBBB", self._scenes_ext_buf, idx, *cur)
         self._scene_ext_edit_seq[sc] = self._live_data_seq
         self._scene_ext_edit_until[sc] = time.monotonic() + 0.50
@@ -3738,8 +3750,8 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
 
             in_len = (ps <= st < pe)
             vel, roll, chance, micro, po, fo = self._step_get_plock(scene, self.sel_pad, st)
-            ex_spd, ex_a1, ex_a2, ex_a3, ex_a4 = self._step_get_ext(scene, self.sel_pad, st)
-            has_plock = (vel > 0 and (po != 0 or fo != 0 or micro != 0 or ex_spd != 0 or ex_a1 != 0 or ex_a2 != 0 or ex_a3 != 0 or ex_a4 != 0))
+            ex_spd, ex_a1, ex_a2, ex_a3, ex_a4, ex_bmask = self._step_get_ext(scene, self.sel_pad, st)
+            has_plock = (vel > 0 and (po != 0 or fo != 0 or micro != 0 or ex_spd != 0 or ex_a1 != 0 or ex_a2 != 0 or ex_a3 != 0 or ex_a4 != 0 or ex_bmask != 0))
             is_dragging_step = bool(
                 self.step_drag_override and self.step_drag_override[:3] == (scene, self.sel_pad, st)
             )
@@ -3865,11 +3877,11 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
     def _draw_step_popup(self, c, w, h, top_h, fam, fs):
         self.hit_boxes = []
         sc, p, st = self.step_popup
-        if self.step_popup_vals is not None and len(self.step_popup_vals) >= 11:
-            s_vel, s_chance, s_roll, s_micro, s_pitch, s_filt, s_spd, s_a1, s_a2, s_a3, s_a4 = self.step_popup_vals[:11]
+        if self.step_popup_vals is not None and len(self.step_popup_vals) >= 12:
+            s_vel, s_chance, s_roll, s_micro, s_pitch, s_filt, s_spd, s_a1, s_a2, s_a3, s_a4, s_bmask = self.step_popup_vals[:12]
         else:
             s_vel, s_roll, s_chance, s_micro, s_pitch, s_filt = self._step_get_plock(sc, p, st)
-            s_spd, s_a1, s_a2, s_a3, s_a4 = self._step_get_ext(sc, p, st)
+            s_spd, s_a1, s_a2, s_a3, s_a4, s_bmask = self._step_get_ext(sc, p, st)
         pad_col = ROW_COLORS[(p // 4) & 3]
         fsmall = max(7, fs - 1)
 
@@ -3931,13 +3943,14 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                       fill="#e6fcf5", font=(fam, fsmall, "bold"))
         self.hit_boxes.append((cx0, y1, cx1, y1 + sl_h, "step_chance_slider", (sc, p, st, cx0, cx1)))
 
-        # Row 2: Roll (1x | 2x | 3x | 4x)
+        # Row 2: Roll (1x | 2x | 3x | 4x) | 4-Bar Trig Mask (4 toggle rectangles: Bar 1..4)
         y2 = y1 + sl_h + gap
-        rw = max(1.0, iw / 4.0)
-        c.create_rectangle(ix0, y2, ix1, y2 + sl_h, fill="#1a1c24", outline="#4a5568", width=1)
+        rx0, rx1 = ix0, ix0 + half_w
+        rw = max(1.0, half_w / 4.0)
+        c.create_rectangle(rx0, y2, rx1, y2 + sl_h, fill="#1a1c24", outline="#4a5568", width=1)
         for ri in range(4):
-            seg_x0 = ix0 + ri * rw
-            seg_x1 = ix0 + (ri + 1) * rw
+            seg_x0 = rx0 + ri * rw
+            seg_x1 = rx0 + (ri + 1) * rw
             is_r = (s_vel > 0 and s_roll == ri)
             if is_r:
                 c.create_rectangle(seg_x0 + 1, y2 + 1, seg_x1 - 1, y2 + sl_h - 1, fill="#3b3218", outline="")
@@ -3945,10 +3958,27 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             if ri > 0:
                 c.create_line(seg_x0, y2 + 3, seg_x0, y2 + sl_h - 3, fill="#2e3240", width=1)
             c.create_text((seg_x0 + seg_x1) / 2, y2 + sl_h / 2 + 1,
-                          text=("Roll 1x" if ri == 0 else "%dx" % (ri + 1)),
+                          text=("1x" if ri == 0 else "%dx" % (ri + 1)),
                           fill="#ffd43b" if is_r else "#8c92a4",
                           font=(fam, fsmall, "bold" if is_r else "normal"))
-        self.hit_boxes.append((ix0, y2, ix1, y2 + sl_h, "step_roll_slider", (sc, p, st, ix0, ix1)))
+        self.hit_boxes.append((rx0, y2, rx1, y2 + sl_h, "step_roll_slider", (sc, p, st, rx0, rx1)))
+
+        bx_bar0 = rx1 + 6
+        bar_gap = 4
+        bar_w = (half_w - 3 * bar_gap) / 4.0
+        for bi in range(4):
+            tx0 = bx_bar0 + bi * (bar_w + bar_gap)
+            tx1 = tx0 + bar_w
+            bar_on = not bool(s_bmask & (1 << bi))
+            c.create_rectangle(tx0, y2, tx1, y2 + sl_h,
+                               fill="#1e453b" if bar_on else "#16171e",
+                               outline="#63e6be" if bar_on else "#2e3240", width=1)
+            if bar_on:
+                c.create_rectangle(tx0 + 1, y2 + 1, tx1 - 1, y2 + 4, fill="#63e6be", width=0)
+            c.create_text((tx0 + tx1) / 2, y2 + sl_h / 2 + 1, text="B%d" % (bi + 1),
+                          fill="#e6fcf5" if bar_on else "#555868",
+                          font=(fam, fsmall, "bold" if bar_on else "normal"))
+            self.hit_boxes.append((tx0, y2, tx1, y2 + sl_h, "step_bar_toggle", (sc, p, st, bi)))
 
         # Row 3: Pitch (-24..+24 st) | Filter (-100..+100%) | Speed (Def / 0.25x..2.00x)
         y3 = y2 + sl_h + gap
@@ -5414,6 +5444,20 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                 self.refresh_gui()
                 return
 
+            if action == "step_bar_toggle":
+                sc, p, st, bi = arg
+                if self.step_popup_vals is not None and len(self.step_popup_vals) >= 12:
+                    cur_bm = int(self.step_popup_vals[11]) & 0x0F
+                else:
+                    cur_bm = self._step_get_ext(sc, p, st)[5]
+                new_bm = cur_bm ^ (1 << (int(bi) & 3))
+                self._send_cmd(CMD_SET_ROLL, a=sc, b=p, c=st, val=0xF0 | new_bm)
+                self._local_set_step_ext(sc, p, st, bar_mask=new_bm)
+                if self.step_popup_vals is not None and len(self.step_popup_vals) >= 12:
+                    self.step_popup_vals[11] = new_bm
+                self.refresh_gui()
+                return
+
             if action == "step_aux_slider":
                 sc, p, st, ai, ax0, ax1 = arg
                 tk = ("step_aux", sc, p, st, ai)
@@ -5870,13 +5914,13 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
     def _open_step_popup(self, sc, p, st):
         self._cancel_step_hold()
         vel, roll, chance, micro, po, fo = self._step_get_plock(sc, p, st)
-        spd, a1, a2, a3, a4 = self._step_get_ext(sc, p, st)
+        spd, a1, a2, a3, a4, bmask = self._step_get_ext(sc, p, st)
         if vel == 0:
             vel = 100
             self._send_cmd(CMD_SET_VEL, a=sc, b=p, c=st, val=vel)
             self._local_set_step(sc, p, st, vel=vel)
         self.step_popup = (sc, p, st)
-        self.step_popup_vals = [vel, chance, roll, micro, po, fo, spd, a1, a2, a3, a4]
+        self.step_popup_vals = [vel, chance, roll, micro, po, fo, spd, a1, a2, a3, a4, bmask]
         self.step_drag_override = None
         self.drag_info = None
         self.refresh_gui()

@@ -1022,8 +1022,10 @@ static void seq_decode(EpCore* c, const char* str) {
             EpStepExt* ex = &c->scenes_ext[sc].steps[pad][st];
             ex->speed_plock = (xv[0] >= 25 && xv[0] <= 200) ? (uint8_t)xv[0] : 0;
             for (int a = 0; a < EP_AUX_BUSES; a++) {
-              int av = xv[1 + a];
-              ex->aux_plock[a] = (av >= 1 && av <= 101) ? (uint8_t)av : 0;
+              int raw_av = xv[1 + a];
+              int low = raw_av & 0x7F;
+              uint8_t hi = (raw_av & 0x80) ? 0x80u : 0u;
+              ex->aux_plock[a] = (uint8_t)((low >= 1 && low <= 101 ? low : 0) | hi);
             }
           }
         }
@@ -1064,7 +1066,14 @@ static void handle_seq_cmd(EkaPads* P, int cmd) {
       break;
     case CMD_SET_ROLL:
       if (a < EP_SCENES && b < EP_PADS && c < EP_STEPS) {
-        if (val & 0x80) {
+        if (val >= 0xF0) {
+          /* 0xF0..0xFF: 4-bar skip mask (bit k=1 => skip bar k+1), stored in bit 7 of aux_plock[k] */
+          int mask = val & 0x0F;
+          for (int k = 0; k < EP_AUX_BUSES; k++) {
+            uint8_t prev = P->core.scenes_ext[a].steps[b][c].aux_plock[k] & 0x7Fu;
+            P->core.scenes_ext[a].steps[b][c].aux_plock[k] = (uint8_t)(prev | ((mask & (1 << k)) ? 0x80u : 0u));
+          }
+        } else if (val & 0x80) {
           /* High bit set: val = 0x80 | chance (1..100%; 0 or >=100 -> 100% default stored as 0) */
           int ch = val & 0x7F;
           P->core.scenes[a].steps[b][c].chance = (uint8_t)((ch > 0 && ch < 100) ? ch : 0);
@@ -1105,7 +1114,8 @@ static void handle_seq_cmd(EkaPads* P, int cmd) {
           if (ai >= 0 && ai < EP_AUX_BUSES) {
             uint8_t av = (enc == 0) ? 0 : (uint8_t)(1 + (enc - 1) * 2);
             if (av > 101) av = 101;
-            P->core.scenes_ext[a].steps[b][c].aux_plock[ai] = av;
+            uint8_t hi = P->core.scenes_ext[a].steps[b][c].aux_plock[ai] & 0x80u;
+            P->core.scenes_ext[a].steps[b][c].aux_plock[ai] = (uint8_t)(av | hi);
             P->view_dirty = 1;
           }
         }
@@ -2210,6 +2220,7 @@ static void run(LV2_Handle h, uint32_t nframes) {
               P->core.seq.pad_phase[p] = 0.0;
               P->core.seq.pad_last_step[p] = -1;
               P->core.seq.pad_cur_step[p] = -1;
+              P->core.seq.pad_bar[p] = 0;
               P->core.seq.roll_rem[p] = 0;
             }
           }
