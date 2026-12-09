@@ -147,6 +147,7 @@ typedef struct {
   float reso;             /* 0..100 % (filter resonance; default 20% -> k=1.15) */
   int   link_pad;         /* 0 = off, 1..16 = linked target pad (1-based) */
   int   link_mode;        /* 0 = Layer, 1 = Round-Robin */
+  float release;          /* 0..100 % (gate release: 10 ms .. 5000 ms; default 15% ~ 25 ms) */
 } EpPadParams;
 
 typedef struct {

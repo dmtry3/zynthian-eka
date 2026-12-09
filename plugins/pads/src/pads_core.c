@@ -128,6 +128,7 @@ void ep_pad_defaults(EpPadParams* p, int pad_index) {
   p->reso = 20.0f;
   p->link_pad = 0;
   p->link_mode = EP_LINK_LAYER;
+  p->release = 15.0f; /* ~25 ms default click-free gate release */
 }
 
 static void init_scene_ranges(EpScene* sc) {
@@ -237,6 +238,8 @@ uint32_t ep_core_set_source(EpCore* c, int pad, const EpSource* src) {
       if (c->voices[i].fade_step == 0.0f) {
         c->voices[i].fade = 1.0f;
         c->voices[i].fade_step = fstep;
+      } else if (c->voices[i].fade_step < fstep) {
+        c->voices[i].fade_step = fstep;
       }
     }
   }
@@ -305,6 +308,8 @@ static void trigger_voice_single(EpCore* c, int pad, int vel, float pitch_off, f
     if (same_pad || same_choke) {
       if (v->fade_step == 0.0f) {
         v->fade = 1.0f;
+        v->fade_step = fstep;
+      } else if (v->fade_step < fstep) {
         v->fade_step = fstep;
       }
     }
@@ -467,8 +472,10 @@ void ep_core_hold_stop(EpCore* c, int slot) {
 
 static void release_pad_voices(EpCore* c, int pad, int depth) {
   if (pad < 0 || pad >= EP_PADS) return;
-  /* 25 ms S-curve release avoids clicks on low-frequency and sustain samples */
-  float fstep = 1.0f / (float)(c->sr * 0.025 + 1.0);
+  const EpPadParams* p = &c->pad[pad];
+  /* Exponential Gate/Loop S-curve release: 0..100% -> 10 ms .. 5000 ms (15% ~ 25 ms) */
+  double rel_sec = 0.010 * pow(500.0, (double)clampf(p->release, 0.0f, 100.0f) / 100.0);
+  float fstep = 1.0f / (float)(c->sr * rel_sec + 1.0);
   for (int i = 0; i < EP_VOICES; i++) {
     EpVoice* v = &c->voices[i];
     if (v->active && v->pad == pad && v->gate_mode && !v->released) {
@@ -476,10 +483,11 @@ static void release_pad_voices(EpCore* c, int pad, int depth) {
       if (v->fade_step == 0.0f) {
         v->fade = 1.0f;
         v->fade_step = fstep;
+      } else if (v->fade_step < fstep) {
+        v->fade_step = fstep;
       }
     }
   }
-  const EpPadParams* p = &c->pad[pad];
   if (depth < 2 && p->link_pad >= 1 && p->link_pad <= EP_PADS && p->link_mode == EP_LINK_LAYER) {
     int target = p->link_pad - 1;
     if (target != pad) {

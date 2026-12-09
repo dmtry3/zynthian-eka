@@ -31,8 +31,8 @@ EP_SCENE_SIZE = EP_PADS * EP_STEPS * 5 + EP_PADS * 2   # 2592 bytes
 EP_SHM_MAGIC = 0x45504144
 EP_SHM_HDR_FMT = "<IIIiiiiiiiffiIiiiiiiiiiiiiiifIiiffif"
 EP_SHM_HDR_SIZE = struct.calcsize(EP_SHM_HDR_FMT)      # 144 bytes
-EP_PAD_FMT = "<ffffffiffffifiiiffffiiffiiiiiiiiffffffii"
-EP_PAD_SIZE = struct.calcsize(EP_PAD_FMT)              # 160 bytes
+EP_PAD_FMT = "<ffffffiffffifiiiffffiiffiiiiiiiiffffffiif"
+EP_PAD_SIZE = struct.calcsize(EP_PAD_FMT)              # 164 bytes
 EP_SHM_SIZE = EP_SHM_HDR_SIZE + EP_PADS * EP_PAD_SIZE + EP_SCENES * EP_SCENE_SIZE
 
 # LV2 monitor transport page layout (matches eka_pads.c)
@@ -1958,6 +1958,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             0, 0, 0, 0,
             0.0, 0.0, 0.0, 0.0,
             0.0, 20.0, 0, 0,
+            15.0,
         )
 
     def _reset_all_defaults(self):
@@ -3094,11 +3095,14 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         if self.sample_popup_tab == 1:
             self._draw_sample_tools_body(c, ix0, ix1, body_y, body_h, p, pinfo, pad_col, fam, fs, fsmall)
         else:
-            # 7 clean rows: 6 rows of 2 sliders (incl. Attack & Reso) + 1 bottom row of Mode (incl. Loop) & Choke
+            # 7 clean rows: 6 rows of sliders (Row 2: Atk / Dec / Rel) + 1 bottom row of Mode & Choke
             gap = 4
             row_h = max(21.0, (body_h - 6 * gap) / 7.0)
             col_gap = 6
-            col_w = (iw - col_gap) / 2.0
+
+            def _fmt_rel(v):
+                ms = 10.0 * (500.0 ** (max(0.0, min(100.0, v)) / 100.0))
+                return ("%dms" % round(ms)) if ms < 1000.0 else ("%.1fs" % (ms / 1000.0))
 
             # (sym, pinfo_idx, label, vmin, vmax, step, default, bipolar, fmt_fn, col_hi, col_fill)
             slider_rows = (
@@ -3107,8 +3111,9 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                     ("pad_level",  3, "Level",    0.0, 100.0, 2.0,  80.0, False, lambda v: "%d%%" % round(v), "#63e6be", "#1e453b"),
                 ),
                 (
-                    ("_pad_attack", 36, "Attack", 0.0, 100.0, 2.0,   0.0, False, lambda v: "0ms" if v < 1 else ("%dms" % round(500.0 ** (v / 100.0))), "#a9e34b", "#2a3d1c"),
-                    ("pad_decay",  1, "Decay",    0.0, 100.0, 2.0, 100.0, False, lambda v: "Full" if v >= 99.5 else ("%d%%" % round(v)), "#ffd43b", "#473b19"),
+                    ("_pad_attack",  36, "Atk",   0.0, 100.0, 2.0,   0.0, False, lambda v: "0ms" if v < 1 else ("%dms" % round(500.0 ** (v / 100.0))), "#a9e34b", "#2a3d1c"),
+                    ("pad_decay",     1, "Dec",   0.0, 100.0, 2.0, 100.0, False, lambda v: "Full" if v >= 99.5 else ("%d%%" % round(v)), "#ffd43b", "#473b19"),
+                    ("_pad_release", 40, "Rel",   0.0, 100.0, 2.0,  15.0, False, _fmt_rel, "#66d9e8", "#1c3d47"),
                 ),
                 (
                     ("pad_filter", 2, "Filter", -100.0, 100.0, 5.0,  0.0, True,  lambda v: "Open" if abs(v) < 2 else (("LP %d" % abs(round(v))) if v < 0 else ("HP %d" % round(v))), "#da77f2", "#3b1f47"),
@@ -3128,10 +3133,12 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                 ),
             )
 
-            for r_i, pair in enumerate(slider_rows):
+            for r_i, row_items in enumerate(slider_rows):
                 ry0 = body_y + r_i * (row_h + gap)
                 ry1 = ry0 + row_h
-                for c_i, (sym, idx, lbl, vmin, vmax, step, dflt, bip, fmt_fn, col_hi, col_fill) in enumerate(pair):
+                ncols = len(row_items)
+                col_w = (iw - (ncols - 1) * col_gap) / float(ncols)
+                for c_i, (sym, idx, lbl, vmin, vmax, step, dflt, bip, fmt_fn, col_hi, col_fill) in enumerate(row_items):
                     sx0 = ix0 + c_i * (col_w + col_gap)
                     sx1 = sx0 + col_w
                     v = _val(sym, idx, dflt)
@@ -5625,8 +5632,13 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         p = self.sample_popup if self.sample_popup is not None else self.sel_pad
         if sym == "_pad_attack":
             self._send_cmd(CMD_SET_MOD_AMT, a=5, b=p, c=0, val=int(round(val)))
+            self._local_set_pad_field(p, 36, float(val))
         elif sym == "_pad_reso":
             self._send_cmd(CMD_SET_MOD_AMT, a=5, b=p, c=1, val=int(round(val)))
+            self._local_set_pad_field(p, 37, float(val))
+        elif sym == "_pad_release":
+            self._send_cmd(CMD_SET_MOD_AMT, a=5, b=p, c=15, val=int(round(val)))
+            self._local_set_pad_field(p, 40, float(val))
         else:
             if sym == "pad_end":
                 val = int(round(val))
