@@ -105,8 +105,9 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
         self.last_tap = (None, 0.0)     # (symbol, time) of the last tap on a value, for a double tap
         self.env_view = False
         self.view = 0                   # 0 buffer, 1 mod, 2 mix
-        self.mod_box = None             # the Mod button
-        self.mix_box = None             # the Mix button
+        self.buf_box = None             # the Buf tab
+        self.mod_box = None             # the Mod tab
+        self.mix_box = None             # the Mix tab
         self.mod_view = None            # values the mod page was drawn for
         self.mix_view = None            # values the mix page was drawn for
         self._mod_layout_key = None
@@ -508,26 +509,41 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
         hh = self._header_h()
         fx0 = self._content_x()
         avail = max(self.width, 80) - fx0 - 4
-        fw = max(76, min(124, int(avail * 0.25)))
-        mw = max(56, min(92, int(avail * 0.16)))
-        xw = max(56, min(92, int(avail * 0.16)))
-        self.freeze_box = (fx0, fx0 + fw)
-        ftext = "Frz %d%%" % amount
-        self._item("freeze_rect", "rectangle", fx0, 2, fx0 + fw, hh - 2, outline=FREEZE_COLOR, fill=(FREEZE_COLOR if frozen else ""), tags="top")
-        self._item("freeze_text", "text", fx0 + fw / 2, hh / 2, text=ftext, font=self._fit_font(ftext, fw - 10, bfs),
-                      fill=("#000000" if frozen else FREEZE_COLOR), tags="top")
-        mx0 = fx0 + fw + 6
-        self.mod_box = (mx0, mx0 + mw)
-        on = self.view == 1
-        self._item("mod_rect", "rectangle", mx0, 2, mx0 + mw, hh - 2, outline=LFO_COLORS[0], fill=(LFO_COLORS[0] if on else ""), tags="top")
-        self._item("mod_text", "text", mx0 + mw / 2, hh / 2, text="Mod", font=self._fit_font("Mod", mw - 10, bfs),
-                      fill=("#000000" if on else LFO_COLORS[0]), tags="top")
-        xx0 = mx0 + mw + 6
-        self.mix_box = (xx0, xx0 + xw)
+        tw = max(48, min(78, int(avail * 0.11)))
+        fw = max(72, min(118, int(avail * 0.17)))
+        tgap = 4
+        bx0 = fx0
+        self.buf_box = (bx0, bx0 + tw)
+        buf_on = self.view == 0
+        self._item("buf_rect", "rectangle", bx0, 2, bx0 + tw, hh - 2,
+                   outline=FREEZE_COLOR, fill=(FREEZE_COLOR if buf_on else "#1b1b1b"), tags="top")
+        self._item("buf_text", "text", bx0 + tw / 2, hh / 2, text="Buf",
+                   font=self._fit_font("Buf", tw - 8, bfs),
+                   fill=("#000000" if buf_on else FREEZE_COLOR), tags="top")
+        xx0 = bx0 + tw + tgap
+        self.mix_box = (xx0, xx0 + tw)
         mix_on = self.view == 2
-        self._item("mix_rect", "rectangle", xx0, 2, xx0 + xw, hh - 2, outline=MIX_COLOR, fill=(MIX_COLOR if mix_on else ""), tags="top")
-        self._item("mix_text", "text", xx0 + xw / 2, hh / 2, text="Mix", font=self._fit_font("Mix", xw - 10, bfs),
-                      fill=("#000000" if mix_on else MIX_COLOR), tags="top")
+        self._item("mix_rect", "rectangle", xx0, 2, xx0 + tw, hh - 2,
+                   outline=MIX_COLOR, fill=(MIX_COLOR if mix_on else "#1b1b1b"), tags="top")
+        self._item("mix_text", "text", xx0 + tw / 2, hh / 2, text="Mix",
+                   font=self._fit_font("Mix", tw - 8, bfs),
+                   fill=("#000000" if mix_on else MIX_COLOR), tags="top")
+        mx0 = xx0 + tw + tgap
+        self.mod_box = (mx0, mx0 + tw)
+        mod_on = self.view == 1
+        self._item("mod_rect", "rectangle", mx0, 2, mx0 + tw, hh - 2,
+                   outline=LFO_COLORS[0], fill=(LFO_COLORS[0] if mod_on else "#1b1b1b"), tags="top")
+        self._item("mod_text", "text", mx0 + tw / 2, hh / 2, text="Mod",
+                   font=self._fit_font("Mod", tw - 8, bfs),
+                   fill=("#000000" if mod_on else LFO_COLORS[0]), tags="top")
+        frz0 = mx0 + tw + 10
+        self.freeze_box = (frz0, frz0 + fw)
+        ftext = "Frz %d%%" % amount
+        self._item("freeze_rect", "rectangle", frz0, 2, frz0 + fw, hh - 2,
+                   outline=FREEZE_COLOR, fill=(FREEZE_COLOR if frozen else ""), tags="top")
+        self._item("freeze_text", "text", frz0 + fw / 2, hh / 2, text=ftext,
+                   font=self._fit_font(ftext, fw - 10, bfs),
+                   fill=("#000000" if frozen else FREEZE_COLOR), tags="top")
         small = (zynthian_gui_config.font_family, max(7, fs - 2))
         right = "%s · %d/%d" % (title, active, POOL) if title else "%d/%d" % (active, POOL)
         self._item("top_status", "text", max(self.width, 80) - 4, hh / 2, text=right, anchor="e", font=small,
@@ -1041,7 +1057,8 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
             return
         if int(head[1]) != self._stream():
             return
-        face_map = {"level": "level", "pan": "pan", "shape": "grain_shape", "fb_send": "fb_send", "drive": "drive"}
+        face_map = {"level": "level", "pan": "pan", "filter": "filter",
+                    "shape": "grain_shape", "fb_send": "fb_send", "drive": "drive"}
         face = face_map.get(tail)
         if face and self._has_ctrl(face):
             self._zset(face, value)
@@ -1059,20 +1076,19 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
             on = bool(mask & (1 << i))
             lvl = round(self._stream_param(s, "level", "level", LEVEL_DEFAULTS[i]), 1)
             pan = int(round(self._stream_param(s, "pan", "pan", 0.0)))
+            flt = int(round(self._stream_param(s, "filter", "filter", 0.0)))
             fb = int(round(self._stream_param(s, "fb_send", "fb_send", 100.0)))
             shp = int(round(self._stream_param(s, "shape", "grain_shape", 0.0)))
             drv = int(round(self._stream_param(s, "drive", "drive", 0.0)))
-            strips.append((on, lvl, pan, fb, shp, drv))
+            strips.append((on, lvl, pan, flt, fb, shp, drv))
         view = (w, h, sel, tuple(strips))
         layout_key = (w, h)
         fs = self._font_size()
         bfs = self._btn_font_size()
-        small = (zynthian_gui_config.font_family, max(7, fs - 3))
         gap = 6
         col_w = (x1 - x0 - gap * (STREAMS - 1)) / float(STREAMS)
-        hdr_h = max(26, min(36, int((y1 - y0) * 0.14)))
-        bar_h = max(24, min(34, int((y1 - y0) * 0.14)))
-        mini_h = max(24, min(34, int((y1 - y0) * 0.14)))
+        hdr_h = max(24, min(34, int((y1 - y0) * 0.13)))
+        bar_kinds = ("mix_pan", "mix_filter", "mix_fb", "mix_shape", "mix_drive")
         if layout_key != self._mix_layout_key:
             self._mix_layout_key = layout_key
             c.delete("mix")
@@ -1089,45 +1105,41 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
                 self._mix_items[("on_t", i)] = c.create_text((hx0 + hx1) / 2, (hy0 + hy1) / 2, text="", tags="mix")
                 self._mix_items[("on_w", i)] = hx1 - hx0 - 8
                 self.mix_boxes.append((hx0, hy0, hx1, hy1, "mix_on", i))
-                # Bottom mini-row: FB, Shp, Drv
-                my1 = y1 - 4
-                my0 = my1 - mini_h
-                mgap = 3
-                mw = (cx1 - cx0 - 8 - 2 * mgap) / 3.0
-                for k, kind in enumerate(("mix_fb", "mix_shape", "mix_drive")):
-                    bx0 = cx0 + 4 + k * (mw + mgap)
-                    bx1 = bx0 + mw
-                    self._mix_items[("mini_bg", i, k)] = c.create_rectangle(bx0, my0, bx1, my1, outline=DIM, fill="#1c1c1c", tags="mix")
-                    self._mix_items[("mini_fill", i, k)] = c.create_rectangle(bx0 + 1, my0 + 1, bx0 + 1, my1 - 1, outline="", fill=DIM, tags="mix")
-                    self._mix_items[("mini_t", i, k)] = c.create_text((bx0 + bx1) / 2, (my0 + my1) / 2, text="", font=small, fill=zynthian_gui_config.color_tx, tags="mix")
-                    self._mix_items[("mini_box", i, k)] = (bx0, my0, bx1, my1)
-                    self.mix_boxes.append((bx0, my0, bx1, my1, kind, i))
-                # Pan bar above mini-row
-                py1 = my0 - 4
-                py0 = py1 - bar_h
-                px0, px1 = cx0 + 4, cx1 - 4
-                pmid = (px0 + px1) / 2.0
-                self._mix_items[("pan_bg", i)] = c.create_rectangle(px0, py0, px1, py1, outline=DIM, fill="#1c1c1c", tags="mix")
-                self._mix_items[("pan_fill", i)] = c.create_rectangle(pmid, py0 + 1, pmid, py1 - 1, outline="", fill=DIM, tags="mix")
-                c.create_line(pmid, py0 + 2, pmid, py1 - 2, fill=DIM, tags="mix")
-                self._mix_items[("pan_t", i)] = c.create_text(pmid, (py0 + py1) / 2, text="C", fill=zynthian_gui_config.color_tx, tags="mix")
-                self._mix_items[("pan_box", i)] = (px0, py0, px1, py1)
-                self.mix_boxes.append((px0, py0, px1, py1, "mix_pan", i))
-                # Level fader between header and Pan bar
-                ly0 = hy1 + 5
-                ly1 = py0 - 5
-                lx0, lx1 = cx0 + 4, cx1 - 4
-                self._mix_items[("lvl_bg", i)] = c.create_rectangle(lx0, ly0, lx1, ly1, outline=DIM, fill="#181818", tags="mix")
-                self._mix_items[("lvl_fill", i)] = c.create_rectangle(lx0 + 1, ly1 - 1, lx1 - 1, ly1 - 1, outline="", fill=DIM, tags="mix")
-                self._mix_items[("lvl_t", i)] = c.create_text((lx0 + lx1) / 2, (ly0 + ly1) / 2, text="", fill=zynthian_gui_config.color_tx, tags="mix")
-                self._mix_items[("lvl_box", i)] = (lx0, ly0, lx1, ly1)
-                self.mix_boxes.append((lx0, ly0, lx1, ly1, "mix_level", i))
+                # Body split: left 36% tall vertical Level fader, right 64% 5 stacked horizontal bars
+                body_y0, body_y1 = hy1 + 5, y1 - 4
+                inner_w = cx1 - cx0 - 8
+                fader_w = max(40, int(inner_w * 0.35))
+                lx0, lx1 = cx0 + 4, cx0 + 4 + fader_w
+                self._mix_items[("lvl_bg", i)] = c.create_rectangle(lx0, body_y0, lx1, body_y1, outline=DIM, fill="#181818", tags="mix")
+                self._mix_items[("lvl_fill", i)] = c.create_rectangle(lx0 + 1, body_y1 - 1, lx1 - 1, body_y1 - 1, outline="", fill=DIM, tags="mix")
+                # 0 dB reference hairline on the Level fader
+                zero_y = body_y1 - 1 - (60.0 / 66.0) * max(body_y1 - body_y0 - 2, 1.0)
+                c.create_line(lx0 + 2, zero_y, lx1 - 2, zero_y, fill=DIM, dash=(2, 2), tags="mix")
+                self._mix_items[("lvl_t", i)] = c.create_text((lx0 + lx1) / 2, (body_y0 + body_y1) / 2, text="", fill=zynthian_gui_config.color_tx, tags="mix")
+                self._mix_items[("lvl_box", i)] = (lx0, body_y0, lx1, body_y1)
+                self.mix_boxes.append((lx0, body_y0, lx1, body_y1, "mix_level", i))
+                # Right stack: Pan, Filter, FB, Shape, Drive
+                rx0, rx1 = lx1 + 5, cx1 - 4
+                rgap = 4
+                n_bars = len(bar_kinds)
+                bh = (body_y1 - body_y0 - rgap * (n_bars - 1)) / float(n_bars)
+                rmid = (rx0 + rx1) / 2.0
+                for k, kind in enumerate(bar_kinds):
+                    by0 = body_y0 + k * (bh + rgap)
+                    by1 = by0 + bh
+                    self._mix_items[("bar_bg", i, k)] = c.create_rectangle(rx0, by0, rx1, by1, outline=DIM, fill="#1c1c1c", tags="mix")
+                    self._mix_items[("bar_fill", i, k)] = c.create_rectangle(rx0 + 1, by0 + 1, rx0 + 1, by1 - 1, outline="", fill=DIM, tags="mix")
+                    if k in (0, 1):  # Pan and Filter are bipolar: center reference hairline
+                        c.create_line(rmid, by0 + 2, rmid, by1 - 2, fill=DIM, tags="mix")
+                    self._mix_items[("bar_t", i, k)] = c.create_text(rmid, (by0 + by1) / 2, text="", fill=zynthian_gui_config.color_tx, tags="mix")
+                    self._mix_items[("bar_box", i, k)] = (rx0, by0, rx1, by1)
+                    self.mix_boxes.append((rx0, by0, rx1, by1, kind, i))
         if view == self.mix_view:
             return
         self.mix_view = view
         mv = self._mix_vals
         for i in range(STREAMS):
-            on, lvl, pan, fb, shp, drv = strips[i]
+            on, lvl, pan, flt, fb, shp, drv = strips[i]
             selected = (i + 1 == sel)
             col = STREAM_COLORS[i] if on else DIM
             dim_fill = "#2d3a45" if not on else col
@@ -1146,33 +1158,37 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
                 fy = ly1 - 1 - frac * max(ly1 - ly0 - 2, 1.0)
                 c.coords(self._mix_items[("lvl_fill", i)], lx0 + 1, fy, lx1 - 1, ly1 - 1)
                 c.itemconfig(self._mix_items[("lvl_fill", i)], fill=dim_fill)
-                ltxt = "off" if lvl <= -59.5 else ("%+.0f dB" % lvl)
+                ltxt = "off" if lvl <= -59.5 else ("%+.0f\ndB" % lvl)
                 c.itemconfig(self._mix_items[("lvl_t", i)], text=ltxt,
-                             font=self._fit_font(ltxt, lx1 - lx0 - 8, bfs),
+                             font=self._fit_font("+0 dB", lx1 - lx0 - 6, bfs),
                              fill="#000000" if (on and frac > 0.55) else zynthian_gui_config.color_tx)
-            if mv.get(("pan", i)) != (pan, on):
-                mv[("pan", i)] = (pan, on)
-                px0, py0, px1, py1 = self._mix_items[("pan_box", i)]
-                pmid = (px0 + px1) / 2.0
-                half = (px1 - px0 - 2) / 2.0
-                ppos = pmid + (pan / 100.0) * half
-                c.coords(self._mix_items[("pan_fill", i)], min(pmid, ppos), py0 + 1, max(pmid, ppos), py1 - 1)
-                c.itemconfig(self._mix_items[("pan_fill", i)], fill=dim_fill)
-                ptxt = "C" if pan == 0 else ("L%d" % -pan if pan < 0 else "R%d" % pan)
-                c.itemconfig(self._mix_items[("pan_t", i)], text=ptxt,
-                             font=self._fit_font(ptxt, px1 - px0 - 8, bfs),
-                             fill="#000000" if (on and abs(pan) > 45) else zynthian_gui_config.color_tx)
-            for k, (val, prefix) in enumerate(((fb, "FB"), (shp, "Shp"), (drv, "Drv"))):
-                if mv.get(("mini", i, k)) != (val, on):
-                    mv[("mini", i, k)] = (val, on)
-                    bx0, by0, bx1, by1 = self._mix_items[("mini_box", i, k)]
-                    frac = min(max(val / 100.0, 0.0), 1.0)
-                    c.coords(self._mix_items[("mini_fill", i, k)], bx0 + 1, by0 + 1,
-                             bx0 + 1 + frac * max(bx1 - bx0 - 2, 0.0), by1 - 1)
-                    c.itemconfig(self._mix_items[("mini_fill", i, k)], fill="#2b4540" if on else "#262626")
-                    mtxt = "%s %d" % (prefix, val)
-                    c.itemconfig(self._mix_items[("mini_t", i, k)], text=mtxt,
-                                 font=self._fit_font(mtxt, bx1 - bx0 - 4, max(7, fs - 2)))
+            # 0: Pan (-100..100), 1: Filter (-100..100), 2: FB (0..100), 3: Shape (0..100), 4: Drive (0..100)
+            bar_specs = (
+                (pan, True, "Pan C" if pan == 0 else ("Pan L%d" % -pan if pan < 0 else "Pan R%d" % pan), dim_fill),
+                (flt, True, "Flt Off" if flt == 0 else ("LP %d" % -flt if flt < 0 else "HP %d" % flt),
+                 ("#2d3a45" if not on else ("#4dabf7" if flt < 0 else "#63e6be"))),
+                (fb, False, "FB %d%%" % fb, "#2b4540" if on else "#262626"),
+                (shp, False, "Shp %d%%" % shp, "#2b4540" if on else "#262626"),
+                (drv, False, "Drv %d%%" % drv, "#4a3219" if on else "#262626"),
+            )
+            for k, (val, bipolar, txt, fill_col) in enumerate(bar_specs):
+                if mv.get(("bar", i, k)) != (val, on):
+                    mv[("bar", i, k)] = (val, on)
+                    bx0, by0, bx1, by1 = self._mix_items[("bar_box", i, k)]
+                    if bipolar:
+                        bmid = (bx0 + bx1) / 2.0
+                        half = (bx1 - bx0 - 2) / 2.0
+                        bpos = bmid + (val / 100.0) * half
+                        c.coords(self._mix_items[("bar_fill", i, k)], min(bmid, bpos), by0 + 1, max(bmid, bpos), by1 - 1)
+                        tcol = "#000000" if (on and abs(val) > 50) else zynthian_gui_config.color_tx
+                    else:
+                        frac = min(max(val / 100.0, 0.0), 1.0)
+                        c.coords(self._mix_items[("bar_fill", i, k)], bx0 + 1, by0 + 1,
+                                 bx0 + 1 + frac * max(bx1 - bx0 - 2, 0.0), by1 - 1)
+                        tcol = zynthian_gui_config.color_tx
+                    c.itemconfig(self._mix_items[("bar_fill", i, k)], fill=fill_col)
+                    c.itemconfig(self._mix_items[("bar_t", i, k)], text=txt,
+                                 font=self._fit_font(txt, bx1 - bx0 - 6, max(8, fs - 1)), fill=tcol)
 
     # ---------- touch ----------
     def _hit(self, event):
@@ -1182,12 +1198,14 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
                 if x0 - pad <= event.x <= x1 + pad and y0 - pad <= event.y <= y1 + pad:
                     return ("tab", i)
             if event.y <= hh + pad:
-                if self.freeze_box and self.freeze_box[0] - pad <= event.x <= self.freeze_box[1] + pad:
-                    return ("freeze", None)
-                if self.mod_box and self.mod_box[0] - pad <= event.x <= self.mod_box[1] + pad:
-                    return ("mod", None)
+                if self.buf_box and self.buf_box[0] - pad <= event.x <= self.buf_box[1] + pad:
+                    return ("buf", None)
                 if self.mix_box and self.mix_box[0] - pad <= event.x <= self.mix_box[1] + pad:
                     return ("mix", None)
+                if self.mod_box and self.mod_box[0] - pad <= event.x <= self.mod_box[1] + pad:
+                    return ("mod", None)
+                if self.freeze_box and self.freeze_box[0] - pad <= event.x <= self.freeze_box[1] + pad:
+                    return ("freeze", None)
                 if pad == 0:
                     continue
                 return None
@@ -1221,6 +1239,8 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
             return "s%d_level" % (arg + 1), "mix_level", LEVEL_DEFAULTS[arg]
         if name == "mix_pan":
             return "s%d_pan" % (arg + 1), "mix_pan", 0
+        if name == "mix_filter":
+            return "s%d_filter" % (arg + 1), "mix_pan", 0
         if name == "mix_fb":
             return "s%d_fb_send" % (arg + 1), "mix_pct", 100
         if name == "mix_shape":
@@ -1347,6 +1367,9 @@ class zynthian_widget_eka_grain_flow(zynthian_widget_base.zynthian_widget_base):
             else:
                 self._zset("stream", i + 1)
                 self._show_grain_page()
+        elif name == "buf":
+            self.view = 0
+            self.drawn = None
         elif name == "mod":
             self.view = 0 if self.view == 1 else 1
             self.drawn = None

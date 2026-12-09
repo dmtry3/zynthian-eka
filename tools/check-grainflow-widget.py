@@ -333,11 +333,17 @@ px, py = (pan_box[0] + pan_box[2]) / 2, (pan_box[1] + pan_box[3]) / 2
 w._on_press(Ev(px, py)); w._on_motion(Ev(px + 30, py)); w._on_release(Ev(px + 30, py))
 check(ctl["s1_pan"].value > 0 and ctl["pan"].value == ctl["s1_pan"].value,
       "Mixer Pan bar updates stream 1 pan and mirrors to Pan encoder")
+flt_box = [b for b in w.mix_boxes if b[4] == "mix_filter" and b[5] == 0][0]
+fx, fy = (flt_box[0] + flt_box[2]) / 2, (flt_box[1] + flt_box[3]) / 2
+w._on_press(Ev(fx, fy)); w._on_motion(Ev(fx - 25, fy)); w._on_release(Ev(fx - 25, fy))
+check(ctl["s1_filter"].value < 0 and ctl["filter"].value == ctl["s1_filter"].value,
+      "Mixer Filter bar updates stream 1 filter and mirrors to Filter encoder")
 on_box = [b for b in w.mix_boxes if b[4] == "mix_on" and b[5] == 1][0]
 tap((on_box[0] + on_box[2]) / 2, (on_box[1] + on_box[3]) / 2)
 check(ctl["s2_on"].value == 1, "Mixer Layer 2 header toggles stream 2 on")
-tap((xx0 + xx1) / 2, lh / 2)
-check(w.view == 0, "Mix button returns to Buffer screen")
+bx0, bx1 = w.buf_box
+tap((bx0 + bx1) / 2, lh / 2)
+check(w.view == 0, "Buf tab returns to Buffer screen")
 tick()
 bx = w.bottom_boxes["sync"]
 tap((bx[0] + bx[2]) / 2, (bx[1] + bx[3]) / 2)
