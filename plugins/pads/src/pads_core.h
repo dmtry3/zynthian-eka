@@ -165,6 +165,16 @@ typedef struct {
   uint8_t pad_end[EP_PADS];   /* 1..32 (default 16) */
 } EpScene;
 
+/* Extended per-step P-Locks (stored alongside EpScene to preserve 2592-byte EpScene layout) */
+typedef struct {
+  uint8_t speed_plock;             /* 0 = pad default; 25..200 = override speed % (0.25x..2.00x) */
+  uint8_t aux_plock[EP_AUX_BUSES]; /* 0 = pad default; 1..101 = override aux 0..100 % */
+} EpStepExt;
+
+typedef struct {
+  EpStepExt steps[EP_PADS][EP_STEPS];
+} EpSceneExt;
+
 typedef struct {
   int active;
   int pad;                /* 0..15 */
@@ -189,6 +199,8 @@ typedef struct {
   /* Per-voice parameter-lock / 16-levels offsets */
   float plock_pitch;      /* semitones */
   float plock_filter;     /* -100..+100 % */
+  float plock_speed;      /* 0 = use pad speed; 25..200 = override speed % */
+  float plock_aux[EP_AUX_BUSES]; /* <0 = use pad aux; 0..100 = override aux % */
   /* TPT SVF state (stereo) */
   float ic1_l, ic2_l;
   float ic1_r, ic2_r;
@@ -234,6 +246,8 @@ typedef struct {
   uint8_t roll_vel[EP_PADS];
   int8_t  roll_pitch[EP_PADS];
   int8_t  roll_filt[EP_PADS];
+  uint8_t roll_speed[EP_PADS];
+  uint8_t roll_aux[EP_PADS][EP_AUX_BUSES];
   double roll_timer[EP_PADS];
   double roll_interval[EP_PADS];
   /* Prevent double trigger when Overdub quantizes a hit forward to the upcoming step */
@@ -251,6 +265,7 @@ typedef struct {
   int chain_pos;          /* 0..EP_CHAIN_MAX-1 */
   uint8_t chain[EP_CHAIN_MAX];
   EpScene undo_scene;
+  EpSceneExt undo_scene_ext;
   int undo_scene_idx;     /* -1 if no undo snapshot */
 } EpSeq;
 
@@ -262,6 +277,7 @@ typedef struct {
   EpVoice voices[EP_VOICES];
   uint64_t voice_seq;
   EpScene scenes[EP_SCENES];
+  EpSceneExt scenes_ext[EP_SCENES];
   EpSeq seq;
   float master_vol;       /* 0..100 % */
   float stereo_width;     /* 0..200 % (0=mono, 100=normal, 200=wide) */

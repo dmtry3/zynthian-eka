@@ -294,7 +294,8 @@ static int find_voice_slot(EpCore* c) {
   return best;
 }
 
-static void trigger_voice_single(EpCore* c, int pad, int vel, float pitch_off, float filt_off) {
+static void trigger_voice_single(EpCore* c, int pad, int vel, float pitch_off, float filt_off,
+                                 const EpStepExt* ext) {
   if (pad < 0 || pad >= EP_PADS) return;
   const EpSource* s = &c->src[pad];
   const EpPadParams* p = &c->pad[pad];
@@ -326,6 +327,16 @@ static void trigger_voice_single(EpCore* c, int pad, int vel, float pitch_off, f
   v->env_fol = vel_norm;
   v->plock_pitch = clampf(pitch_off, -24.0f, 24.0f);
   v->plock_filter = clampf(filt_off, -100.0f, 100.0f);
+  if (ext) {
+    v->plock_speed = (ext->speed_plock >= 25 && ext->speed_plock <= 200) ? (float)ext->speed_plock : 0.0f;
+    for (int a = 0; a < EP_AUX_BUSES; a++) {
+      v->plock_aux[a] = (ext->aux_plock[a] >= 1 && ext->aux_plock[a] <= 101)
+                        ? (float)(ext->aux_plock[a] - 1) : -1.0f;
+    }
+  } else {
+    v->plock_speed = 0.0f;
+    for (int a = 0; a < EP_AUX_BUSES; a++) v->plock_aux[a] = -1.0f;
+  }
 
   float eff_start = clampf(p->start + pad_mod_sum(c, v, pad, EP_MDST_START) * 0.5f, 0.0f, 99.0f);
   float st_frac = clampf(eff_start * 0.01f, 0.0f, 0.99f);
@@ -379,7 +390,8 @@ static void trigger_voice_single(EpCore* c, int pad, int vel, float pitch_off, f
   if (act > c->activity[pad]) c->activity[pad] = act;
 }
 
-void ep_core_trigger_ex(EpCore* c, int pad, int vel, float pitch_off, float filt_off, int depth) {
+static void trigger_plock_internal(EpCore* c, int pad, int vel, float pitch_off, float filt_off,
+                                   const EpStepExt* ext, int depth) {
   if (pad < 0 || pad >= EP_PADS) return;
   const EpPadParams* p = &c->pad[pad];
 
@@ -401,19 +413,23 @@ void ep_core_trigger_ex(EpCore* c, int pad, int vel, float pitch_off, float filt
     }
     int chosen = chain[c->rr_pos[pad] % (uint8_t)n];
     c->rr_pos[pad] = (uint8_t)((c->rr_pos[pad] + 1) % n);
-    trigger_voice_single(c, chosen, vel, pitch_off, filt_off);
+    trigger_voice_single(c, chosen, vel, pitch_off, filt_off, ext);
     return;
   }
 
-  trigger_voice_single(c, pad, vel, pitch_off, filt_off);
+  trigger_voice_single(c, pad, vel, pitch_off, filt_off, ext);
 
   /* Layer mode: trigger linked target pad simultaneously (max depth 2 prevents cycles) */
   if (depth < 2 && p->link_pad >= 1 && p->link_pad <= EP_PADS && p->link_mode == EP_LINK_LAYER) {
     int target = p->link_pad - 1;
     if (target != pad) {
-      ep_core_trigger_ex(c, target, vel, pitch_off, filt_off, depth + 1);
+      trigger_plock_internal(c, target, vel, pitch_off, filt_off, ext, depth + 1);
     }
   }
+}
+
+void ep_core_trigger_ex(EpCore* c, int pad, int vel, float pitch_off, float filt_off, int depth) {
+  trigger_plock_internal(c, pad, vel, pitch_off, filt_off, NULL, depth);
 }
 
 void ep_core_trigger(EpCore* c, int pad, int vel) {
@@ -526,6 +542,7 @@ static void trigger_click(EpCore* c, int accent) {
 void ep_seq_save_undo(EpCore* c, int scene) {
   if (scene < 0 || scene >= EP_SCENES) return;
   c->seq.undo_scene = c->scenes[scene];
+  c->seq.undo_scene_ext = c->scenes_ext[scene];
   c->seq.undo_scene_idx = scene;
 }
 
@@ -533,8 +550,11 @@ int ep_seq_undo(EpCore* c) {
   int sc = c->seq.undo_scene_idx;
   if (sc < 0 || sc >= EP_SCENES) return 0;
   EpScene cur = c->scenes[sc];
+  EpSceneExt cur_ext = c->scenes_ext[sc];
   c->scenes[sc] = c->seq.undo_scene;
+  c->scenes_ext[sc] = c->seq.undo_scene_ext;
   c->seq.undo_scene = cur; /* allows toggle Undo/Redo! */
+  c->seq.undo_scene_ext = cur_ext;
   return 1;
 }
 
@@ -801,11 +821,13 @@ void ep_seq_clear_pad(EpCore* c, int scene, int pad) {
   if (scene < 0 || scene >= EP_SCENES || pad < 0 || pad >= EP_PADS) return;
   ep_seq_save_undo(c, scene);
   memset(c->scenes[scene].steps[pad], 0, sizeof c->scenes[scene].steps[pad]);
+  memset(c->scenes_ext[scene].steps[pad], 0, sizeof c->scenes_ext[scene].steps[pad]);
 }
 
 void ep_seq_clear_scene(EpCore* c, int scene) {
   if (scene < 0 || scene >= EP_SCENES) return;
   memset(&c->scenes[scene], 0, sizeof c->scenes[scene]);
+  memset(&c->scenes_ext[scene], 0, sizeof c->scenes_ext[scene]);
   init_scene_ranges(&c->scenes[scene]);
 }
 
@@ -813,29 +835,35 @@ void ep_seq_copy_scene(EpCore* c, int src_scene, int dst_scene) {
   if (src_scene < 0 || src_scene >= EP_SCENES || dst_scene < 0 || dst_scene >= EP_SCENES) return;
   if (src_scene == dst_scene) return;
   c->scenes[dst_scene] = c->scenes[src_scene];
+  c->scenes_ext[dst_scene] = c->scenes_ext[src_scene];
 }
 
 void ep_seq_rotate_pad(EpCore* c, int scene, int pad, int dir) {
   if (scene < 0 || scene >= EP_SCENES || pad < 0 || pad >= EP_PADS) return;
   EpScene* sc = &c->scenes[scene];
+  EpSceneExt* se = &c->scenes_ext[scene];
   int ps, pe;
   get_pad_range(sc, pad, &ps, &pe);
   int plen = pe - ps;
   if (plen <= 1) return;
   ep_seq_save_undo(c, scene);
   EpStep tmp[EP_STEPS];
+  EpStepExt tmp_ext[EP_STEPS];
   for (int i = 0; i < plen; i++) {
     int dst = (dir >= 0) ? ((i + 1) % plen) : ((i + plen - 1) % plen);
     tmp[dst] = sc->steps[pad][ps + i];
+    tmp_ext[dst] = se->steps[pad][ps + i];
   }
   for (int i = 0; i < plen; i++) {
     sc->steps[pad][ps + i] = tmp[i];
+    se->steps[pad][ps + i] = tmp_ext[i];
   }
 }
 
 void ep_seq_euclid_pad(EpCore* c, int scene, int pad, int hits, int rot) {
   if (scene < 0 || scene >= EP_SCENES || pad < 0 || pad >= EP_PADS) return;
   EpScene* sc = &c->scenes[scene];
+  EpSceneExt* se = &c->scenes_ext[scene];
   int ps, pe;
   get_pad_range(sc, pad, &ps, &pe);
   int plen = pe - ps;
@@ -848,6 +876,7 @@ void ep_seq_euclid_pad(EpCore* c, int scene, int pad, int hits, int rot) {
     int idx = (i + plen - r) % plen;
     EpStep* st = &sc->steps[pad][ps + i];
     memset(st, 0, sizeof *st);
+    memset(&se->steps[pad][ps + i], 0, sizeof se->steps[pad][ps + i]);
     if (hits > 0 && ((idx * hits) % plen) < hits) {
       st->vel = (i % 4 == 0) ? 115 : 95;
     }
@@ -870,6 +899,7 @@ static void fire_pad_step(EpCore* c, int p, int abs_step, double samples_per_ste
     c->seq.skip_next_mask &= (uint16_t)~(1u << p);
   }
   EpStep st = sc->steps[p][abs_step];
+  EpStepExt ext = c->scenes_ext[c->seq.scene].steps[p][abs_step];
   if (st.vel > 0) {
     int ch = (st.chance == 0 || st.chance > 100) ? 100 : (int)st.chance;
     if (!skip && ch < 100 && rng_pct(&c->rng_state) >= ch) {
@@ -877,7 +907,7 @@ static void fire_pad_step(EpCore* c, int p, int abs_step, double samples_per_ste
       return;
     }
     if (!skip) {
-      ep_core_trigger_ex(c, p, st.vel, (float)st.pitch_off, (float)st.filt_off, 0);
+      trigger_plock_internal(c, p, st.vel, (float)st.pitch_off, (float)st.filt_off, &ext, 0);
     }
     int r = st.roll & 3;
     if (r > 0 && r <= 3) {
@@ -886,6 +916,8 @@ static void fire_pad_step(EpCore* c, int p, int abs_step, double samples_per_ste
       c->seq.roll_vel[p] = st.vel;
       c->seq.roll_pitch[p] = st.pitch_off;
       c->seq.roll_filt[p] = st.filt_off;
+      c->seq.roll_speed[p] = ext.speed_plock;
+      for (int a = 0; a < EP_AUX_BUSES; a++) c->seq.roll_aux[p][a] = ext.aux_plock[a];
       c->seq.roll_interval[p] = samples_per_step / (double)sub;
       c->seq.roll_timer[p] = c->seq.roll_interval[p];
     } else {
@@ -1100,7 +1132,7 @@ static void render_voices(EpCore* c, float* out_l, float* out_r,
     float pad_gain = audible ? (clampf(eff_level * 0.01f, 0.0f, 1.5f) * v->vel_gain * cg_gain) : 0.0f;
     float aux_amt[EP_AUX_BUSES];
     for (int a = 0; a < EP_AUX_BUSES; a++) {
-      float ea = p->aux[a];
+      float ea = (v->plock_aux[a] >= 0.0f) ? v->plock_aux[a] : p->aux[a];
       if (a == 0) ea += pad_mod_sum(c, v, pad, EP_MDST_AUX1);
       else if (a == 1) ea += pad_mod_sum(c, v, pad, EP_MDST_AUX2);
       aux_amt[a] = (audible && cg_gain > 0.001f && al[a] && ar[a]) ? clampf(ea * 0.01f, 0.0f, 1.0f) : 0.0f;
@@ -1114,7 +1146,8 @@ static void render_voices(EpCore* c, float* out_l, float* out_r,
 
     float eff_pitch = clampf(p->pitch + v->plock_pitch + pad_mod_sum(c, v, pad, EP_MDST_PITCH) * 0.12f, -36.0f, 36.0f);
     double base_step = ((double)s->rate / c->sr) * pow(2.0, (double)eff_pitch / 12.0);
-    double speed_ratio = (double)clampf(p->speed, 25.0f, 200.0f) * 0.01;
+    float eff_speed = (v->plock_speed >= 25.0f) ? v->plock_speed : p->speed;
+    double speed_ratio = (double)clampf(eff_speed, 25.0f, 200.0f) * 0.01;
     int stretch_on = fabs(speed_ratio - 1.0) >= 0.005;
     if (!stretch_on) v->gr_init = 0;
     float punch_st = clampf(p->punch, -100.0f, 100.0f) * 0.24f;
@@ -1806,9 +1839,12 @@ void ep_core_process_aux(EpCore* c, float* out_l, float* out_r,
         } else if (ev_kind == 2 && ev_pad >= 0) {
           c->seq.roll_rem[ev_pad]--;
           c->seq.roll_timer[ev_pad] += c->seq.roll_interval[ev_pad];
-          ep_core_trigger_ex(c, ev_pad, c->seq.roll_vel[ev_pad],
-                             (float)c->seq.roll_pitch[ev_pad],
-                             (float)c->seq.roll_filt[ev_pad], 0);
+          EpStepExt rext;
+          rext.speed_plock = c->seq.roll_speed[ev_pad];
+          for (int a = 0; a < EP_AUX_BUSES; a++) rext.aux_plock[a] = c->seq.roll_aux[ev_pad][a];
+          trigger_plock_internal(c, ev_pad, c->seq.roll_vel[ev_pad],
+                                 (float)c->seq.roll_pitch[ev_pad],
+                                 (float)c->seq.roll_filt[ev_pad], &rext, 0);
         }
       }
       c->seq.cur_step = (sel_pad >= 0 && sel_pad < EP_PADS) ? c->seq.pad_cur_step[sel_pad] : -1;

@@ -31,8 +31,9 @@
 #define EP_VIEW_BYTES  (EP_VIEW_WORDS * 3) /* 96 bytes per LV2 monitor page */
 #define EP_VIEW_PAGE_HDR   0   /* 0..1: EpViewHdr (144 bytes) */
 #define EP_VIEW_PAGE_PAD   16  /* 16..47: 16 pads * 2 pages (160 bytes each) */
-#define EP_VIEW_PAGE_SCENE 64  /* 64..279: 8 scenes * 27 pages (2592 bytes each) */
-#define EP_VIEW_PAGE_WAVE  512 /* 512..607: 16 pads * 6 pages (512 bytes peaks each) */
+#define EP_VIEW_PAGE_SCENE     64  /* 64..279: 8 scenes * 27 pages (2592 bytes each) */
+#define EP_VIEW_PAGE_WAVE      512 /* 512..607: 16 pads * 6 pages (512 bytes peaks each) */
+#define EP_VIEW_PAGE_SCENE_EXT 640 /* 640..855: 8 scenes * 27 pages (2560 bytes ext p-locks each) */
 
 /* Control input ports MUST come first (contiguous 0..43) so Zynthian's synthetic
  * patch:writable parameter indices never collide with Input ControlPorts! */
@@ -169,6 +170,7 @@ typedef struct {
 _Static_assert(sizeof(EpViewHdr) == 144, "EpViewHdr size must match Python widget");
 _Static_assert(sizeof(EpPadParams) == 168, "EpPadParams size must match Python widget");
 _Static_assert(sizeof(EpScene) == 2592, "EpScene size must match Python widget");
+_Static_assert(sizeof(EpSceneExt) == 2560, "EpSceneExt size must match Python widget");
 
 /* Worker messages */
 enum { MSG_LOAD = 1, MSG_FREE };
@@ -248,7 +250,7 @@ typedef struct {
   LV2_URID p_sample[EP_PADS];
   LV2_URID p_sel_pad, p_follow, p_learn, p_mute_mask, p_solo_mask, p_pad_end;
   LV2_URID p_seq_bpm, p_seq_cmd, p_seq_len, p_seq_data, p_aux_routes, p_view_page;
-  LV2_URID st_pad_params, st_scenes;
+  LV2_URID st_pad_params, st_scenes, st_scenes_ext;
 
   EpSample* samples[EP_PADS];
   char paths[EP_PADS][EP_PATH_MAX];
@@ -485,6 +487,15 @@ static void view_publish(EkaPads* P) {
       }
     } else {
       meta = 0;
+    }
+  } else if (req >= EP_VIEW_PAGE_SCENE_EXT && req < EP_VIEW_PAGE_SCENE_EXT + EP_SCENES * 27) {
+    int sc  = (req - EP_VIEW_PAGE_SCENE_EXT) / 27;
+    int sub = (req - EP_VIEW_PAGE_SCENE_EXT) % 27;
+    size_t off = (size_t)sub * EP_VIEW_BYTES;
+    if (off < sizeof(EpSceneExt)) {
+      size_t n = sizeof(EpSceneExt) - off;
+      if (n > EP_VIEW_BYTES) n = EP_VIEW_BYTES;
+      memcpy(page, (const uint8_t*)&P->core.scenes_ext[sc] + off, n);
     }
   }
 
@@ -767,6 +778,36 @@ static size_t seq_encode(const EpCore* c, char* buf, size_t cap) {
                  cur->mod_src[3], cur->mod_dst[3], cur->mod_amt[3]);
     if (n > 0 && (size_t)n < cap - pos) pos += (size_t)n;
   }
+  for (int s = 0; s < EP_SCENES; s++) {
+    const EpSceneExt* se = &c->scenes_ext[s];
+    for (int p = 0; p < EP_PADS; p++) {
+      int has_ext = 0;
+      for (int st = 0; st < EP_STEPS; st++) {
+        EpStepExt ex = se->steps[p][st];
+        if (ex.speed_plock || ex.aux_plock[0] || ex.aux_plock[1] || ex.aux_plock[2] || ex.aux_plock[3]) {
+          has_ext = 1;
+          break;
+        }
+      }
+      if (!has_ext) continue;
+      n = snprintf(buf + pos, cap - pos, "|X%x%x:", s & 7, p & 0xF);
+      if (n < 0 || (size_t)n >= cap - pos) return pos;
+      pos += (size_t)n;
+      int first = 1;
+      for (int st = 0; st < EP_STEPS; st++) {
+        EpStepExt ex = se->steps[p][st];
+        if (!ex.speed_plock && !ex.aux_plock[0] && !ex.aux_plock[1] && !ex.aux_plock[2] && !ex.aux_plock[3]) continue;
+        n = snprintf(buf + pos, cap - pos, "%s%d=%d,%d,%d,%d,%d",
+                     first ? "" : ";", st,
+                     (int)ex.speed_plock,
+                     (int)ex.aux_plock[0], (int)ex.aux_plock[1],
+                     (int)ex.aux_plock[2], (int)ex.aux_plock[3]);
+        if (n < 0 || (size_t)n >= cap - pos) return pos;
+        pos += (size_t)n;
+        first = 0;
+      }
+    }
+  }
   return pos;
 }
 
@@ -947,6 +988,33 @@ static void seq_decode(EpCore* c, const char* str) {
           }
         }
       }
+    } else if (p[0] == 'X' && p[1] && p[2] && p[3] == ':') {
+      int sc = hex_nibble(p[1]);
+      int pad = hex_nibble(p[2]);
+      p += 4;
+      if (sc >= 0 && sc < EP_SCENES && pad >= 0 && pad < EP_PADS) {
+        while (*p && *p != '|') {
+          if (*p == ';') { p++; continue; }
+          char* endp = NULL;
+          long st = strtol(p, &endp, 10);
+          if (endp == p || *endp != '=') break;
+          p = endp + 1;
+          int xv[5] = { 0, 0, 0, 0, 0 };
+          int cnt = 0;
+          while (cnt < 5 && *p && *p != ';' && *p != '|') {
+            xv[cnt++] = (int)strtol(p, (char**)&p, 10);
+            if (*p == ',') p++;
+          }
+          if (st >= 0 && st < EP_STEPS) {
+            EpStepExt* ex = &c->scenes_ext[sc].steps[pad][st];
+            ex->speed_plock = (xv[0] >= 25 && xv[0] <= 200) ? (uint8_t)xv[0] : 0;
+            for (int a = 0; a < EP_AUX_BUSES; a++) {
+              int av = xv[1 + a];
+              ex->aux_plock[a] = (av >= 1 && av <= 101) ? (uint8_t)av : 0;
+            }
+          }
+        }
+      }
     }
     while (*p && *p != '|') p++;
   }
@@ -1006,9 +1074,28 @@ static void handle_seq_cmd(EkaPads* P, int cmd) {
         P->view_dirty = 1;
         P->report_next = 0;
         P->seq_notify_cd = 0;
-      } else {
+      } else if (val == 0) {
         ep_seq_clear_pad(&P->core, a, b);
         P->view_dirty = 1;
+      } else if (a < EP_SCENES && b < EP_PADS && c < EP_STEPS) {
+        if (val >= 1 && val <= 40) {
+          /* Per-step Speed P-Lock: 1 = Def(0), 2..37 = 25..200% in 5% steps */
+          uint8_t sp = (val == 1) ? 0 : (uint8_t)(25 + (val - 2) * 5);
+          if (sp > 200) sp = 200;
+          P->core.scenes_ext[a].steps[b][c].speed_plock = sp;
+          P->view_dirty = 1;
+        } else if (val >= 41 && val <= 248) {
+          /* Per-step Aux 1..4 P-Lock: 41 + aux*52 + enc (enc=0 -> Def(0), enc=1..51 -> 0..100% in 2% steps) */
+          int rel = val - 41;
+          int ai = rel / 52;
+          int enc = rel % 52;
+          if (ai >= 0 && ai < EP_AUX_BUSES) {
+            uint8_t av = (enc == 0) ? 0 : (uint8_t)(1 + (enc - 1) * 2);
+            if (av > 101) av = 101;
+            P->core.scenes_ext[a].steps[b][c].aux_plock[ai] = av;
+            P->view_dirty = 1;
+          }
+        }
       }
       break;
     case CMD_CLEAR_SCENE:
@@ -1661,6 +1748,7 @@ static LV2_Handle instantiate(const LV2_Descriptor* d, double sr, const char* bu
   P->p_view_page   = P->map->map(P->map->handle, EP_URI "#view_page");
   P->st_pad_params = P->map->map(P->map->handle, EP_URI "#state_pads");
   P->st_scenes     = P->map->map(P->map->handle, EP_URI "#state_scenes");
+  P->st_scenes_ext = P->map->map(P->map->handle, EP_URI "#state_scenes_ext");
 
   view_publish(P);
 
@@ -2356,6 +2444,8 @@ static LV2_State_Status state_save(LV2_Handle h, LV2_State_Store_Function store,
         LV2_STATE_IS_POD | LV2_STATE_IS_PORTABLE);
   store(handle, P->st_scenes, P->core.scenes, sizeof P->core.scenes, P->atom_Chunk,
         LV2_STATE_IS_POD | LV2_STATE_IS_PORTABLE);
+  store(handle, P->st_scenes_ext, P->core.scenes_ext, sizeof P->core.scenes_ext, P->atom_Chunk,
+        LV2_STATE_IS_POD | LV2_STATE_IS_PORTABLE);
   /* Store seq_data and aux_routes as atom:String (NOT atom:Path!) so lilv never mangles
    * '|' / ':' characters as relative filesystem URIs in .ttl preset files. */
   char sbuf[sizeof P->seq_buf];
@@ -2510,6 +2600,11 @@ static LV2_State_Status state_restore(LV2_Handle h, LV2_State_Retrieve_Function 
         }
       }
     }
+  }
+
+  const void* sce = retrieve(handle, P->st_scenes_ext, &sz, &type, &fl);
+  if (sce && sz == sizeof P->core.scenes_ext) {
+    memcpy(P->core.scenes_ext, sce, sz);
   }
 
   const void* sp = retrieve(handle, P->p_sel_pad, &sz, &type, &fl);

@@ -28,6 +28,7 @@ EP_UI_SCENES = 5
 EP_STEPS = 32
 EP_STEPS_MIN = 4
 EP_SCENE_SIZE = EP_PADS * EP_STEPS * 5 + EP_PADS * 2   # 2592 bytes
+EP_SCENE_EXT_SIZE = EP_PADS * EP_STEPS * 5             # 2560 bytes (speed + aux1..4 p-locks)
 EP_SHM_MAGIC = 0x45504144
 EP_SHM_HDR_FMT = "<IIIiiiiiiiffiIiiiiiiiiiiiiiifIiiffif"
 EP_SHM_HDR_SIZE = struct.calcsize(EP_SHM_HDR_FMT)      # 144 bytes
@@ -42,6 +43,7 @@ EP_VIEW_PAGE_HDR = 0                                   # 2 pages (144 bytes)
 EP_VIEW_PAGE_PAD = 16                                  # 16 * 2 pages (160 bytes each)
 EP_VIEW_PAGE_SCENE = 64                                # 8 * 27 pages (2592 bytes each)
 EP_VIEW_PAGE_WAVE = 512                                # 16 * 6 pages (512 bytes each)
+EP_VIEW_PAGE_SCENE_EXT = 640                           # 8 * 27 pages (2560 bytes ext p-locks each)
 EP_SCENE_PAGES = 27
 EP_WAVE_PAGES = 6
 EP_VIEW_DATA_SYMS = tuple("out_view_d%d" % i for i in range(EP_VIEW_WORDS))
@@ -288,6 +290,12 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             _base = _sc * EP_SCENE_SIZE + EP_PADS * EP_STEPS * 5
             for _p in range(EP_PADS):
                 self._scenes_buf[_base + EP_PADS + _p] = 16
+        self._scene_ext_pages = [{} for _ in range(EP_SCENES)]
+        self._scene_ext_meta = [0] * EP_SCENES
+        self._scene_ext_synced_seq = [0] * EP_SCENES
+        self._scene_ext_edit_seq = [-1] * EP_SCENES
+        self._scene_ext_edit_until = [0.0] * EP_SCENES
+        self._scenes_ext_buf = bytearray(EP_SCENES * EP_SCENE_EXT_SIZE)
         self._wave_pages = [{} for _ in range(EP_PADS)]
         self._wave_meta = [0] * EP_PADS
         self._pad_wave_seq = [0] * EP_PADS
@@ -434,6 +442,11 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             self._scene_synced_seq[sc] = 0
             self._scene_edit_seq[sc] = -1
             self._scene_edit_until[sc] = 0.0
+            self._scene_ext_pages[sc].clear()
+            self._scene_ext_meta[sc] = 0
+            self._scene_ext_synced_seq[sc] = 0
+            self._scene_ext_edit_seq[sc] = -1
+            self._scene_ext_edit_until[sc] = 0.0
         self.peak_cache.clear()
         self._wave_poly_cache = None
         self._has_steps_cache = None
@@ -722,6 +735,21 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                     ppath = self._pad_path(pad)
                     if ppath:
                         self.peak_cache[ppath] = peaks
+        elif EP_VIEW_PAGE_SCENE_EXT <= req < EP_VIEW_PAGE_SCENE_EXT + EP_SCENES * EP_SCENE_PAGES:
+            sc = (req - EP_VIEW_PAGE_SCENE_EXT) // EP_SCENE_PAGES
+            sub = (req - EP_VIEW_PAGE_SCENE_EXT) % EP_SCENE_PAGES
+            if meta != self._scene_ext_meta[sc]:
+                self._scene_ext_pages[sc].clear()
+                self._scene_ext_meta[sc] = meta
+            self._scene_ext_pages[sc][sub] = chunk
+            if not (meta == self._scene_ext_edit_seq[sc] and time.monotonic() < self._scene_ext_edit_until[sc]):
+                off = sc * EP_SCENE_EXT_SIZE + sub * EP_VIEW_BYTES
+                rem = EP_SCENE_EXT_SIZE - sub * EP_VIEW_BYTES
+                if rem > 0:
+                    n = EP_VIEW_BYTES if rem > EP_VIEW_BYTES else rem
+                    self._scenes_ext_buf[off:off + n] = chunk[:n]
+            if len(self._scene_ext_pages[sc]) == EP_SCENE_PAGES:
+                self._scene_ext_synced_seq[sc] = meta
         return True
 
     def _next_view_page(self):
@@ -787,6 +815,22 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                     if self._pad_meta[p] != dseq or sub not in self._pad_pages[p]:
                         return EP_VIEW_PAGE_PAD + p * 2 + sub
 
+        # 7. Extended per-step P-Locks (Speed + Aux 1..4) for active scene when on Seq tab or step popup
+        if self.active_tab == 3 or self.step_popup is not None:
+            esc = (self.step_popup[0] if self.step_popup is not None else cur_sc) & 7
+            if self._scene_ext_synced_seq[esc] != dseq:
+                ep_p = (self.step_popup[1] if self.step_popup is not None else sp) & 15
+                p_b0 = ep_p * EP_STEPS * 5
+                p_b1 = p_b0 + EP_STEPS * 5 - 1
+                sub0 = p_b0 // EP_VIEW_BYTES
+                sub1 = min(EP_SCENE_PAGES - 1, p_b1 // EP_VIEW_BYTES)
+                for sub in range(sub0, sub1 + 1):
+                    if self._scene_ext_meta[esc] != dseq or sub not in self._scene_ext_pages[esc]:
+                        return EP_VIEW_PAGE_SCENE_EXT + esc * EP_SCENE_PAGES + sub
+                for sub in range(EP_SCENE_PAGES):
+                    if self._scene_ext_meta[esc] != dseq or sub not in self._scene_ext_pages[esc]:
+                        return EP_VIEW_PAGE_SCENE_EXT + esc * EP_SCENE_PAGES + sub
+
         return None
 
     def _read_lv2_view(self):
@@ -825,6 +869,28 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         if m6 >= 32:
             m6 -= 64
         return vel, rb & 3, ch, m6, po, fo
+
+    def _step_get_ext(self, scene, pad, step):
+        idx = (int(scene) & 7) * EP_SCENE_EXT_SIZE + ((int(pad) & 15) * EP_STEPS + (int(step) & 31)) * 5
+        if idx + 5 > len(self._scenes_ext_buf):
+            return 0, 0, 0, 0, 0
+        return struct.unpack_from("<BBBBB", self._scenes_ext_buf, idx)
+
+    def _local_set_step_ext(self, scene, pad, step, speed=None, aux_i=None, aux_v=None):
+        sc = int(scene) & 7
+        p = int(pad) & 15
+        st = int(step) & 31
+        idx = sc * EP_SCENE_EXT_SIZE + (p * EP_STEPS + st) * 5
+        cur = list(struct.unpack_from("<BBBBB", self._scenes_ext_buf, idx))
+        if speed is not None:
+            sv = int(speed)
+            cur[0] = sv if (25 <= sv <= 200) else 0
+        if aux_i is not None and 0 <= aux_i < 4 and aux_v is not None:
+            av = int(aux_v)
+            cur[1 + aux_i] = av if (1 <= av <= 101) else 0
+        struct.pack_into("<BBBBB", self._scenes_ext_buf, idx, *cur)
+        self._scene_ext_edit_seq[sc] = self._live_data_seq
+        self._scene_ext_edit_until[sc] = time.monotonic() + 0.50
 
     def _pad_range_get(self, scene, pad):
         if not self.scenes_data:
@@ -897,6 +963,10 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         p = int(pad) & 15
         idx = sc * EP_SCENE_SIZE + p * EP_STEPS * 5
         self._scenes_buf[idx:idx + EP_STEPS * 5] = b"\x00" * (EP_STEPS * 5)
+        eidx = sc * EP_SCENE_EXT_SIZE + p * EP_STEPS * 5
+        self._scenes_ext_buf[eidx:eidx + EP_STEPS * 5] = b"\x00" * (EP_STEPS * 5)
+        self._scene_ext_edit_seq[sc] = self._live_data_seq
+        self._scene_ext_edit_until[sc] = time.monotonic() + 0.50
         self._local_mark_scene_edit(sc)
 
     def _local_set_pad_range(self, scene, pad, which, val):
@@ -2067,6 +2137,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             for p in range(EP_PADS):
                 sc_buf[base + EP_PADS + p] = 16
         self.scenes_data = bytes(sc_buf)
+        self._scenes_ext_buf = bytearray(EP_SCENES * EP_SCENE_EXT_SIZE)
         if self.shm_hdr and len(self.shm_hdr) >= 36:
             h = list(self.shm_hdr)
             h[3] = 0; h[4] = 1; h[5] = 0; h[6] = 0; h[7] = 0; h[8] = -1; h[9] = -1
@@ -3659,7 +3730,8 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
 
             in_len = (ps <= st < pe)
             vel, roll, chance, micro, po, fo = self._step_get_plock(scene, self.sel_pad, st)
-            has_plock = (vel > 0 and (po != 0 or fo != 0 or micro != 0))
+            ex_spd, ex_a1, ex_a2, ex_a3, ex_a4 = self._step_get_ext(scene, self.sel_pad, st)
+            has_plock = (vel > 0 and (po != 0 or fo != 0 or micro != 0 or ex_spd != 0 or ex_a1 != 0 or ex_a2 != 0 or ex_a3 != 0 or ex_a4 != 0))
             is_dragging_step = bool(
                 self.step_drag_override and self.step_drag_override[:3] == (scene, self.sel_pad, st)
             )
@@ -3785,17 +3857,18 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
     def _draw_step_popup(self, c, w, h, top_h, fam, fs):
         self.hit_boxes = []
         sc, p, st = self.step_popup
-        if self.step_popup_vals is not None:
-            s_vel, s_chance, s_roll, s_micro, s_pitch, s_filt = self.step_popup_vals
+        if self.step_popup_vals is not None and len(self.step_popup_vals) >= 11:
+            s_vel, s_chance, s_roll, s_micro, s_pitch, s_filt, s_spd, s_a1, s_a2, s_a3, s_a4 = self.step_popup_vals[:11]
         else:
             s_vel, s_roll, s_chance, s_micro, s_pitch, s_filt = self._step_get_plock(sc, p, st)
+            s_spd, s_a1, s_a2, s_a3, s_a4 = self._step_get_ext(sc, p, st)
         pad_col = ROW_COLORS[(p // 4) & 3]
         fsmall = max(7, fs - 1)
 
-        pw = max(270, min(int(w * 0.72), 520))
-        ph = max(210, min(int((h - top_h) * 0.76), 286))
+        pw = max(300, min(int(w * 0.86), 620))
+        ph = max(230, min(int((h - top_h) * 0.88), 360))
         px0 = (w - pw) // 2
-        py0 = top_h + max(6, (h - top_h - ph) // 2)
+        py0 = top_h + max(4, (h - top_h - ph) // 2)
         px1, py1 = px0 + pw, py0 + ph
 
         # Dimmed backdrop + compact Eka Pads modal panel
@@ -3814,101 +3887,140 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         c.create_text(ix0 + 2, py0 + hdr_h / 2 + 1, anchor="w",
                       text="Step %d — P%d %s" % (st + 1, p + 1, pname),
                       fill=pad_col, font=(fam, fs, "bold"))
-        cw = max(48, int(iw * 0.16))
+        cw = max(48, int(iw * 0.14))
         self._add_btn(c, ix1 - cw, py0 + 4, ix1, py0 + hdr_h - 3, "Close",
                       "#2a2a34", "#f0f0f5", fam, fsmall, "step_popup_close", None, outline="#444452")
 
-        # 5 compact rows: Velocity, Chance, Roll, Pitch|Filter p-locks, Microtiming
+        # 6 compact rows: Vel|Chance, Roll, Pitch|Filter|Speed, Microtiming, Aux1|Aux2, Aux3|Aux4
         body_y = py0 + hdr_h + 6
-        body_h = max(140, py1 - body_y - 6)
-        gap = 5
-        sl_h = max(24.0, (body_h - 4 * gap) / 5.0)
+        body_h = max(150, py1 - body_y - 6)
+        gap = 4
+        sl_h = max(22.0, (body_h - 5 * gap) / 6.0)
+        half_w = (iw - 6) / 2.0
 
-        # Row 1: Velocity (0..127)
+        # Row 1: Velocity (0..127) | Chance (10..100%)
         y1 = body_y
+        vx0, vx1 = ix0, ix0 + half_w
         v_col = "#ff922b" if s_vel >= 120 else pad_col
-        c.create_rectangle(ix0, y1, ix1, y1 + sl_h, fill="#1a1c24",
+        c.create_rectangle(vx0, y1, vx1, y1 + sl_h, fill="#1a1c24",
                            outline=v_col if s_vel > 0 else "#4a5568", width=1)
         if s_vel > 0:
-            vf_x = ix0 + 1 + (s_vel / 127.0) * max(1.0, (iw - 2))
-            c.create_rectangle(ix0 + 1, y1 + 1, vf_x, y1 + sl_h - 1,
+            vf_x = vx0 + 1 + (s_vel / 127.0) * max(1.0, (half_w - 2))
+            c.create_rectangle(vx0 + 1, y1 + 1, vf_x, y1 + sl_h - 1,
                                fill="#4a2c14" if s_vel >= 120 else "#22384c", outline="")
-            c.create_rectangle(ix0 + 1, y1 + 1, vf_x, y1 + 4, fill=v_col, width=0)
-        v_txt = "Velocity: %d" % s_vel if s_vel > 0 else "Velocity: Off"
-        c.create_text((ix0 + ix1) / 2, y1 + sl_h / 2 + 1, text=v_txt,
+            c.create_rectangle(vx0 + 1, y1 + 1, vf_x, y1 + 4, fill=v_col, width=0)
+        v_txt = "Vel: %d" % s_vel if s_vel > 0 else "Vel: Off"
+        c.create_text((vx0 + vx1) / 2, y1 + sl_h / 2 + 1, text=v_txt,
                       fill="#ffffff" if s_vel > 0 else "#9a9aaa", font=(fam, fsmall, "bold"))
-        self.hit_boxes.append((ix0, y1, ix1, y1 + sl_h, "step_vel_slider", (sc, p, st, ix0, ix1)))
+        self.hit_boxes.append((vx0, y1, vx1, y1 + sl_h, "step_vel_slider", (sc, p, st, vx0, vx1)))
 
-        # Row 2: Chance (10..100%)
-        y2 = y1 + sl_h + gap
-        c.create_rectangle(ix0, y2, ix1, y2 + sl_h, fill="#1a1c24", outline="#63e6be", width=1)
-        for tick in (25, 50, 75):
-            tx = ix0 + ((tick - 10.0) / 90.0) * iw
-            c.create_line(tx, y2 + 3, tx, y2 + sl_h - 3, fill="#2b3634", width=1)
-        cf_x = ix0 + 1 + (max(0.0, min(1.0, (s_chance - 10.0) / 90.0))) * max(1.0, (iw - 2))
-        c.create_rectangle(ix0 + 1, y2 + 1, cf_x, y2 + sl_h - 1, fill="#1e453b", outline="")
-        c.create_rectangle(ix0 + 1, y2 + 1, cf_x, y2 + 4, fill="#63e6be", width=0)
-        c.create_text((ix0 + ix1) / 2, y2 + sl_h / 2 + 1, text="Chance: %d%%" % s_chance,
+        cx0, cx1 = vx1 + 6, ix1
+        c.create_rectangle(cx0, y1, cx1, y1 + sl_h, fill="#1a1c24", outline="#63e6be", width=1)
+        cf_x = cx0 + 1 + (max(0.0, min(1.0, (s_chance - 10.0) / 90.0))) * max(1.0, (half_w - 2))
+        c.create_rectangle(cx0 + 1, y1 + 1, cf_x, y1 + sl_h - 1, fill="#1e453b", outline="")
+        c.create_rectangle(cx0 + 1, y1 + 1, cf_x, y1 + 4, fill="#63e6be", width=0)
+        c.create_text((cx0 + cx1) / 2, y1 + sl_h / 2 + 1, text="Chance: %d%%" % s_chance,
                       fill="#e6fcf5", font=(fam, fsmall, "bold"))
-        self.hit_boxes.append((ix0, y2, ix1, y2 + sl_h, "step_chance_slider", (sc, p, st, ix0, ix1)))
+        self.hit_boxes.append((cx0, y1, cx1, y1 + sl_h, "step_chance_slider", (sc, p, st, cx0, cx1)))
 
-        # Row 3: Roll (1x | 2x | 3x | 4x)
-        y3 = y2 + sl_h + gap
+        # Row 2: Roll (1x | 2x | 3x | 4x)
+        y2 = y1 + sl_h + gap
         rw = max(1.0, iw / 4.0)
-        c.create_rectangle(ix0, y3, ix1, y3 + sl_h, fill="#1a1c24", outline="#4a5568", width=1)
+        c.create_rectangle(ix0, y2, ix1, y2 + sl_h, fill="#1a1c24", outline="#4a5568", width=1)
         for ri in range(4):
             seg_x0 = ix0 + ri * rw
             seg_x1 = ix0 + (ri + 1) * rw
             is_r = (s_vel > 0 and s_roll == ri)
             if is_r:
-                c.create_rectangle(seg_x0 + 1, y3 + 1, seg_x1 - 1, y3 + sl_h - 1, fill="#3b3218", outline="")
-                c.create_rectangle(seg_x0 + 1, y3 + 1, seg_x1 - 1, y3 + 4, fill="#ffd43b", width=0)
+                c.create_rectangle(seg_x0 + 1, y2 + 1, seg_x1 - 1, y2 + sl_h - 1, fill="#3b3218", outline="")
+                c.create_rectangle(seg_x0 + 1, y2 + 1, seg_x1 - 1, y2 + 4, fill="#ffd43b", width=0)
             if ri > 0:
-                c.create_line(seg_x0, y3 + 3, seg_x0, y3 + sl_h - 3, fill="#2e3240", width=1)
-            c.create_text((seg_x0 + seg_x1) / 2, y3 + sl_h / 2 + 1,
+                c.create_line(seg_x0, y2 + 3, seg_x0, y2 + sl_h - 3, fill="#2e3240", width=1)
+            c.create_text((seg_x0 + seg_x1) / 2, y2 + sl_h / 2 + 1,
                           text=("Roll 1x" if ri == 0 else "%dx" % (ri + 1)),
                           fill="#ffd43b" if is_r else "#8c92a4",
                           font=(fam, fsmall, "bold" if is_r else "normal"))
-        self.hit_boxes.append((ix0, y3, ix1, y3 + sl_h, "step_roll_slider", (sc, p, st, ix0, ix1)))
+        self.hit_boxes.append((ix0, y2, ix1, y2 + sl_h, "step_roll_slider", (sc, p, st, ix0, ix1)))
 
-        # Row 4: Pitch Lock (-24..+24 st) | Filter Lock (-100..+100%)
-        y4 = y3 + sl_h + gap
-        half_w = (iw - 6) / 2.0
+        # Row 3: Pitch (-24..+24 st) | Filter (-100..+100%) | Speed (Def / 0.25x..2.00x)
+        y3 = y2 + sl_h + gap
+        col3_w = (iw - 12) / 3.0
         for ci, (lbl, val, vmax, act_name, col_hi, col_fill, fmt) in enumerate((
             ("Pitch", s_pitch, 24.0, "step_pitch_slider", "#74c0fc", "#1e3a52", "%+dst" % s_pitch if s_pitch else "0st"),
-            ("Filter", s_filt, 100.0, "step_filt_slider", "#da77f2", "#3b1f47", "%+d%%" % s_filt if s_filt else "0%"),
+            ("Filt", s_filt, 100.0, "step_filt_slider", "#da77f2", "#3b1f47", "%+d%%" % s_filt if s_filt else "0%"),
         )):
-            bx0 = ix0 + ci * (half_w + 6)
-            bx1 = bx0 + half_w
-            c.create_rectangle(bx0, y4, bx1, y4 + sl_h, fill="#1a1c24",
+            bx0 = ix0 + ci * (col3_w + 6)
+            bx1 = bx0 + col3_w
+            c.create_rectangle(bx0, y3, bx1, y3 + sl_h, fill="#1a1c24",
                                outline=col_hi if val != 0 else "#383844", width=1)
             mid_x = (bx0 + bx1) * 0.5
-            c.create_line(mid_x, y4 + 2, mid_x, y4 + sl_h - 2, fill="#3a3f50", width=1)
+            c.create_line(mid_x, y3 + 2, mid_x, y3 + sl_h - 2, fill="#3a3f50", width=1)
             if val != 0:
-                fx = mid_x + (max(-1.0, min(1.0, val / vmax))) * (max(1.0, half_w - 2) * 0.5)
+                fx = mid_x + (max(-1.0, min(1.0, val / vmax))) * (max(1.0, col3_w - 2) * 0.5)
                 xa, xb = (mid_x, fx) if fx >= mid_x else (fx, mid_x)
-                c.create_rectangle(xa, y4 + 1, xb, y4 + sl_h - 1, fill=col_fill, outline="")
-                c.create_rectangle(xa, y4 + 1, xb, y4 + 4, fill=col_hi, width=0)
-            c.create_text((bx0 + bx1) / 2, y4 + sl_h / 2 + 1, text="%s: %s" % (lbl, fmt),
+                c.create_rectangle(xa, y3 + 1, xb, y3 + sl_h - 1, fill=col_fill, outline="")
+                c.create_rectangle(xa, y3 + 1, xb, y3 + 4, fill=col_hi, width=0)
+            c.create_text((bx0 + bx1) / 2, y3 + sl_h / 2 + 1, text="%s: %s" % (lbl, fmt),
                           fill="#f0f6fc" if val != 0 else "#9a9aaa", font=(fam, fsmall, "bold"))
-            self.hit_boxes.append((bx0, y4, bx1, y4 + sl_h, act_name, (sc, p, st, bx0, bx1)))
+            self.hit_boxes.append((bx0, y3, bx1, y3 + sl_h, act_name, (sc, p, st, bx0, bx1)))
 
-        # Row 5: Microtiming (-30..+30 / 64 step)
-        y5 = y4 + sl_h + gap
-        c.create_rectangle(ix0, y5, ix1, y5 + sl_h, fill="#1a1c24",
+        sx0 = ix0 + 2 * (col3_w + 6)
+        sx1 = ix1
+        c.create_rectangle(sx0, y3, sx1, y3 + sl_h, fill="#1a1c24",
+                           outline="#ffa94d" if s_spd >= 25 else "#383844", width=1)
+        if s_spd >= 25:
+            frac = max(0.0, min(1.0, (s_spd - 25.0) / 175.0))
+            sfx = sx0 + 1 + frac * max(1.0, (sx1 - sx0 - 2))
+            c.create_rectangle(sx0 + 1, y3 + 1, sfx, y3 + sl_h - 1, fill="#3d2b18", outline="")
+            c.create_rectangle(sx0 + 1, y3 + 1, sfx, y3 + 4, fill="#ffa94d", width=0)
+        spd_txt = "Spd: %.2fx" % (s_spd / 100.0) if s_spd >= 25 else "Spd: Def"
+        c.create_text((sx0 + sx1) / 2, y3 + sl_h / 2 + 1, text=spd_txt,
+                      fill="#fff4e6" if s_spd >= 25 else "#9a9aaa", font=(fam, fsmall, "bold"))
+        self.hit_boxes.append((sx0, y3, sx1, y3 + sl_h, "step_speed_slider", (sc, p, st, sx0, sx1)))
+
+        # Row 4: Microtiming (-30..+30 / 64 step)
+        y4 = y3 + sl_h + gap
+        c.create_rectangle(ix0, y4, ix1, y4 + sl_h, fill="#1a1c24",
                            outline="#66d9e8" if s_micro != 0 else "#383844", width=1)
         mid_x = (ix0 + ix1) * 0.5
-        c.create_line(mid_x, y5 + 2, mid_x, y5 + sl_h - 2, fill="#3a3f50", width=1)
+        c.create_line(mid_x, y4 + 2, mid_x, y4 + sl_h - 2, fill="#3a3f50", width=1)
         if s_micro != 0:
             fx = mid_x + (max(-1.0, min(1.0, s_micro / 30.0))) * (max(1.0, iw - 2) * 0.5)
             xa, xb = (mid_x, fx) if fx >= mid_x else (fx, mid_x)
-            c.create_rectangle(xa, y5 + 1, xb, y5 + sl_h - 1, fill="#1c3d47", outline="")
-            c.create_rectangle(xa, y5 + 1, xb, y5 + 4, fill="#66d9e8", width=0)
+            c.create_rectangle(xa, y4 + 1, xb, y4 + sl_h - 1, fill="#1c3d47", outline="")
+            c.create_rectangle(xa, y4 + 1, xb, y4 + 4, fill="#66d9e8", width=0)
         mpct = int(round(s_micro * 100.0 / 64.0))
         m_txt = "Microtiming: %+d%%" % mpct if s_micro != 0 else "Microtiming: On Grid"
-        c.create_text((ix0 + ix1) / 2, y5 + sl_h / 2 + 1, text=m_txt,
+        c.create_text((ix0 + ix1) / 2, y4 + sl_h / 2 + 1, text=m_txt,
                       fill="#e3fafc" if s_micro != 0 else "#9a9aaa", font=(fam, fsmall, "bold"))
-        self.hit_boxes.append((ix0, y5, ix1, y5 + sl_h, "step_micro_slider", (sc, p, st, ix0, ix1)))
+        self.hit_boxes.append((ix0, y4, ix1, y4 + sl_h, "step_micro_slider", (sc, p, st, ix0, ix1)))
+
+        # Rows 5 & 6: Per-step Aux 1..4 P-Locks (Def / 0..100%)
+        aux_vals = (s_a1, s_a2, s_a3, s_a4)
+        aux_cols = (("#74c0fc", "#1e3a52"), ("#63e6be", "#1e453b"), ("#ffd43b", "#473b19"), ("#da77f2", "#3b1f47"))
+        for ai in range(4):
+            row_a = ai // 2
+            col_a = ai % 2
+            ya = y4 + (row_a + 1) * (sl_h + gap)
+            ax0 = ix0 + col_a * (half_w + 6)
+            ax1 = ax0 + half_w
+            av = aux_vals[ai]
+            hi_c, fill_c = aux_cols[ai]
+            locked = (av >= 1)
+            c.create_rectangle(ax0, ya, ax1, ya + sl_h, fill="#1a1c24",
+                               outline=hi_c if locked else "#383844", width=1)
+            if locked:
+                pct = max(0, min(100, av - 1))
+                if pct > 0:
+                    afx = ax0 + 1 + (pct / 100.0) * max(1.0, (half_w - 2))
+                    c.create_rectangle(ax0 + 1, ya + 1, afx, ya + sl_h - 1, fill=fill_c, outline="")
+                    c.create_rectangle(ax0 + 1, ya + 1, afx, ya + 4, fill=hi_c, width=0)
+                atxt = "Aux %d: %d%%" % (ai + 1, pct)
+            else:
+                atxt = "Aux %d: Def" % (ai + 1)
+            c.create_text((ax0 + ax1) / 2, ya + sl_h / 2 + 1, text=atxt,
+                          fill="#f0f6fc" if locked else "#9a9aaa", font=(fam, fsmall, "bold"))
+            self.hit_boxes.append((ax0, ya, ax1, ya + sl_h, "step_aux_slider", (sc, p, st, ai, ax0, ax1)))
 
         # Absorb taps inside popup background; tapping outside closes popup
         self.hit_boxes.append((px0, py0, px1, py1, "step_popup_nop", None))
@@ -5280,6 +5392,34 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                 self.refresh_gui()
                 return
 
+            if action == "step_speed_slider":
+                sc, p, st, sx0, sx1 = arg
+                tk = ("step_speed", sc, p, st)
+                if self.last_tap[0] == tk and (now - self.last_tap[1]) < 0.35:
+                    self._commit_step_speed(sc, p, st, 0)
+                    self.last_tap = (None, 0.0)
+                    self.refresh_gui()
+                    return
+                self.last_tap = (tk, now)
+                nv = self._apply_step_speed_slider(sc, p, st, sx0, sx1, x)
+                self.drag_info = ("step_speed_slider", [sc, p, st, sx0, sx1, nv], y, 0)
+                self.refresh_gui()
+                return
+
+            if action == "step_aux_slider":
+                sc, p, st, ai, ax0, ax1 = arg
+                tk = ("step_aux", sc, p, st, ai)
+                if self.last_tap[0] == tk and (now - self.last_tap[1]) < 0.35:
+                    self._commit_step_aux(sc, p, st, ai, 0)
+                    self.last_tap = (None, 0.0)
+                    self.refresh_gui()
+                    return
+                self.last_tap = (tk, now)
+                nv = self._apply_step_aux_slider(sc, p, st, ai, ax0, ax1, x)
+                self.drag_info = ("step_aux_slider", [sc, p, st, ai, ax0, ax1, nv], y, 0)
+                self.refresh_gui()
+                return
+
             if action == "step":
                 sc, p, st = arg
                 self.sel_step = st
@@ -5714,12 +5854,13 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
     def _open_step_popup(self, sc, p, st):
         self._cancel_step_hold()
         vel, roll, chance, micro, po, fo = self._step_get_plock(sc, p, st)
+        spd, a1, a2, a3, a4 = self._step_get_ext(sc, p, st)
         if vel == 0:
             vel = 100
             self._send_cmd(CMD_SET_VEL, a=sc, b=p, c=st, val=vel)
             self._local_set_step(sc, p, st, vel=vel)
         self.step_popup = (sc, p, st)
-        self.step_popup_vals = [vel, chance, roll, micro, po, fo]
+        self.step_popup_vals = [vel, chance, roll, micro, po, fo, spd, a1, a2, a3, a4]
         self.step_drag_override = None
         self.drag_info = None
         self.refresh_gui()
@@ -5823,6 +5964,56 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         t = max(0.0, min(1.0, (x - mx0) / max(1.0, mx1 - mx0)))
         m = int(round(t * 60.0 - 30.0))
         return self._commit_step_micro(sc, p, st, m)
+
+    def _calc_step_speed(self, sx0, sx1, x):
+        t = max(0.0, min(1.0, (x - sx0) / max(1.0, sx1 - sx0)))
+        if t < 0.06:
+            return 0
+        u = (t - 0.06) / 0.94
+        return 25 + int(round(u * 35.0)) * 5
+
+    def _commit_step_speed(self, sc, p, st, sv):
+        sv = int(sv)
+        if sv < 25:
+            sv = 0
+            enc = 1
+        else:
+            sv = max(25, min(200, 25 + int(round((sv - 25) / 5.0)) * 5))
+            enc = 2 + (sv - 25) // 5
+        self._send_cmd(CMD_CLEAR_PAD, a=sc, b=p, c=st, val=enc)
+        self._local_set_step_ext(sc, p, st, speed=sv)
+        if self.step_popup_vals is not None and len(self.step_popup_vals) >= 11:
+            self.step_popup_vals[6] = sv
+        return sv
+
+    def _apply_step_speed_slider(self, sc, p, st, sx0, sx1, x):
+        return self._commit_step_speed(sc, p, st, self._calc_step_speed(sx0, sx1, x))
+
+    def _calc_step_aux(self, ax0, ax1, x):
+        t = max(0.0, min(1.0, (x - ax0) / max(1.0, ax1 - ax0)))
+        if t < 0.06:
+            return 0
+        u = (t - 0.06) / 0.94
+        return 1 + int(round(u * 50.0)) * 2
+
+    def _commit_step_aux(self, sc, p, st, ai, av):
+        ai = max(0, min(3, int(ai)))
+        av = int(av)
+        if av < 1:
+            av = 0
+            enc = 0
+        else:
+            pct = max(0, min(100, int(round((av - 1) / 2.0)) * 2))
+            av = 1 + pct
+            enc = 1 + (pct // 2)
+        self._send_cmd(CMD_CLEAR_PAD, a=sc, b=p, c=st, val=41 + ai * 52 + enc)
+        self._local_set_step_ext(sc, p, st, aux_i=ai, aux_v=av)
+        if self.step_popup_vals is not None and len(self.step_popup_vals) >= 11:
+            self.step_popup_vals[7 + ai] = av
+        return av
+
+    def _apply_step_aux_slider(self, sc, p, st, ai, ax0, ax1, x):
+        return self._commit_step_aux(sc, p, st, ai, self._calc_step_aux(ax0, ax1, x))
 
     def _refresh_drag(self):
         now = time.monotonic()
@@ -5971,6 +6162,22 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             if nv != last_v:
                 arg[5] = nv
                 self._commit_step_micro(sc, p, st, nv)
+                self._refresh_drag()
+            return
+        if kind == "step_speed_slider":
+            sc, p, st, sx0, sx1, last_v = arg
+            nv = self._calc_step_speed(sx0, sx1, event.x)
+            if nv != last_v:
+                arg[5] = nv
+                self._commit_step_speed(sc, p, st, nv)
+                self._refresh_drag()
+            return
+        if kind == "step_aux_slider":
+            sc, p, st, ai, ax0, ax1, last_v = arg
+            nv = self._calc_step_aux(ax0, ax1, event.x)
+            if nv != last_v:
+                arg[6] = nv
+                self._commit_step_aux(sc, p, st, ai, nv)
                 self._refresh_drag()
             return
         if kind == "slice_sens":
