@@ -299,6 +299,9 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         self._wave_pages = [{} for _ in range(EP_PADS)]
         self._wave_meta = [0] * EP_PADS
         self._pad_wave_seq = [0] * EP_PADS
+        self._wave_retry_cnt = [0] * EP_PADS
+        self._wave_retry_ts = [0.0] * EP_PADS
+        self._last_view_req_ts = 0.0
         self.pad_peaks = [None] * EP_PADS
         self.pad_peaks_gen = [0] * EP_PADS
         self._want_wave_pad = 0
@@ -436,6 +439,8 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             self._wave_pages[p].clear()
             self._wave_meta[p] = 0
             self._pad_wave_seq[p] = 0
+            self._wave_retry_cnt[p] = 0
+            self._wave_retry_ts[p] = 0.0
             self.pad_peaks[p] = None
             self.pad_peaks_gen[p] = 0
         for sc in range(EP_SCENES):
@@ -722,6 +727,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                 self.pad_peaks[pad] = []
                 self.pad_peaks_gen[pad] = 0
                 self._pad_wave_seq[pad] = self._live_wave_seq
+                self._wave_retry_ts[pad] = time.monotonic()
             else:
                 if meta != self._wave_meta[pad]:
                     self._wave_pages[pad].clear()
@@ -738,6 +744,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                         if ppath:
                             self.peak_cache[ppath] = peaks
                     self._pad_wave_seq[pad] = self._live_wave_seq
+                    self._wave_retry_cnt[pad] = 0
         elif EP_VIEW_PAGE_SCENE_EXT <= req < EP_VIEW_PAGE_SCENE_EXT + EP_SCENES * EP_SCENE_PAGES:
             sc = (req - EP_VIEW_PAGE_SCENE_EXT) // EP_SCENE_PAGES
             sub = (req - EP_VIEW_PAGE_SCENE_EXT) % EP_SCENE_PAGES
@@ -789,7 +796,13 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             wp = self.sample_popup & 15
         else:
             wp = sp
-        if wseq > 0 and (self._pad_wave_seq[wp] != wseq or self.pad_peaks[wp] is None):
+        need_wave = (wseq > 0 and (self._pad_wave_seq[wp] != wseq or self.pad_peaks[wp] is None))
+        if not need_wave and wseq > 0 and not self.pad_peaks[wp] and self._pad_path(wp):
+            if self._wave_retry_cnt[wp] < 8 and (time.monotonic() - self._wave_retry_ts[wp]) >= 0.35:
+                self._wave_retry_cnt[wp] += 1
+                self._wave_retry_ts[wp] = time.monotonic()
+                need_wave = True
+        if need_wave:
             if len(self._wave_pages[wp]) == EP_WAVE_PAGES:
                 return EP_VIEW_PAGE_WAVE + wp * EP_WAVE_PAGES
             for sub in range(EP_WAVE_PAGES):
@@ -838,6 +851,16 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
 
         return None
 
+    def _send_view_page(self, page_id):
+        try:
+            z = self.processor.controllers_dict["view_page"]
+            z.set_value(page_id)
+            self._last_view_req = page_id
+            self._last_view_req_ts = time.monotonic()
+            return True
+        except Exception:
+            return False
+
     def _read_lv2_view(self):
         has_live = self._merge_live_monitors()
         self._consume_view_packet()
@@ -845,9 +868,11 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             return False
         if self.drag_info is None:
             nxt = self._next_view_page()
-            if nxt is not None and nxt != self._last_view_req:
-                self._last_view_req = nxt
-                self._zset("view_page", nxt)
+            if nxt is not None:
+                cur_req = int(round(self._mon("out_view_req", -1.0)))
+                stale = (cur_req != nxt and (time.monotonic() - self._last_view_req_ts) >= 0.25)
+                if nxt != self._last_view_req or stale:
+                    self._send_view_page(nxt)
         return True
 
     def _read_shm(self):
@@ -1617,8 +1642,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             self._toast("Syncing Scene %s for export..." % SCENE_NAMES[sc], secs=2.5)
             nxt = self._next_view_page()
             if nxt is not None and nxt != self._last_view_req:
-                self._last_view_req = nxt
-                self._zset("view_page", nxt)
+                self._send_view_page(nxt)
             return
         self._pending_export_scene = None
         total_steps, events, capped = self._build_export_events(sc)
@@ -1713,8 +1737,13 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             if z.value == packed:
                 z.set_value(0)
             z.set_value(packed)
-            # Reset one-shot / destructive commands to 0 so Zynthian snapshots never replay them on restore
-            if op in (CMD_TRIG_PAD, CMD_CLEAR_PAD, CMD_CLEAR_SCENE, CMD_COPY_SCENE) or (op == CMD_SET_MOD_AMT and a >= 4):
+            # Reset only one-shot / destructive commands to 0 so Zynthian snapshots never replay them
+            is_oneshot = (
+                op in (CMD_TRIG_PAD, CMD_CLEAR_SCENE, CMD_COPY_SCENE)
+                or (op == CMD_CLEAR_PAD and val in (0, 0xFF))
+                or (op == CMD_SET_MOD_AMT and ((a == 4 and c == 1) or (a == 5 and c in (7, 8, 9, 10)) or a >= 6))
+            )
+            if is_oneshot:
                 z.set_value(0)
         except Exception:
             pass
@@ -2034,7 +2063,8 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             return False
         sp, ep = slices[slice_idx]
         dst = int(dst_pad) & 15
-        self._zset("sample%d" % (dst + 1), path)
+        if dst != src_pad or self._pad_path(dst) != path:
+            self._zset("sample%d" % (dst + 1), path)
         sv = max(0, min(238, int(round(sp * 2.4))))
         ev = max(sv + 1, min(240, int(round(ep * 2.4))))
         self._send_cmd(CMD_SET_MOD_AMT, a=5, b=dst, c=4, val=sv)

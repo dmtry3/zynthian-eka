@@ -1311,6 +1311,10 @@ static void handle_seq_cmd(EkaPads* P, int cmd) {
           if (pct < 1.0f) pct = 1.0f;
           if (pct > 100.0f) pct = 100.0f;
           P->core.pad[b].end = pct;
+          if (P->core.pad[b].start >= pct - 0.2f) {
+            float ns = pct - 0.5f;
+            P->core.pad[b].start = ns < 0.0f ? 0.0f : ns;
+          }
           P->view_dirty = 1;
         } else if (c == 6) {
           P->core.pad[b].choke = val > EP_CHOKE_MAX ? EP_CHOKE_MAX : val;
