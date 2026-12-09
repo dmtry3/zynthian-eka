@@ -304,6 +304,16 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         self.slice_sens = 50       # 0..100% transient sensitivity
         self.slice_choke = True    # put sliced pads into Choke Grp 1
         self.slice_from_p1 = True  # start slicing at P1 (or selected pad)
+        self.slicer_popup = None   # None or pad_idx (0..15) when Interactive Slicer is open
+        self.slicer_points = []    # sorted boundary percentages [0.0, ..., 100.0] (2..17 items)
+        self.slicer_sel = 0        # selected slice index (0..len(points)-2)
+        self.slicer_choke_grp = 1  # 0=Off, 1..4=Choke Grp 1..4
+        self.slicer_path = ""      # sample path currently loaded in slicer
+        self.slicer_edited = False # True once user manually edits markers
+        self.slicer_had_peaks = False
+        self.slicer_orig_range = None  # (pad_idx, start_pct, end_pct) to restore on close if auditioned
+        self.slicer_touched_src = False
+        self.slicer_assigned = {}  # dst_pad -> slice_idx assigned in current slicer session
         self.pad_tool_op = 0       # 0 = Copy, 1 = Swap
         self._wave_hold_after = None
         self.seq_tools_popup = False
@@ -426,6 +436,9 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         self.last_synced_scene = -1
         self.last_synced_row_notes = None
         self.copy_from_dst = None
+        self.slicer_popup = None
+        self.slicer_orig_range = None
+        self.slicer_assigned = {}
         self.cv.reset()
 
     def set_processor(self, processor):
@@ -734,7 +747,12 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                     return EP_VIEW_PAGE_PAD + sp * 2 + sub
 
         # 4. Active waveform peaks (6 pages, or 1 page if empty)
-        wp = (self.sample_popup if self.sample_popup is not None else self._want_wave_pad) & 15
+        if self.slicer_popup is not None:
+            wp = self.slicer_popup & 15
+        elif self.sample_popup is not None:
+            wp = self.sample_popup & 15
+        else:
+            wp = self._want_wave_pad & 15
         if wseq > 0 and self._pad_wave_seq[wp] != wseq:
             for sub in range(EP_WAVE_PAGES):
                 if sub not in self._wave_pages[wp]:
@@ -1773,6 +1791,141 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         self.last_synced_pad = -1
         self._toast("Sliced %d pads (P%d..P%d)" % (applied, base_pad + 1, base_pad + applied), secs=2.5)
 
+    def _slicer_recompute(self, pad_idx):
+        path = self._pad_path(pad_idx)
+        self.slicer_path = path
+        self.slicer_edited = False
+        if not path:
+            self.slicer_points = []
+            self.slicer_sel = 0
+            self.slicer_had_peaks = False
+            return
+        peaks = self._get_pad_peaks(pad_idx, path)
+        self.slicer_had_peaks = bool(peaks)
+        slices = self._compute_slices(path, self.slice_mode, self.slice_sens, pad_idx=pad_idx)
+        pts = [0.0]
+        for (sp, ep) in slices:
+            if sp > pts[-1] + 0.4 and sp < 99.6:
+                pts.append(round(float(sp), 2))
+            if ep > pts[-1] + 0.4 and ep < 99.6:
+                pts.append(round(float(ep), 2))
+        pts.append(100.0)
+        if len(pts) > EP_PADS + 1:
+            pts = pts[:EP_PADS] + [100.0]
+        self.slicer_points = pts
+        n_sl = max(1, len(pts) - 1)
+        self.slicer_sel = max(0, min(n_sl - 1, self.slicer_sel))
+
+    def _slicer_slices(self):
+        pts = self.slicer_points
+        if len(pts) < 2:
+            return []
+        return [(pts[i], pts[i + 1]) for i in range(len(pts) - 1)]
+
+    def _open_slicer(self, pad_idx):
+        p = int(pad_idx) & 15
+        self.sample_popup = None
+        self.sample_popup_vals = None
+        self.copy_from_dst = None
+        self.slicer_popup = p
+        self.slicer_sel = 0
+        self.slicer_assigned = {}
+        self.slicer_touched_src = False
+        pinfo = self.pads_data[p] if (self.pads_data and 0 <= p < len(self.pads_data)) else None
+        self.slicer_orig_range = (p, float(pinfo[4]), float(pinfo[5])) if pinfo else (p, 0.0, 100.0)
+        self._slicer_recompute(p)
+
+    def _close_slicer(self):
+        if self.slicer_popup is None:
+            return
+        if self.slicer_orig_range is not None and not self.slicer_touched_src:
+            op, os_pct, oe_pct = self.slicer_orig_range
+            sv = max(0, min(238, int(round(os_pct * 2.4))))
+            ev = max(sv + 1, min(240, int(round(oe_pct * 2.4))))
+            self._send_cmd(CMD_SET_MOD_AMT, a=5, b=op, c=4, val=sv)
+            self._send_cmd(CMD_SET_MOD_AMT, a=5, b=op, c=5, val=ev)
+            self._local_set_pad_field(op, 4, os_pct)
+            self._local_set_pad_field(op, 5, oe_pct)
+        self.slicer_popup = None
+        self.slicer_orig_range = None
+        self.slicer_assigned = {}
+        self.slicer_touched_src = False
+
+    def _slicer_audition(self, pad_idx, slice_idx):
+        slices = self._slicer_slices()
+        if not slices or slice_idx < 0 or slice_idx >= len(slices):
+            return
+        sp, ep = slices[slice_idx]
+        sv = max(0, min(238, int(round(sp * 2.4))))
+        ev = max(sv + 1, min(240, int(round(ep * 2.4))))
+        self._send_cmd(CMD_SET_MOD_AMT, a=5, b=pad_idx, c=4, val=sv)
+        self._send_cmd(CMD_SET_MOD_AMT, a=5, b=pad_idx, c=5, val=ev)
+        self._send_cmd(CMD_TRIG_PAD, b=pad_idx, val=110)
+
+    def _slicer_add_marker(self):
+        pts = self.slicer_points
+        if len(pts) < 2 or len(pts) >= EP_PADS + 1:
+            return
+        si = max(0, min(len(pts) - 2, self.slicer_sel))
+        mid = round((pts[si] + pts[si + 1]) * 0.5, 2)
+        if mid <= pts[si] + 0.5 or mid >= pts[si + 1] - 0.5:
+            return
+        pts.insert(si + 1, mid)
+        self.slicer_edited = True
+
+    def _slicer_del_marker(self):
+        pts = self.slicer_points
+        if len(pts) <= 2:
+            return
+        si = max(0, min(len(pts) - 2, self.slicer_sel))
+        # Remove the start boundary of selected slice (or end boundary if slice 0)
+        rem_idx = si if si > 0 else 1
+        if 0 < rem_idx < len(pts) - 1:
+            pts.pop(rem_idx)
+            self.slicer_sel = max(0, min(len(pts) - 2, si - (1 if si > 0 else 0)))
+            self.slicer_edited = True
+
+    def _slicer_write_slice_to_pad(self, src_pad, slice_idx, dst_pad):
+        path = self._pad_path(src_pad)
+        slices = self._slicer_slices()
+        if not path or slice_idx < 0 or slice_idx >= len(slices):
+            return False
+        sp, ep = slices[slice_idx]
+        dst = int(dst_pad) & 15
+        self._zset("sample%d" % (dst + 1), path)
+        sv = max(0, min(238, int(round(sp * 2.4))))
+        ev = max(sv + 1, min(240, int(round(ep * 2.4))))
+        self._send_cmd(CMD_SET_MOD_AMT, a=5, b=dst, c=4, val=sv)
+        self._send_cmd(CMD_SET_MOD_AMT, a=5, b=dst, c=5, val=ev)
+        self._local_set_pad_field(dst, 4, sv * (100.0 / 240.0))
+        self._local_set_pad_field(dst, 5, ev * (100.0 / 240.0))
+        if self.slicer_choke_grp > 0:
+            self._send_cmd(CMD_SET_MOD_AMT, a=5, b=dst, c=6, val=self.slicer_choke_grp)
+            self._local_set_pad_field(dst, 11, int(self.slicer_choke_grp))
+        if self.pad_peaks[src_pad] is not None:
+            self.pad_peaks[dst] = self.pad_peaks[src_pad]
+        if dst == src_pad:
+            self.slicer_touched_src = True
+        self.slicer_assigned[dst] = slice_idx
+        self.last_synced_pad = -1
+        return True
+
+    def _slicer_apply_all(self, src_pad):
+        path = self._pad_path(src_pad)
+        slices = self._slicer_slices()
+        if not path or not slices:
+            self._toast("Load a sample first", secs=2.0)
+            return
+        base_pad = 0 if self.slice_from_p1 else src_pad
+        applied = 0
+        for i in range(len(slices)):
+            tp = base_pad + i
+            if tp >= EP_PADS:
+                break
+            if self._slicer_write_slice_to_pad(src_pad, i, tp):
+                applied += 1
+        self._toast("Sliced %d pads (P%d..P%d)" % (applied, base_pad + 1, base_pad + applied), secs=2.5)
+
     def _load_factory_kit(self):
         kit_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "samples")
         if not os.path.isdir(kit_dir):
@@ -2695,28 +2848,30 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         rw = max(80, rx1 - rx0)
         bh = max(22, fs * 2 + 4)
 
-        # Row 1: Action buttons (< | Load | > | Mute | Solo | Auto)
+        # Row 1: Action buttons (< | Load | > | Slice | Mute | Solo | Auto)
         pinfo = self.pads_data[self.sel_pad] if self.pads_data else None
         mute = pinfo[13] if pinfo else 0
         solo = pinfo[14] if pinfo else 0
         follow = self.shm_hdr[4] if self.shm_hdr else int(round(self._zval("follow", 1)))
 
-        arrow_w = max(22.0, rw * 0.08)
-        rem_w = max(40.0, rw - 2 * arrow_w - 13.0)
-        bw4 = rem_w / 4.0
+        arrow_w = max(20.0, rw * 0.07)
+        rem_w = max(50.0, rw - 2 * arrow_w - 16.0)
+        bw5 = rem_w / 5.0
         cx = rx0
         self._add_btn(c, cx, y0, cx + arrow_w, y0 + bh, "<", COL_PANEL, "#e0e0f0", fam, fsmall, "sample_step", (self.sel_pad, -1))
         cx += arrow_w + 2
-        self._add_btn(c, cx, y0, cx + bw4, y0 + bh, "Load", COL_ACCENT, "#000000", fam, fsmall, "load", self.sel_pad)
-        cx += bw4 + 2
+        self._add_btn(c, cx, y0, cx + bw5, y0 + bh, "Load", COL_ACCENT, "#000000", fam, fsmall, "load", self.sel_pad)
+        cx += bw5 + 2
         self._add_btn(c, cx, y0, cx + arrow_w, y0 + bh, ">", COL_PANEL, "#e0e0f0", fam, fsmall, "sample_step", (self.sel_pad, 1))
         cx += arrow_w + 3
-        self._add_btn(c, cx, y0, cx + bw4, y0 + bh, "Mute",
+        self._add_btn(c, cx, y0, cx + bw5, y0 + bh, "Slice", "#3d3318", COL_PEND, fam, fsmall, "slicer_open", self.sel_pad, outline=COL_PEND)
+        cx += bw5 + 3
+        self._add_btn(c, cx, y0, cx + bw5, y0 + bh, "Mute",
                       COL_REC if mute else COL_PANEL, "#000000" if mute else "#e0e0e0", fam, fsmall, "mute", self.sel_pad)
-        cx += bw4 + 3
-        self._add_btn(c, cx, y0, cx + bw4, y0 + bh, "Solo",
+        cx += bw5 + 3
+        self._add_btn(c, cx, y0, cx + bw5, y0 + bh, "Solo",
                       COL_PEND if solo else COL_PANEL, "#000000" if solo else "#e0e0e0", fam, fsmall, "solo", self.sel_pad)
-        cx += bw4 + 3
+        cx += bw5 + 3
         self._add_btn(c, cx, y0, rx1, y0 + bh, "Auto" if follow else "Lock",
                       COL_PLAY if follow else COL_PANEL, "#000000" if follow else "#e0e0e0", fam, fsmall, "follow", 1 - follow)
 
@@ -2864,6 +3019,10 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         # Sample Settings popup overlay when waveform is long-pressed
         if self.sample_popup is not None:
             self._draw_sample_popup(c, w, h, top_h, fam, fs)
+
+        # Interactive Slicer overlay when Slice is tapped
+        if self.slicer_popup is not None:
+            self._draw_slicer_popup(c, w, h, top_h, fam, fs)
 
     def _draw_sample_popup(self, c, w, h, top_h, fam, fs):
         self.hit_boxes = []
@@ -3155,6 +3314,220 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             fg = "#000000" if is_self else "#e0e4f0"
             self._add_btn(c, bx0, y, bx1, y + rh, str(dst + 1), bg, fg, fam, max(6, fsmall - 1),
                           "pad_copy_swap_dst", (p, dst), outline=pad_col if is_self else "#3a3f50")
+
+    def _draw_slicer_popup(self, c, w, h, top_h, fam, fs):
+        self.hit_boxes = []
+        p = self.slicer_popup & 15
+        pad_col = ROW_COLORS[(p // 4) & 3]
+        fsmall = max(7, fs - 1)
+        ftiny = max(6, fs - 2)
+
+        path = self._pad_path(p)
+        if path:
+            self._ensure_peaks(path, p)
+        peaks = self._get_pad_peaks(p, path) if path else None
+        if path != self.slicer_path:
+            self._slicer_recompute(p)
+        elif path and peaks and not self.slicer_had_peaks and not self.slicer_edited:
+            self._slicer_recompute(p)
+        elif path and not self.slicer_points:
+            self._slicer_recompute(p)
+        slices = self._slicer_slices()
+        n_sl = len(slices)
+        if n_sl > 0:
+            self.slicer_sel = max(0, min(n_sl - 1, self.slicer_sel))
+        else:
+            self.slicer_sel = 0
+
+        margin = 10
+        px0, py0 = margin, top_h + 6
+        px1, py1 = w - margin, h - 6
+        c.create_rectangle(px0, py0, px1, py1, fill="#161820", outline=COL_PEND, width=2)
+
+        hdr_h = max(26, fs * 2 + 6)
+        c.create_rectangle(px0 + 1, py0 + 1, px1 - 1, py0 + hdr_h, fill="#1f2330", outline="")
+        c.create_rectangle(px0 + 1, py0 + 1, px1 - 1, py0 + 4, fill=COL_PEND, width=0)
+
+        sname = short_sample_name(path, p) if path else "Empty"
+        c.create_text(px0 + 10, py0 + hdr_h / 2 + 1, anchor="w",
+                      text="SLICER  P%d: %s" % (p + 1, sname),
+                      fill=pad_col, font=(fam, fs, "bold"))
+
+        close_w = max(28, hdr_h + 2)
+        play_w = max(50, int((px1 - px0) * 0.11))
+        load_w = max(72, int((px1 - px0) * 0.16))
+        cx_close = px1 - close_w - 3
+        cx_play = cx_close - play_w - 4
+        cx_load = cx_play - load_w - 4
+        self._add_btn(c, cx_load, py0 + 4, cx_load + load_w, py0 + hdr_h - 3, "Load WAV",
+                      COL_ACCENT, "#000000", fam, fsmall, "slicer_load", p)
+        self._add_btn(c, cx_play, py0 + 4, cx_play + play_w, py0 + hdr_h - 3, "Play",
+                      "#26422c" if n_sl else COL_PANEL,
+                      "#69db7c" if n_sl else "#686c7c", fam, fsmall,
+                      "slicer_play", p, outline="#40c057" if n_sl else "#383844")
+        self._add_btn(c, cx_close, py0 + 4, px1 - 3, py0 + hdr_h - 3, "X",
+                      "#38242a", "#ff8787", fam, fs, "slicer_close", None)
+
+        ix0, ix1 = px0 + 8, px1 - 8
+        iw = max(120, ix1 - ix0)
+        body_y = py0 + hdr_h + 6
+        body_h = max(120, py1 - body_y - 6)
+
+        # 1. Interactive Waveform with draggable slice markers
+        wh = max(68, int(body_h * 0.42))
+        wy0, wy1 = body_y, body_y + wh
+        wx0, wx1 = ix0 + 2, ix1 - 2
+        ww = max(1.0, wx1 - wx0)
+        c.create_rectangle(ix0, wy0, ix1, wy1, fill="#101218", outline="#383844", width=1)
+
+        if path and slices:
+            # Highlight currently selected slice
+            sp_s, ep_s = slices[self.slicer_sel]
+            sx0 = wx0 + (sp_s / 100.0) * ww
+            sx1 = wx0 + (ep_s / 100.0) * ww
+            c.create_rectangle(sx0, wy0 + 1, sx1, wy1 - 1, fill="#1f3142", outline="")
+            c.create_rectangle(sx0, wy0 + 1, sx1, wy0 + 4, fill=COL_PEND, width=0)
+
+        if path and peaks:
+            n = len(peaks)
+            mid = (wy0 + wy1) * 0.5
+            amp = (wy1 - wy0) * 0.40
+            step_x = ww / float(max(1, n))
+            top_pts = []
+            bot_pts = []
+            for i, (mn, mx) in enumerate(peaks):
+                xx = round(wx0 + i * step_x, 1)
+                top_pts.append(xx)
+                top_pts.append(round(mid - mx * amp - 0.5, 1))
+                bot_pts.append(round(mid - mn * amp + 0.5, 1))
+                bot_pts.append(xx)
+            bot_pts.reverse()
+            c.create_polygon(tuple(top_pts + bot_pts), fill=COL_WAVE, outline="")
+        elif path:
+            c.create_text((ix0 + ix1) / 2, (wy0 + wy1) / 2, text="Reading waveform...",
+                          fill=COL_DIM, font=(fam, fsmall))
+        else:
+            c.create_text((ix0 + ix1) / 2, (wy0 + wy1) / 2,
+                          text="Tap here or Load WAV to load a sample for slicing",
+                          fill="#66d9e8", font=(fam, fs))
+
+        if path and slices:
+            # Draw slice numbers & draggable interior markers
+            for si, (sp, ep) in enumerate(slices):
+                lx = wx0 + (sp / 100.0) * ww
+                rx = wx0 + (ep / 100.0) * ww
+                if (rx - lx) >= 14:
+                    c.create_text(lx + 4, wy0 + 7, anchor="nw", text=str(si + 1),
+                                  fill="#ffffff" if si == self.slicer_sel else "#a0a8be",
+                                  font=(fam, ftiny, "bold" if si == self.slicer_sel else "normal"))
+            for mi in range(1, len(self.slicer_points) - 1):
+                mx = wx0 + (self.slicer_points[mi] / 100.0) * ww
+                is_adj = (mi == self.slicer_sel or mi == self.slicer_sel + 1)
+                mcol = "#ffffff" if is_adj else COL_PEND
+                c.create_line(mx, wy0 + 1, mx, wy1 - 1, fill=mcol, width=2 if is_adj else 1)
+                # Top draggable handle triangle
+                c.create_polygon(mx - 5, wy0 + 1, mx + 5, wy0 + 1, mx, wy0 + 9,
+                                 fill=mcol, outline="")
+            self.hit_boxes.append((ix0, wy0, ix1, wy1, "slicer_wave", (p, wx0, wx1)))
+        elif not path:
+            self.hit_boxes.append((ix0, wy0, ix1, wy1, "slicer_load", p))
+
+        # 3 compact control rows below waveform
+        gap_y = 6
+        rh = max(26, int((body_h - wh - 3 * gap_y) / 3.0))
+        y = wy1 + gap_y
+
+        # Row 1: Mode (4 | 8 | 16 | Trans) + [Sens slider in Trans] + [+ Add] + [- Del]
+        sm_w = iw * 0.40
+        sm_names = ("4", "8", "16", "Trans")
+        seg_w = sm_w / 4.0
+        c.create_rectangle(ix0, y, ix0 + sm_w, y + rh, fill="#1a1c24", outline=COL_PEND, width=1)
+        for mi, mnm in enumerate(sm_names):
+            ax0 = ix0 + mi * seg_w
+            ax1 = ax0 + seg_w
+            if mi == self.slice_mode:
+                c.create_rectangle(ax0 + 1, y + 1, ax1 - 1, y + rh - 1, fill="#3d3318", outline="")
+                c.create_rectangle(ax0 + 1, y + 1, ax1 - 1, y + 4, fill=COL_PEND, width=0)
+            if mi > 0:
+                c.create_line(ax0, y + 3, ax0, y + rh - 3, fill="#2e3240", width=1)
+            c.create_text((ax0 + ax1) / 2, y + rh / 2 + 1, text=mnm,
+                          fill="#ffffff" if mi == self.slice_mode else "#8c92a4",
+                          font=(fam, fsmall, "bold" if mi == self.slice_mode else "normal"))
+        self.hit_boxes.append((ix0, y, ix0 + sm_w, y + rh, "slicer_mode", (p, ix0, ix0 + sm_w)))
+
+        rx = ix0 + sm_w + 5
+        rem = ix1 - rx
+        if self.slice_mode == 3:
+            sens_w = rem * 0.44
+            c.create_rectangle(rx, y, rx + sens_w, y + rh, fill="#1a1c24", outline=COL_PEND, width=1)
+            fx = rx + 1 + (self.slice_sens / 100.0) * max(1.0, sens_w - 2)
+            c.create_rectangle(rx + 1, y + 1, fx, y + rh - 1, fill="#3d3318", outline="")
+            c.create_text(rx + sens_w / 2, y + rh / 2, text="Sens %d%%" % self.slice_sens,
+                          fill="#fff3bf", font=(fam, fsmall, "bold"))
+            self.hit_boxes.append((rx, y, rx + sens_w, y + rh, "slicer_sens", (p, rx, rx + sens_w)))
+            rx += sens_w + 5
+            rem = ix1 - rx
+        btn_w = (rem - 5) * 0.5
+        can_add = bool(path and 2 <= len(self.slicer_points) <= EP_PADS)
+        can_del = bool(path and len(self.slicer_points) > 2)
+        self._add_btn(c, rx, y, rx + btn_w, y + rh, "+ Add",
+                      "#1f3530" if can_add else COL_PANEL,
+                      "#63e6be" if can_add else "#585c6c", fam, fsmall,
+                      "slicer_add", p, outline="#63e6be" if can_add else "#383844")
+        self._add_btn(c, rx + btn_w + 5, y, ix1, y + rh, "- Del",
+                      "#38242a" if can_del else COL_PANEL,
+                      "#ff8787" if can_del else "#585c6c", fam, fsmall,
+                      "slicer_del", p, outline="#fa5252" if can_del else "#383844")
+        y += rh + gap_y
+
+        # Row 2: Auto-Assign All -> From P1/Pn | Choke Off/C1..C4 | Apply All (N)
+        from_w = iw * 0.24
+        ch_w = iw * 0.24
+        self._add_btn(c, ix0, y, ix0 + from_w, y + rh,
+                      "From P1" if self.slice_from_p1 else ("From P%d" % (p + 1)),
+                      "#232838", "#e0e4f0", fam, fsmall, "slicer_from_toggle", None)
+        ch_x0 = ix0 + from_w + 5
+        cg = self.slicer_choke_grp
+        ch_bg = CHOKE_FILLS[cg - 1] if cg > 0 else COL_PANEL
+        ch_fg = CHOKE_COLORS[cg - 1] if cg > 0 else "#8c92a4"
+        ch_out = CHOKE_COLORS[cg - 1] if cg > 0 else "#383844"
+        self._add_btn(c, ch_x0, y, ch_x0 + ch_w, y + rh,
+                      ("Choke C%d" % cg) if cg > 0 else "No Choke",
+                      ch_bg, ch_fg, fam, fsmall, "slicer_choke_cycle", None, outline=ch_out)
+        app_x0 = ch_x0 + ch_w + 5
+        self._add_btn(c, app_x0, y, ix1, y + rh,
+                      "Apply All (%d slices -> Pads)" % n_sl if n_sl else "Apply All",
+                      "#e67700" if n_sl else COL_PANEL,
+                      "#000000" if n_sl else "#686c7c", fam, fsmall,
+                      "slicer_apply_all", p, outline=COL_PEND if n_sl else "#383844")
+        y += rh + gap_y
+
+        # Row 3: Manual Assign Selected Slice -> Tap any Pad 1..16
+        lbl_w = max(72, iw * 0.16)
+        c.create_rectangle(ix0, y, ix0 + lbl_w, y + rh, fill="#1f2432", outline="#383e52", width=1)
+        c.create_text(ix0 + lbl_w / 2, y + rh / 2,
+                      text=("S%d -> Pad" % (self.slicer_sel + 1)) if n_sl else "Slice -> Pad",
+                      fill=COL_PEND if n_sl else COL_DIM, font=(fam, fsmall, "bold"))
+        gx0 = ix0 + lbl_w + 5
+        gw16 = max(80.0, ix1 - gx0)
+        pw16 = gw16 / 16.0
+        for dst in range(EP_PADS):
+            bx0 = gx0 + dst * pw16
+            bx1 = bx0 + pw16 - 2
+            assigned_si = self.slicer_assigned.get(dst)
+            rcol = ROW_COLORS[(dst // 4) & 3]
+            if assigned_si == self.slicer_sel and n_sl:
+                bg, fg, out = COL_PEND, "#000000", "#ffffff"
+            elif assigned_si is not None:
+                bg, fg, out = "#263848", "#74c0fc", "#74c0fc"
+            else:
+                bg, fg, out = "#222634", "#e0e4f0", rcol if dst == p else "#3a3f50"
+            self._add_btn(c, bx0, y, bx1, y + rh, str(dst + 1), bg, fg, fam, ftiny,
+                          "slicer_assign_pad", (p, dst), outline=out)
+
+        # Absorb taps inside popup; tapping outside closes popup
+        self.hit_boxes.append((px0, py0, px1, py1, "slicer_nop", None))
+        self.hit_boxes.append((0, 0, w, h, "slicer_close", None))
 
     def _draw_seq_tab(self, c, w, h, top_h, fam, fs):
         pad_m = 4
@@ -4257,6 +4630,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                 self.tab = arg
                 self.copy_src = -1
                 self.copy_from_dst = None
+                self._close_slicer()
                 self.lfo_popup = None
                 self.seq_tools_popup = False
                 self.folder_popup = False
@@ -4416,6 +4790,106 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                         self.pad_peaks[dst_p] = self.pad_peaks[src_p]
                     self.last_synced_pad = -1
                     self._toast("Copied P%d -> P%d" % (src_p + 1, dst_p + 1), secs=2.0)
+                self.refresh_gui()
+                return
+
+            if action == "slicer_open":
+                self._open_slicer(arg)
+                self.refresh_gui()
+                return
+
+            if action == "slicer_nop":
+                return
+
+            if action == "slicer_close":
+                self._close_slicer()
+                self.refresh_gui()
+                return
+
+            if action == "slicer_load":
+                self._open_file_selector(arg)
+                return
+
+            if action == "slicer_play":
+                self._slicer_audition(arg, self.slicer_sel)
+                return
+
+            if action == "slicer_wave":
+                p_i, wx0, wx1 = arg
+                ww = max(1.0, wx1 - wx0)
+                pts = self.slicer_points
+                best_mi = -1
+                best_dist = 15.0
+                for mi in range(1, len(pts) - 1):
+                    mx = wx0 + (pts[mi] / 100.0) * ww
+                    d = abs(x - mx)
+                    if d < best_dist:
+                        best_dist = d
+                        best_mi = mi
+                if best_mi > 0:
+                    self.slicer_sel = min(best_mi, max(0, len(pts) - 2))
+                    self.drag_info = ("slicer_marker", [p_i, best_mi, wx0, wx1], y, 0)
+                else:
+                    pct = max(0.0, min(100.0, (x - wx0) * 100.0 / ww))
+                    si = 0
+                    for i in range(len(pts) - 1):
+                        if pts[i] <= pct <= pts[i + 1]:
+                            si = i
+                            break
+                    self.slicer_sel = si
+                    self._slicer_audition(p_i, si)
+                self.refresh_gui()
+                return
+
+            if action == "slicer_mode":
+                p_i, sx0, sx1 = arg
+                t = max(0.0, min(0.9999, (x - sx0) / max(1.0, sx1 - sx0)))
+                self.slice_mode = int(t * 4)
+                self._slicer_recompute(p_i)
+                self.refresh_gui()
+                return
+
+            if action == "slicer_sens":
+                p_i, sx0, sx1 = arg
+                t = max(0.0, min(1.0, (x - sx0) / max(1.0, sx1 - sx0)))
+                nv = int(round(t * 20.0)) * 5
+                self.slice_sens = nv
+                self._slicer_recompute(p_i)
+                self.drag_info = ("slicer_sens", [p_i, sx0, sx1, nv], y, 0)
+                self.refresh_gui()
+                return
+
+            if action == "slicer_add":
+                self._slicer_add_marker()
+                self.refresh_gui()
+                return
+
+            if action == "slicer_del":
+                self._slicer_del_marker()
+                self.refresh_gui()
+                return
+
+            if action == "slicer_from_toggle":
+                self.slice_from_p1 = not self.slice_from_p1
+                self.refresh_gui()
+                return
+
+            if action == "slicer_choke_cycle":
+                self.slicer_choke_grp = (self.slicer_choke_grp + 1) % 5
+                self.refresh_gui()
+                return
+
+            if action == "slicer_apply_all":
+                self._slicer_apply_all(arg)
+                self._close_slicer()
+                self.refresh_gui()
+                return
+
+            if action == "slicer_assign_pad":
+                src_p, dst_p = arg
+                if self._slicer_write_slice_to_pad(src_p, self.slicer_sel, dst_p):
+                    self._send_cmd(CMD_TRIG_PAD, b=dst_p, val=110)
+                    self._toast("Slice %d -> Pad %d" % (self.slicer_sel + 1, dst_p + 1), secs=1.8)
                 self.refresh_gui()
                 return
 
@@ -5360,6 +5834,30 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         if not self.drag_info or event is None:
             return
         kind, arg, y0, start_val = self.drag_info
+        if kind == "slicer_marker":
+            p_i, mi, wx0, wx1 = arg
+            pts = self.slicer_points
+            if 0 < mi < len(pts) - 1:
+                ww = max(1.0, wx1 - wx0)
+                pct = max(0.0, min(100.0, (event.x - wx0) * 100.0 / ww))
+                lo = pts[mi - 1] + 0.5
+                hi = pts[mi + 1] - 0.5
+                nv = round(max(lo, min(hi, pct)), 2)
+                if nv != pts[mi]:
+                    pts[mi] = nv
+                    self.slicer_edited = True
+                    self._refresh_drag()
+            return
+        if kind == "slicer_sens":
+            p_i, sx0, sx1, last_s = arg
+            t = max(0.0, min(1.0, (event.x - sx0) / max(1.0, sx1 - sx0)))
+            nv = int(round(t * 20.0)) * 5
+            if nv != last_s:
+                arg[3] = nv
+                self.slice_sens = nv
+                self._slicer_recompute(p_i)
+                self._refresh_drag()
+            return
         if kind == "notes_pad_drag":
             p, last_n, moved = arg
             dy = y0 - event.y
