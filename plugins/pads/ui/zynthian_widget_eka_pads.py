@@ -362,6 +362,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         self.aux_targets = [None, None, None, None]  # [(target_id, label, (port_l, port_r)) or None, ...]
         self.last_aux_routes_str = None
         self.next_aux_check = 0.0
+        self._aux_retry_after = 0.0
         self._own_jclient = None
         self.toast = ""
         self.toast_until = 0.0
@@ -811,20 +812,27 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
 
         # 5. Active scene (27 pages): prioritize selected pad's lane & pad ranges first
         cur_sc = (self.shm_hdr[7] if self.shm_hdr else 0) & 7
-        if self._scene_synced_seq[cur_sc] != dseq:
-            p_b0 = sp * EP_STEPS * 5
-            p_b1 = p_b0 + EP_STEPS * 5 - 1
-            sub0 = p_b0 // EP_VIEW_BYTES
-            sub1 = min(EP_SCENE_PAGES - 1, p_b1 // EP_VIEW_BYTES)
-            prio = list(range(sub0, sub1 + 1))
-            if (EP_SCENE_PAGES - 1) not in prio:
-                prio.append(EP_SCENE_PAGES - 1)
-            for sub in prio:
-                if self._scene_meta[cur_sc] != dseq or sub not in self._scene_pages[cur_sc]:
-                    return EP_VIEW_PAGE_SCENE + cur_sc * EP_SCENE_PAGES + sub
-            for sub in range(EP_SCENE_PAGES):
-                if self._scene_meta[cur_sc] != dseq or sub not in self._scene_pages[cur_sc]:
-                    return EP_VIEW_PAGE_SCENE + cur_sc * EP_SCENE_PAGES + sub
+        def _next_scene_page():
+            if self._scene_synced_seq[cur_sc] != dseq:
+                p_b0 = sp * EP_STEPS * 5
+                p_b1 = p_b0 + EP_STEPS * 5 - 1
+                sub0 = p_b0 // EP_VIEW_BYTES
+                sub1 = min(EP_SCENE_PAGES - 1, p_b1 // EP_VIEW_BYTES)
+                prio = list(range(sub0, sub1 + 1))
+                if (EP_SCENE_PAGES - 1) not in prio:
+                    prio.append(EP_SCENE_PAGES - 1)
+                for sub in prio:
+                    if self._scene_meta[cur_sc] != dseq or sub not in self._scene_pages[cur_sc]:
+                        return EP_VIEW_PAGE_SCENE + cur_sc * EP_SCENE_PAGES + sub
+                for sub in range(EP_SCENE_PAGES):
+                    if self._scene_meta[cur_sc] != dseq or sub not in self._scene_pages[cur_sc]:
+                        return EP_VIEW_PAGE_SCENE + cur_sc * EP_SCENE_PAGES + sub
+            return None
+
+        if self.tab in (0, 3) or self.step_popup is not None:
+            pg = _next_scene_page()
+            if pg is not None:
+                return pg
 
         # 6. Remaining 15 pads (2 pages each)
         for p in range(EP_PADS):
@@ -833,8 +841,14 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                     if self._pad_meta[p] != dseq or sub not in self._pad_pages[p]:
                         return EP_VIEW_PAGE_PAD + p * 2 + sub
 
+        # 6b. Active scene in background on Pads/Mod/Kit tabs (after all 16 pads are synced)
+        if not (self.tab in (0, 3) or self.step_popup is not None):
+            pg = _next_scene_page()
+            if pg is not None:
+                return pg
+
         # 7. Extended per-step P-Locks (Speed + Aux 1..4) for active scene when on Seq tab or step popup
-        if self.active_tab == 3 or self.step_popup is not None:
+        if self.tab == 3 or self.step_popup is not None:
             esc = (self.step_popup[0] if self.step_popup is not None else cur_sc) & 7
             if self._scene_ext_synced_seq[esc] != dseq:
                 ep_p = (self.step_popup[1] if self.step_popup is not None else sp) & 15
@@ -1452,11 +1466,15 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             return
         if val == self.last_aux_routes_str:
             return
+        now = time.monotonic()
         if not val or val == "_":
             for ai in range(4):
                 if self.aux_targets[ai] is not None:
                     self._apply_aux_route(ai, None, persist=False)
             self.last_aux_routes_str = val
+            self._aux_retry_after = 0.0
+            return
+        if now < self._aux_retry_after:
             return
         raw = val
         # Guard against legacy atom:Path values where lilv prepended a bundle directory
@@ -1507,12 +1525,15 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                 all_matched = False
         # Only mark as synced once all saved Mixbus targets exist in JACK (retry if chains still loading)
         if all_matched:
+            self._aux_retry_after = 0.0
             canon = self._format_aux_routes()
             if canon != val and canon != "_":
                 self.last_aux_routes_str = canon
                 self._zset("aux_routes", canon)
             else:
                 self.last_aux_routes_str = val
+        else:
+            self._aux_retry_after = now + 0.5
 
     def _ensure_aux_routes(self):
         self._sync_saved_aux_routes()

@@ -810,7 +810,7 @@ static size_t seq_encode(const EpCore* c, char* buf, size_t cap) {
       for (int st = 0; st < EP_STEPS; st++) {
         EpStepExt ex = se->steps[p][st];
         if (!ex.speed_plock && !ex.aux_plock[0] && !ex.aux_plock[1] && !ex.aux_plock[2] && !ex.aux_plock[3]) continue;
-        n = snprintf(buf + pos, cap - pos, "%s%d=%d,%d,%d,%d,%d",
+        n = snprintf(buf + pos, cap - pos, "%s%d@%d,%d,%d,%d,%d",
                      first ? "" : ";", st,
                      (int)ex.speed_plock,
                      (int)ex.aux_plock[0], (int)ex.aux_plock[1],
@@ -1010,7 +1010,7 @@ static void seq_decode(EpCore* c, const char* str) {
           if (*p == ';') { p++; continue; }
           char* endp = NULL;
           long st = strtol(p, &endp, 10);
-          if (endp == p || *endp != '=') break;
+          if (endp == p || (*endp != '@' && *endp != '=')) break;
           p = endp + 1;
           int xv[5] = { 0, 0, 0, 0, 0 };
           int cnt = 0;
@@ -1517,12 +1517,17 @@ static void handle_patch_set(EkaPads* P, const LV2_Atom_Object* obj) {
     }
   }
   if (u == P->p_seq_data && (val->type == P->atom_String || val->type == P->atom_Path)) {
-    const char* s = (const char*)LV2_ATOM_BODY_CONST(val);
-    seq_decode(&P->core, s);
+    char tmp[sizeof P->seq_buf];
+    size_t n = val->size < sizeof(tmp) - 1 ? val->size : sizeof(tmp) - 1;
+    if (n > 0) memcpy(tmp, LV2_ATOM_BODY_CONST(val), n);
+    tmp[n] = '\0';
+    seq_decode(&P->core, tmp);
     if (!P->core.seq.host_playing) {
       ep_seq_set_mode(&P->core, EP_SEQ_STOP);
       P->restore_guard_samples = (uint32_t)(P->sr * 1.5);
     }
+    P->seq_notify_dirty = 0;
+    P->seq_notify_cd = 16;
     P->have_prev_ctl = 0;
     P->have_prev_steps = 0;
     P->view_dirty = 1;
@@ -1664,7 +1669,6 @@ static void forge_notify_reports(EkaPads* P) {
           P->report_next++;
           if (P->report_next >= EP_PADS + 8) {
             P->report_next = -1;
-            P->seq_notify_dirty = 1;
           }
           continue;
         }
@@ -1680,7 +1684,6 @@ static void forge_notify_reports(EkaPads* P) {
       P->report_next++;
       if (P->report_next >= EP_PADS + 8) {
         P->report_next = -1;
-        P->seq_notify_dirty = 1;
       }
     }
   } else if (P->seq_notify_dirty) {
@@ -1898,6 +1901,7 @@ static void run(LV2_Handle h, uint32_t nframes) {
           handle_patch_set(P, obj);
         } else if (obj->body.otype == P->patch_Get) {
           P->report_next = 0;
+          P->seq_notify_dirty = 1;
         } else if (obj->body.otype == P->time_Position) {
           handle_time_position(P, obj);
         }
@@ -2731,7 +2735,6 @@ static LV2_State_Status state_restore(LV2_Handle h, LV2_State_Retrieve_Function 
       if (buf[0] && strcmp(buf, "_") != 0) {
         int err = EP_LOAD_OK;
         char* absolute = mp ? mp->absolute_path(mp->handle, buf) : NULL;
-        if (mp && !absolute) return LV2_STATE_ERR_UNKNOWN;
         const char* path = absolute ? absolute : buf;
         EpSample* s = ep_sample_load(path, EP_MAX_SECONDS, &err);
         snprintf(P->paths[i], EP_PATH_MAX, "%s", path);
@@ -2750,6 +2753,7 @@ static LV2_State_Status state_restore(LV2_Handle h, LV2_State_Retrieve_Function 
   P->view_dirty = 1;
   view_publish(P);
   P->report_next = 0;
+  P->seq_notify_dirty = 1;
   P->seq_notify_cd = 0;
   return LV2_STATE_SUCCESS;
 }
