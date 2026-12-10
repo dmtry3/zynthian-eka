@@ -89,6 +89,7 @@ GROUP_TO_TAB = {
     "g_play_mutes": 0,
     "g_play_perf": 0,
     "g_sound": 1,
+    "g_trim": 1,
     "g_env": 1,
     "g_shape": 1,
     "g_mix": 1,
@@ -373,6 +374,11 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         self.slicer_touched_src = False
         self.slicer_assigned = {}  # dst_pad -> slice_idx assigned in current slicer session
         self.slicer_drag_mi = None # marker index currently dragged (for live badge)
+        self.wave_trim_locked = True  # Pads tab Start/End touch trim locked by default
+        self.wave_zoom = 1.0          # 1.0..16.0 continuous zoom on Pads waveform
+        self.wave_view_start = 0.0    # 0..100% left edge of zoomed Pads waveform
+        self.wave_zoom_pad = -1       # pad index owning current wave_zoom
+        self.wave_drag_which = None   # None / "start" / "end" during Pads trim drag
         self.pad_tool_op = 0       # 0 = Copy, 1 = Swap
         self._wave_hold_after = None
         self.seq_tools_popup = False
@@ -507,6 +513,10 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         self.slicer_orig_range = None
         self.slicer_assigned = {}
         self.slicer_drag_mi = None
+        self.wave_zoom = 1.0
+        self.wave_view_start = 0.0
+        self.wave_zoom_pad = -1
+        self.wave_drag_which = None
         self.cv.reset()
 
     def set_processor(self, processor):
@@ -1160,6 +1170,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             ("pad_level",  p[3]),
             ("pad_start",  p[4]),
             ("pad_end",    int(round(p[5]))),
+            ("pad_end_ctrl", p[5]),
             ("pad_mode",   p[6]),
             ("pad_punch",  p[7]),
             ("pad_drive",  p[8]),
@@ -2081,6 +2092,23 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         self.slicer_orig_range = (p, float(pinfo[4]), float(pinfo[5])) if pinfo else (p, 0.0, 100.0)
         self._slicer_recompute(p)
 
+    def _wave_view_span(self):
+        z = max(1.0, min(16.0, float(self.wave_zoom)))
+        span = 100.0 / z
+        v0 = max(0.0, min(100.0 - span, float(self.wave_view_start)))
+        self.wave_view_start = v0
+        return v0, v0 + span
+
+    def _wave_set_zoom(self, new_zoom, center_pct=None, anchor_frac=0.5):
+        z = max(1.0, min(16.0, float(new_zoom)))
+        if center_pct is None:
+            v0, v1 = self._wave_view_span()
+            center_pct = 0.5 * (v0 + v1)
+        span = 100.0 / z
+        af = max(0.0, min(1.0, float(anchor_frac)))
+        self.wave_zoom = z
+        self.wave_view_start = max(0.0, min(100.0 - span, center_pct - af * span))
+
     def _slicer_view_span(self):
         z = max(1.0, min(16.0, float(self.slicer_zoom)))
         span = 100.0 / z
@@ -2282,6 +2310,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             ("mute_mask", 0),
             ("solo_mask", 0),
             ("pad_end", 100),
+            ("pad_end_ctrl", 100.0),
             ("seq_bpm", 120),
             ("seq_mode", 0),
             ("seq_scene", 1),
@@ -3132,16 +3161,13 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                           font=(fam, max(6, fsmall - 1)),
                           state="normal" if badge else "hidden")
             loop_lbl = ("▶∞" if is_latched_on else "∞") if is_loop_latch else ("∞G" if is_loop_gate else "")
-            c.create_text(px0 + 3, py1 - 5, anchor="sw",
-                          text=loop_lbl,
-                          fill="#69db7c" if is_latched_on else ("#6ea888" if is_loop_latch else "#74c0fc"),
-                          font=(fam, max(6, fsmall - 1), "bold" if is_latched_on else "normal"),
-                          state="normal" if loop_lbl else "hidden")
+            br_txt = (loop_lbl + (" C%d" % choke if choke_col else "")) if loop_lbl else (("C%d" % choke) if choke_col else "")
+            br_col = "#69db7c" if is_latched_on else (choke_col if choke_col else ("#6ea888" if is_loop_latch else "#74c0fc"))
             c.create_text(px1 - 3, py1 - 5, anchor="se",
-                          text=("C%d" % choke) if choke_col else "",
-                          fill=choke_col if choke_col else "#66d9e8",
+                          text=br_txt,
+                          fill=br_col,
                           font=(fam, max(6, fsmall - 1), "bold"),
-                          state="normal" if choke_col else "hidden")
+                          state="normal" if br_txt else "hidden")
             if in_copy_pick:
                 if p == self.copy_from_dst:
                     self.hit_boxes.append((px0, py0, px1, py1, "pad_copy_from_cancel", None))
@@ -3180,43 +3206,84 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         self._add_btn(c, cx, y0, cx + bw5, y0 + bh, "Solo",
                       COL_PEND if solo else COL_PANEL, "#000000" if solo else "#e0e0e0", fam, fsmall, "solo", self.sel_pad)
         cx += bw5 + 3
-        self._add_btn(c, cx, y0, rx1, y0 + bh, "Auto" if follow else "Lock",
-                      COL_PLAY if follow else COL_PANEL, "#000000" if follow else "#e0e0e0", fam, fsmall, "follow", 1 - follow)
+        locked = self.wave_trim_locked
+        lbg = COL_PANEL if locked else "#473614"
+        lout = "#4a4e5e" if locked else COL_PEND
+        lfg = "#cfd4e0" if locked else COL_PEND
+        c.create_rectangle(cx, y0, rx1, y0 + bh, fill=lbg, outline=lout, width=1)
+        # Crisp vector padlock icon (closed when locked, lifted shackle when unlocked)
+        lcx = (cx + rx1) * 0.5
+        lcy = y0 + bh * 0.5
+        bw_l = max(9.0, min(13.0, bh * 0.44))
+        bh_l = max(7.0, min(10.0, bh * 0.34))
+        by0 = lcy - 1.0
+        by1 = by0 + bh_l
+        sx_l = bw_l * 0.32
+        sh_top = by0 - max(5.0, bh * 0.24)
+        sh_r_bot = by0 if locked else (by0 - 3.5)
+        c.create_line(lcx - sx_l, by0, lcx - sx_l, sh_top + 2.0, lcx, sh_top, lcx + sx_l, sh_top + 2.0, lcx + sx_l, sh_r_bot,
+                      fill=lfg, width=2, smooth=True)
+        c.create_rectangle(lcx - bw_l * 0.5, by0, lcx + bw_l * 0.5, by1, fill=lfg, outline="")
+        self.hit_boxes.append((cx, y0, rx1, y0 + bh, "wave_trim_lock_toggle", None))
 
-        # Waveform box
+        # Waveform box (zoomable 1x..16x; Start/End markers locked by default until padlock is opened)
+        if self.wave_zoom_pad != self.sel_pad:
+            self.wave_zoom = 1.0
+            self.wave_view_start = 0.0
+            self.wave_zoom_pad = self.sel_pad
+            self.wave_drag_which = None
         wy0 = y0 + bh + 5
         sc_h = max(44, fs * 3 + 16)
         aux_h = max(18, fs + 8)
         info_h = max(16, fs + 6)
         wy1 = max(wy0 + 28, h - pad_m - sc_h - aux_h - info_h - 14)
+        v0, v1 = self._wave_view_span()
+        vspan = max(0.1, v1 - v0)
+        pad_x = 10
+        wx0 = rx0 + pad_x
+        wx1 = rx1 - pad_x
+        ww = max(1.0, wx1 - wx0)
         c.create_rectangle(rx0, wy0, rx1, wy1, fill="#111116", outline="#383844")
         path = self._pad_path(self.sel_pad)
+        trim_edit = bool(path and not self.wave_trim_locked)
+        c.create_rectangle(rx0 + 1, wy0 + 1, rx1 - 1, wy0 + 20, fill="#151926", outline="",
+                           state="normal" if trim_edit else "hidden")
+        c.create_rectangle(rx0 + 1, wy1 - 16, rx1 - 1, wy1 - 1, fill="#151926", outline="",
+                           state="normal" if trim_edit else "hidden")
         peaks = None
         if path:
             self._ensure_peaks(path, self.sel_pad)
             peaks = self._get_pad_peaks(self.sel_pad, path)
         if path and peaks:
-            wkey = (self.sel_pad, id(peaks), round(rx0, 1), round(rx1, 1), round(wy0, 1), round(wy1, 1))
+            wkey = (self.sel_pad, id(peaks), round(wx0, 1), round(wx1, 1), round(wy0, 1), round(wy1, 1), round(v0, 2), round(v1, 2))
             cached_w = self._wave_poly_cache
             if cached_w is not None and cached_w[0] == wkey:
                 poly_pts = cached_w[1]
             else:
                 n = len(peaks)
                 mid = (wy0 + wy1) * 0.5
-                amp = (wy1 - wy0) * 0.44
-                step_x = (rx1 - rx0 - 4) / float(max(1, n))
+                amp = (wy1 - wy0) * 0.42
+                f0 = (v0 / 100.0) * (n - 1)
+                f1 = (v1 / 100.0) * (n - 1)
+                i0 = max(0, int(math.floor(f0)))
+                i1 = min(n - 1, int(math.ceil(f1)))
                 top_pts = []
                 bot_pts = []
-                for i, (mn, mx) in enumerate(peaks):
-                    x = round(rx0 + 2 + i * step_x, 1)
+                for i in range(i0, i1 + 1):
+                    pct_i = (i * 100.0) / float(max(1, n - 1))
+                    xx = round(max(wx0, min(wx1, wx0 + ((pct_i - v0) / vspan) * ww)), 1)
+                    mn, mx = peaks[i]
                     y_hi = round(mid - mx * amp - 0.5, 1)
                     y_lo = round(mid - mn * amp + 0.5, 1)
-                    top_pts.append(x)
+                    top_pts.append(xx)
                     top_pts.append(y_hi)
                     bot_pts.append(y_lo)
-                    bot_pts.append(x)
-                bot_pts.reverse()
-                poly_pts = tuple(top_pts + bot_pts)
+                    bot_pts.append(xx)
+                if len(top_pts) >= 4:
+                    bot_pts.reverse()
+                    poly_pts = tuple(top_pts + bot_pts)
+                else:
+                    poly_pts = (round(wx0, 1), round(wy0, 1), round(wx0, 1), round(wy0, 1), round(wx0, 1), round(wy0, 1))
                 self._wave_poly_cache = (wkey, poly_pts)
             c.create_polygon(poly_pts, fill=COL_WAVE, outline="", state="normal")
         else:
@@ -3245,24 +3312,71 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                       fill="#ffd43b" if in_copy_empty else "#66d9e8",
                       font=(fam, fsmall, "bold") if in_copy_empty else (fam, fs),
                       state="normal" if not path else "hidden")
-        # Start & End markers (always retained in fixed slots)
+        # Dimmed trimmed-out regions + Start & End markers + handles (all fixed retained slots)
         has_markers = bool(path and pinfo)
-        sx = (rx0 + 2 + (pinfo[4] / 100.0) * (rx1 - rx0 - 4)) if has_markers else (rx0 + 2)
-        ex = (rx0 + 2 + (pinfo[5] / 100.0) * (rx1 - rx0 - 4)) if has_markers else (rx1 - 2)
-        c.create_line(sx, wy0 + 1, sx, wy1 - 1, fill=COL_PEND, width=2,
-                      state="normal" if has_markers else "hidden")
-        c.create_line(ex, wy0 + 1, ex, wy1 - 1, fill=COL_PEND, width=1, dash=(3, 2),
-                      state="normal" if has_markers else "hidden")
+        st_pct = float(pinfo[4]) if has_markers else 0.0
+        en_pct = float(pinfo[5]) if has_markers else 100.0
+        sx_raw = wx0 + ((st_pct - v0) / vspan) * ww
+        ex_raw = wx0 + ((en_pct - v0) / vspan) * ww
+        show_dim_l = bool(has_markers and st_pct > v0 + 0.05)
+        show_dim_r = bool(has_markers and en_pct < v1 - 0.05)
+        dim_lx = max(rx0 + 1, min(rx1 - 1, sx_raw))
+        dim_rx = max(rx0 + 1, min(rx1 - 1, ex_raw))
+        c.create_rectangle(rx0 + 1, wy0 + 1, dim_lx, wy1 - 1, fill="#080a10", stipple="gray50", outline="",
+                           state="normal" if show_dim_l else "hidden")
+        c.create_rectangle(dim_rx, wy0 + 1, rx1 - 1, wy1 - 1, fill="#080a10", stipple="gray50", outline="",
+                           state="normal" if show_dim_r else "hidden")
+        st_vis = bool(has_markers and (v0 - 0.5 <= st_pct <= v1 + 0.5))
+        en_vis = bool(has_markers and (v0 - 0.5 <= en_pct <= v1 + 0.5))
+        sx = max(wx0, min(wx1, sx_raw))
+        ex = max(wx0, min(wx1, ex_raw))
+        s_col = "#ffffff" if self.wave_drag_which == "start" else COL_PEND
+        e_col = "#ffffff" if self.wave_drag_which == "end" else "#74c0fc"
+        c.create_line(sx, wy0 + 1, sx, wy1 - 1, fill=s_col, width=2,
+                      state="normal" if st_vis else "hidden")
+        c.create_line(ex, wy0 + 1, ex, wy1 - 1, fill=e_col, width=2 if trim_edit else 1,
+                      dash=() if trim_edit else (3, 2),
+                      state="normal" if en_vis else "hidden")
+        # Draggable top/bottom triangles (visible only when unlocked)
+        hw = 8
+        hh = 11
+        c.create_polygon(sx - hw, wy0 + 1, sx + hw, wy0 + 1, sx, wy0 + hh, fill=s_col, outline="",
+                         state="normal" if (trim_edit and st_vis) else "hidden")
+        c.create_polygon(sx - hw, wy1 - 1, sx + hw, wy1 - 1, sx, wy1 - hh, fill=s_col, outline="",
+                         state="normal" if (trim_edit and st_vis) else "hidden")
+        c.create_polygon(ex - hw, wy0 + 1, ex + hw, wy0 + 1, ex, wy0 + hh, fill=e_col, outline="",
+                         state="normal" if (trim_edit and en_vis) else "hidden")
+        c.create_polygon(ex - hw, wy1 - 1, ex + hw, wy1 - 1, ex, wy1 - hh, fill=e_col, outline="",
+                         state="normal" if (trim_edit and en_vis) else "hidden")
         # Playhead (always retained in fixed slot)
         ph = self._mon("out_pad_playhead", -1.0) if path else -1.0
-        has_ph = (path and 0.0 <= ph <= 1.0)
-        px = (rx0 + 2 + ph * (rx1 - rx0 - 4)) if has_ph else (rx0 + 2)
+        ph_pct = ph * 100.0
+        has_ph = bool(path and 0.0 <= ph <= 1.0 and v0 <= ph_pct <= v1)
+        px = max(wx0, min(wx1, wx0 + ((ph_pct - v0) / vspan) * ww)) if has_ph else wx0
         c.create_line(px, wy0 + 1, px, wy1 - 1, fill="#ffffff", width=2,
                       state="normal" if has_ph else "hidden")
+        # Compact zoom reset badge (top-right inside waveform when zoomed > 1x)
+        wz_on = bool(path and self.wave_zoom > 1.05)
+        wz_txt = ("%.1fx" % self.wave_zoom) if self.wave_zoom < 9.95 else ("%dx" % int(round(self.wave_zoom)))
+        zb_x0, zb_y0, zb_x1, zb_y1 = rx1 - 40, wy0 + 3, rx1 - 3, wy0 + 21
+        c.create_rectangle(zb_x0, zb_y0, zb_x1, zb_y1, fill="#1e3a52", outline="#4dabf7", width=1,
+                           state="normal" if wz_on else "hidden")
+        c.create_text((zb_x0 + zb_x1) * 0.5, (zb_y0 + zb_y1) * 0.5, text=wz_txt,
+                      fill="#cfe8ff", font=(fam, max(6, fsmall - 1), "bold"),
+                      state="normal" if wz_on else "hidden")
+        # Live trim readout badge while dragging Start/End
+        has_db = bool(self.wave_drag_which in ("start", "end") and has_markers)
+        db_pct = st_pct if self.wave_drag_which == "start" else en_pct
+        db_txt = ("Start %.1f%%" % db_pct) if self.wave_drag_which == "start" else ("End %.1f%%" % db_pct)
+        db_x = max(rx0 + 44, min(rx1 - 44, sx if self.wave_drag_which == "start" else ex))
+        c.create_rectangle(db_x - 40, wy1 - 21, db_x + 40, wy1 - 3, fill="#1a2232", outline="#74c0fc", width=1,
+                           state="normal" if has_db else "hidden")
+        c.create_text(db_x, wy1 - 12, text=db_txt, fill="#ffffff", font=(fam, max(6, fsmall - 1), "bold"),
+                      state="normal" if has_db else "hidden")
         if path:
-            st_pct = pinfo[4] if pinfo else 0.0
-            en_pct = pinfo[5] if pinfo else 100.0
-            self.hit_boxes.append((rx0, wy0, rx1, wy1, "wave_trim", (self.sel_pad, st_pct, en_pct, rx0 + 2, rx1 - 2)))
+            if wz_on:
+                self.hit_boxes.append((zb_x0, zb_y0, zb_x1, zb_y1, "wave_zoom_reset", None))
+            self.hit_boxes.append((rx0, wy0, rx1, wy1, "wave_trim", (self.sel_pad, st_pct, en_pct, wx0, wx1, v0, v1, wy0, wy1)))
         elif in_copy_empty:
             self.hit_boxes.append((rx0, wy0, rx1, wy1, "pad_copy_from_cancel", None))
         else:
@@ -5464,18 +5578,55 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                 self.refresh_gui()
                 return
 
+            if action == "wave_trim_lock_toggle":
+                self.wave_trim_locked = not self.wave_trim_locked
+                self.wave_drag_which = None
+                self.refresh_gui()
+                return
+
+            if action == "wave_zoom_reset":
+                self.wave_zoom = 1.0
+                self.wave_view_start = 0.0
+                self.refresh_gui()
+                return
+
             if action == "wave_trim":
-                pad_i, st_pct, en_pct, wx0, wx1 = arg
+                if len(arg) >= 9:
+                    pad_i, st_pct, en_pct, wx0, wx1, v0, v1, wy0, wy1 = arg[:9]
+                    handle_zone = (y <= wy0 + 26) or (y >= wy1 - 24)
+                else:
+                    pad_i, st_pct, en_pct, wx0, wx1 = arg[:5]
+                    v0, v1 = 0.0, 100.0
+                    handle_zone = True
                 ww = max(1.0, wx1 - wx0)
-                sx = wx0 + (st_pct / 100.0) * ww
-                ex = wx0 + (en_pct / 100.0) * ww
-                which = "start" if abs(x - sx) <= abs(x - ex) else "end"
+                vspan = max(0.1, v1 - v0)
                 self._cancel_wave_hold()
-                self.drag_info = ("wave_hold", (pad_i, which, wx0, wx1, x, y), now, 0)
-                try:
-                    self._wave_hold_after = self.after(380, lambda pi=pad_i: self._on_wave_hold_timeout(pi))
-                except Exception:
-                    self._wave_hold_after = None
+                grabbed = None
+                if not self.wave_trim_locked and handle_zone:
+                    sx = wx0 + ((st_pct - v0) / vspan) * ww
+                    ex = wx0 + ((en_pct - v0) / vspan) * ww
+                    ds = abs(x - sx) if (v0 - 1.0 <= st_pct <= v1 + 1.0) else 9999.0
+                    de = abs(x - ex) if (v0 - 1.0 <= en_pct <= v1 + 1.0) else 9999.0
+                    if min(ds, de) <= 26.0:
+                        grabbed = "start" if ds <= de else "end"
+                if grabbed is not None:
+                    self.wave_drag_which = grabbed
+                    cur_v = st_pct if grabbed == "start" else en_pct
+                    self.drag_info = ("wave_trim", [pad_i, grabbed, wx0, wx1, v0, v1, cur_v], y, 0)
+                    self.refresh_gui()
+                else:
+                    anchor_frac = max(0.0, min(1.0, (x - wx0) / ww))
+                    anchor_pct = max(0.0, min(100.0, v0 + anchor_frac * vspan))
+                    self.drag_info = (
+                        "wave_hold",
+                        [pad_i, wx0, wx1, x, y, float(self.wave_zoom), anchor_pct, anchor_frac, False],
+                        now,
+                        0,
+                    )
+                    try:
+                        self._wave_hold_after = self.after(380, lambda pi=pad_i: self._on_wave_hold_timeout(pi))
+                    except Exception:
+                        self._wave_hold_after = None
                 return
 
             if action == "sample_popup_tab":
@@ -6199,15 +6350,26 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             self._zset("pad_steps", val)
         self._local_set_pad_range(sc, p, which, val)
 
-    def _apply_wave_trim(self, which, wx0, wx1, x):
-        pct = max(0.0, min(100.0, ((x - wx0) / max(1.0, wx1 - wx0)) * 100.0))
+    def _apply_wave_trim(self, which, wx0, wx1, x, v0=0.0, v1=100.0, pad_idx=None):
+        ww = max(1.0, wx1 - wx0)
+        vspan = max(0.1, v1 - v0)
+        pct = max(0.0, min(100.0, v0 + ((x - wx0) / ww) * vspan))
+        p = self.sel_pad if pad_idx is None else (int(pad_idx) & 15)
+        pinfo = self.pads_data[p] if (self.pads_data and 0 <= p < len(self.pads_data)) else None
+        cur_s = float(pinfo[4]) if pinfo else 0.0
+        cur_e = float(pinfo[5]) if pinfo else 100.0
         if which == "start":
-            val = round(min(99.0, pct), 1)
+            val = round(max(0.0, min(min(99.0, cur_e - 0.5), pct)), 1)
+            self._send_pad_range(p, val, cur_e)
             self._zset("pad_start", val)
+            self._local_set_pad_field(p, 4, val)
             return val
         else:
-            val = int(round(max(1.0, pct)))
-            self._zset("pad_end", val)
+            val = round(max(max(1.0, cur_s + 0.5), min(100.0, pct)), 1)
+            self._send_pad_range(p, cur_s, val)
+            self._zset("pad_end_ctrl", val)
+            self._zset("pad_end", int(round(val)))
+            self._local_set_pad_field(p, 5, val)
             return val
 
     def _cancel_wave_hold(self):
@@ -6829,23 +6991,42 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                 self._refresh_drag()
             return
         if kind == "wave_hold":
-            pad_i, which, wx0, wx1, x0, hy0 = arg
-            if abs(event.x - x0) >= 8:
+            pad_i, wx0, wx1, x0, y0_g, z0, anchor_pct, anchor_frac, moved = arg
+            dx = event.x - x0
+            dy = event.y - y0_g
+            if not moved:
+                if abs(dx) < 8 and abs(dy) < 8:
+                    return
                 self._cancel_wave_hold()
-                wv = self._apply_wave_trim(which, wx0, wx1, event.x)
-                self.drag_info = ("wave_trim", [pad_i, which, wx0, wx1, wv], hy0, 0)
-                self.refresh_gui()
-            elif abs(event.y - hy0) > 18:
-                self._cancel_wave_hold()
-                self.drag_info = None
+                arg[8] = True
+            ww = max(1.0, wx1 - wx0)
+            new_z = max(1.0, min(16.0, z0 * (2.0 ** (dy / 48.0))))
+            cur_frac = max(0.0, min(1.0, (event.x - wx0) / ww))
+            prev_z = self.wave_zoom
+            prev_v0 = self.wave_view_start
+            self._wave_set_zoom(new_z, center_pct=anchor_pct, anchor_frac=cur_frac)
+            if abs(self.wave_zoom - prev_z) > 0.02 or abs(self.wave_view_start - prev_v0) > 0.05:
+                self._refresh_drag()
             return
         if kind == "wave_trim":
-            _pad_i, which, wx0, wx1, last_v = arg
-            pct = max(0.0, min(100.0, ((event.x - wx0) / max(1.0, wx1 - wx0)) * 100.0))
-            nv = round(min(99.0, pct), 1) if which == "start" else int(round(max(1.0, pct)))
+            pad_i, which, wx0, wx1, v0, v1, last_v = arg
+            if self.wave_zoom > 1.05:
+                v0, v1 = self._wave_view_span()
+                span = v1 - v0
+                if event.x < wx0 + 12 and v0 > 0.0:
+                    self.wave_view_start = max(0.0, v0 - span * 0.04)
+                    v0, v1 = self._wave_view_span()
+                elif event.x > wx1 - 12 and v1 < 100.0:
+                    self.wave_view_start = min(100.0 - span, v0 + span * 0.04)
+                    v0, v1 = self._wave_view_span()
+                arg[4], arg[5] = v0, v1
+            ww = max(1.0, wx1 - wx0)
+            vspan = max(0.1, v1 - v0)
+            pct = max(0.0, min(100.0, v0 + ((event.x - wx0) / ww) * vspan))
+            nv = round(min(99.0, pct), 1) if which == "start" else round(max(1.0, pct), 1)
             if nv != last_v:
-                arg[4] = nv
-                self._apply_wave_trim(which, wx0, wx1, event.x)
+                arg[6] = nv
+                self._apply_wave_trim(which, wx0, wx1, event.x, v0=v0, v1=v1, pad_idx=pad_i)
                 self._refresh_drag()
             return
         if kind == "sample_slider":
@@ -7003,13 +7184,16 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                 self.refresh_gui()
                 return
             if kind == "wave_hold":
-                _, (pad_i, which, wx0, wx1, x0, _y0), t0, _ = self.drag_info
+                _, (_pad_i, _wx0, _wx1, _x0, _y0, _z0, _ap, _af, moved), t0, _ = self.drag_info
                 self.drag_info = None
-                if (time.monotonic() - t0) >= 0.38:
-                    self._open_sample_popup(pad_i)
-                else:
-                    self._apply_wave_trim(which, wx0, wx1, x0)
-                    self.refresh_gui()
+                if not moved and (time.monotonic() - t0) >= 0.38:
+                    self._open_sample_popup(_pad_i)
+                self.refresh_gui()
+                return
+            if kind == "wave_trim":
+                self.drag_info = None
+                self.wave_drag_which = None
+                self.refresh_gui()
                 return
             if kind == "step_vel_drag":
                 self.drag_info = None

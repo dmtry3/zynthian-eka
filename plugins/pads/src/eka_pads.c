@@ -102,11 +102,12 @@ enum {
   P_OUT_BAR_PHASE,                                /* index 86 */
   P_OUT_VIEW_META,                                /* index 87 */
   P_OUT_VIEW_D0,                                  /* index 88..119 (32 packed 24-bit words) */
-  /* Appended optional per-pad encoder ports (indices 120..123) */
+  /* Appended optional per-pad encoder ports (indices 120..124) */
   P_PAD_ATTACK = P_OUT_VIEW_D0 + EP_VIEW_WORDS,   /* index 120 */
   P_PAD_RELEASE,                                  /* index 121 */
   P_PAD_SPEED,                                    /* index 122 */
-  P_PAD_RESO                                      /* index 123 */
+  P_PAD_RESO,                                     /* index 123 */
+  P_PAD_END                                       /* index 124 */
 };
 
 #define N_CTL     P_END
@@ -230,6 +231,7 @@ typedef struct {
   const float* in_pad_release;
   const float* in_pad_speed;
   const float* in_pad_reso;
+  const float* in_pad_end;
   float prev_pad_steps;
   float prev_pad_beg;
   float prev_pad_aux[EP_AUX_BUSES];
@@ -240,6 +242,7 @@ typedef struct {
   float prev_pad_release;
   float prev_pad_speed;
   float prev_pad_reso;
+  float prev_pad_end;
   float prev_perf_filter;
   float prev_perf_reso;
   float prev_perf_stutter;
@@ -1516,6 +1519,7 @@ static void snapshot_prev_controls(EkaPads* P) {
   if (P->in_pad_release) P->prev_pad_release = *P->in_pad_release;
   if (P->in_pad_speed)   P->prev_pad_speed   = *P->in_pad_speed;
   if (P->in_pad_reso)    P->prev_pad_reso    = *P->in_pad_reso;
+  if (P->in_pad_end)     P->prev_pad_end     = *P->in_pad_end;
   P->have_prev_ctl = 1;
   P->have_prev_steps = 1;
 }
@@ -1875,6 +1879,7 @@ static void connect_port(LV2_Handle h, uint32_t port, void* data) {
     case P_PAD_RELEASE:   P->in_pad_release = (const float*)data; break;
     case P_PAD_SPEED:     P->in_pad_speed   = (const float*)data; break;
     case P_PAD_RESO:      P->in_pad_reso    = (const float*)data; break;
+    case P_PAD_END:       P->in_pad_end     = (const float*)data; break;
     default:
       if (port >= P_OUT_LVL0 && port < P_OUT_LVL0 + EP_PADS)
         P->out_lvl[port - P_OUT_LVL0] = (float*)data;
@@ -2087,6 +2092,7 @@ static void run(LV2_Handle h, uint32_t nframes) {
     if (P->in_pad_release) P->prev_pad_release = *P->in_pad_release;
     if (P->in_pad_speed)   P->prev_pad_speed   = *P->in_pad_speed;
     if (P->in_pad_reso)    P->prev_pad_reso    = *P->in_pad_reso;
+    if (P->in_pad_end)     P->prev_pad_end     = *P->in_pad_end;
     P->have_prev_steps = 1;
   } else {
     int sc = P->core.seq.scene;
@@ -2188,6 +2194,21 @@ static void run(LV2_Handle h, uint32_t nframes) {
         if (v < 0.0f) v = 0.0f;
         if (v > 100.0f) v = 100.0f;
         P->core.pad[pd].reso = v;
+        P->view_dirty = 1;
+        P->seq_notify_dirty = 1;
+      }
+    }
+    if (P->in_pad_end) {
+      float v = *P->in_pad_end;
+      if (fabsf(v - P->prev_pad_end) > 1e-3f) {
+        P->prev_pad_end = v;
+        if (v < 1.0f) v = 1.0f;
+        if (v > 100.0f) v = 100.0f;
+        P->core.pad[pd].end = v;
+        if (P->core.pad[pd].start >= v - 0.2f) {
+          float ns = v - 0.5f;
+          P->core.pad[pd].start = ns < 0.0f ? 0.0f : ns;
+        }
         P->view_dirty = 1;
         P->seq_notify_dirty = 1;
       }
