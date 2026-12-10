@@ -142,6 +142,32 @@ def note_name(n):
 _SHORT_NAME_CACHE = {}
 
 
+def _decode_pad_mode(mode_v):
+    """Map LV2 pad_mode (0..5) -> (base_mode: 0=1-Shot, 1=Rev, 2=Loop; gate_on: bool)."""
+    m = max(0, min(5, int(round(mode_v))))
+    if m == 0:
+        return 0, False
+    if m == 1:
+        return 0, True
+    if m == 2:
+        return 1, False
+    if m == 3:
+        return 1, True
+    if m == 4:
+        return 2, True
+    return 2, False
+
+
+def _encode_pad_mode(base_mode, gate_on):
+    """Map (base_mode: 0..2, gate_on: bool) -> LV2 pad_mode (0..5)."""
+    bm = max(0, min(2, int(base_mode)))
+    if bm == 0:
+        return 1 if gate_on else 0
+    if bm == 1:
+        return 3 if gate_on else 2
+    return 4 if gate_on else 5
+
+
 def short_sample_name(path, pad_idx):
     if not path or path == "_":
         return "Pad %d" % (pad_idx + 1)
@@ -3052,11 +3078,17 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             mute = pinfo[13] if pinfo else 0
             solo = pinfo[14] if pinfo else 0
             choke = pinfo[11] if pinfo else 0
+            pmode = int(pinfo[6]) if pinfo else 0
+            is_loop_latch = (pmode == 5)
+            is_loop_gate = (pmode == 4)
+            is_latched_on = (is_loop_latch and lvl > 0.05)
             lpad = int(pinfo[38]) if (pinfo and len(pinfo) > 39) else 0
             lmode = int(pinfo[39]) if (pinfo and len(pinfo) > 39) else 0
 
             bg = COL_PAD_SEL if is_sel else COL_PAD
-            if lvl > 0.05:
+            if is_latched_on:
+                bg = "#267a5b" if is_sel else "#1d5c45"
+            elif lvl > 0.05:
                 bg = "#4c6ef5" if is_sel else "#3b4261"
             accent = ROW_COLORS[row_hw]
             choke_col = CHOKE_COLORS[choke - 1] if (1 <= choke <= 4) else None
@@ -3072,13 +3104,21 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                     bg = "#1e1e26"
                     outline, out_w = "#363644", 1
             else:
-                outline = "#ffffff" if is_sel else ("#ffd43b" if solo else (choke_col if choke_col else "#3e3e4a"))
-                out_w = 2 if (is_sel or choke_col) else 1
+                outline = (
+                    "#ffffff" if is_sel else (
+                        "#51cf66" if is_latched_on else (
+                            "#ffd43b" if solo else (choke_col if choke_col else "#3e3e4a")
+                        )
+                    )
+                )
+                out_w = 2 if (is_sel or is_latched_on or choke_col) else 1
 
             c.create_rectangle(px0, py0, px1, py1, fill=bg, outline=outline, width=out_w)
-            c.create_rectangle(px0 + 1, py0 + 1, px1 - 1, py0 + 5, fill=accent if not mute else "#444444", width=0)
+            top_bar_col = "#51cf66" if (is_latched_on and not mute) else (accent if not mute else "#444444")
+            c.create_rectangle(px0 + 1, py0 + 1, px1 - 1, py0 + 5, fill=top_bar_col, width=0)
             bar_w = max(2, int((px1 - px0 - 4) * min(lvl, 1.0))) if lvl > 0.02 else 2
-            c.create_rectangle(px0 + 2, py1 - 4, px0 + 2 + bar_w, py1 - 1, fill="#ffd43b", width=0,
+            c.create_rectangle(px0 + 2, py1 - 4, px0 + 2 + bar_w, py1 - 1,
+                               fill="#69db7c" if is_latched_on else "#ffd43b", width=0,
                                state="normal" if lvl > 0.02 else "hidden")
 
             name = short_sample_name(self._pad_path(p), p)
@@ -3091,6 +3131,12 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                           fill="#ffd43b" if solo else ("#ff6b6b" if mute else "#66d9e8"),
                           font=(fam, max(6, fsmall - 1)),
                           state="normal" if badge else "hidden")
+            loop_lbl = ("▶∞" if is_latched_on else "∞") if is_loop_latch else ("∞G" if is_loop_gate else "")
+            c.create_text(px0 + 3, py1 - 5, anchor="sw",
+                          text=loop_lbl,
+                          fill="#69db7c" if is_latched_on else ("#6ea888" if is_loop_latch else "#74c0fc"),
+                          font=(fam, max(6, fsmall - 1), "bold" if is_latched_on else "normal"),
+                          state="normal" if loop_lbl else "hidden")
             c.create_text(px1 - 3, py1 - 5, anchor="se",
                           text=("C%d" % choke) if choke_col else "",
                           fill=choke_col if choke_col else "#66d9e8",
@@ -3422,29 +3468,42 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                                   fill="#f0f6fc" if active else "#9a9aaa", font=(fam, fsmall, "bold"))
                     self.hit_boxes.append((sx0, ry0, sx1, ry1, "sample_slider", (sym, vmin, vmax, step, bip, sx0, sx1)))
 
-            # Row 7: Mode (1-Shot | Gate | Rev | RevG | Loop) + Choke (Off | 1 | 2 | 3 | 4)
+            # Row 7: Mode (1-Shot | Rev | Loop) + Gate toggle + Choke (Off | 1 | 2 | 3 | 4)
             r7y0 = body_y + 6 * (row_h + gap)
             r7y1 = r7y0 + row_h
-            mode_w = iw * 0.58
+            mode_w = iw * 0.39
+            gate_w = iw * 0.16
             mx0, mx1 = ix0, ix0 + mode_w
-            mode_v = max(0, min(4, int(round(_val("pad_mode", 6, 0.0)))))
-            mode_names = ("1-Shot", "Gate", "Rev", "RevG", "Loop")
-            mw_seg = (mx1 - mx0) / 5.0
+            mode_v = max(0, min(5, int(round(_val("pad_mode", 6, 0.0)))))
+            base_m, gate_on = _decode_pad_mode(mode_v)
+            mode_names = ("1-Shot", "Rev", "Loop")
+            mw_seg = (mx1 - mx0) / 3.0
             c.create_rectangle(mx0, r7y0, mx1, r7y1, fill="#1a1c24", outline=pad_col, width=1)
             for mi, mname in enumerate(mode_names):
                 ax0 = mx0 + mi * mw_seg
                 ax1 = ax0 + mw_seg
-                if mi == mode_v:
+                if mi == base_m:
                     c.create_rectangle(ax0 + 1, r7y0 + 1, ax1 - 1, r7y1 - 1, fill="#22384c", outline="")
                     c.create_rectangle(ax0 + 1, r7y0 + 1, ax1 - 1, r7y0 + 4, fill=pad_col, width=0)
                 if mi > 0:
                     c.create_line(ax0, r7y0 + 3, ax0, r7y1 - 3, fill="#2e3240", width=1)
                 c.create_text((ax0 + ax1) / 2, (r7y0 + r7y1) / 2 + 1, text=mname,
-                              fill="#ffffff" if mi == mode_v else "#8c92a4",
-                              font=(fam, max(7, fsmall - 1), "bold" if mi == mode_v else "normal"))
-            self.hit_boxes.append((mx0, r7y0, mx1, r7y1, "sample_mode_slider", (mx0, mx1)))
+                              fill="#ffffff" if mi == base_m else "#8c92a4",
+                              font=(fam, max(7, fsmall - 1), "bold" if mi == base_m else "normal"))
+            self.hit_boxes.append((mx0, r7y0, mx1, r7y1, "sample_mode_slider", (mx0, mx1, gate_on)))
 
-            kx0, kx1 = mx1 + col_gap, ix1
+            gx0, gx1 = mx1 + col_gap, mx1 + col_gap + gate_w
+            c.create_rectangle(gx0, r7y0, gx1, r7y1,
+                               fill="#1d4436" if gate_on else "#1a1c24",
+                               outline="#63e6be" if gate_on else "#383844", width=1)
+            if gate_on:
+                c.create_rectangle(gx0 + 1, r7y0 + 1, gx1 - 1, r7y0 + 4, fill="#63e6be", width=0)
+            c.create_text((gx0 + gx1) / 2, (r7y0 + r7y1) / 2 + 1, text="Gate",
+                          fill="#ffffff" if gate_on else "#8c92a4",
+                          font=(fam, max(7, fsmall - 1), "bold" if gate_on else "normal"))
+            self.hit_boxes.append((gx0, r7y0, gx1, r7y1, "sample_gate_toggle", (base_m, gate_on)))
+
+            kx0, kx1 = gx1 + col_gap, ix1
             choke_v = max(0, min(4, int(round(_val("pad_choke", 11, 0.0)))))
             choke_names = ("Ch:Off", "1", "2", "3", "4")
             kw_seg = (kx1 - kx0) / 5.0
@@ -5459,9 +5518,19 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                 return
 
             if action == "sample_mode_slider":
-                mx0, mx1 = arg
-                nv = self._apply_sample_seg("pad_mode", 5, mx0, mx1, x)
-                self.drag_info = ("sample_mode_slider", [mx0, mx1, nv], y, 0)
+                mx0, mx1, gate_on = arg
+                t = max(0.0, min(0.9999, (x - mx0) / max(1.0, mx1 - mx0)))
+                bm = int(t * 3)
+                nv = _encode_pad_mode(bm, gate_on)
+                self._apply_sample_val("pad_mode", nv)
+                self.drag_info = ("sample_mode_slider", [mx0, mx1, bm, gate_on], y, 0)
+                self.refresh_gui()
+                return
+
+            if action == "sample_gate_toggle":
+                base_m, gate_on = arg
+                nv = _encode_pad_mode(base_m, not gate_on)
+                self._apply_sample_val("pad_mode", nv)
                 self.refresh_gui()
                 return
 
@@ -6790,12 +6859,12 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                 self._refresh_drag()
             return
         if kind == "sample_mode_slider":
-            mx0, mx1, last_v = arg
+            mx0, mx1, last_bm, gate_on = arg
             t = max(0.0, min(0.9999, (event.x - mx0) / max(1.0, mx1 - mx0)))
-            nv = int(t * 5)
-            if nv != last_v:
-                arg[2] = nv
-                self._apply_sample_seg("pad_mode", 5, mx0, mx1, event.x)
+            bm = int(t * 3)
+            if bm != last_bm:
+                arg[2] = bm
+                self._apply_sample_val("pad_mode", _encode_pad_mode(bm, gate_on))
                 self._refresh_drag()
             return
         if kind == "sample_choke_slider":

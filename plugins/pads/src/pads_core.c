@@ -302,6 +302,23 @@ static void trigger_voice_single(EpCore* c, int pad, int vel, float pitch_off, f
   const EpPadParams* p = &c->pad[pad];
   if (!s->data || s->frames <= 0) return;
 
+  if (p->mode == EP_MODE_LOOP_LATCH) {
+    /* Loop + Gate OFF: toggle on/off on repeated press */
+    int stopped = 0;
+    double rel_sec = 0.010 * pow(500.0, (double)clampf(p->release, 0.0f, 100.0f) / 100.0);
+    float rel_step = 1.0f / (float)(c->sr * rel_sec + 1.0);
+    for (int i = 0; i < EP_VOICES; i++) {
+      EpVoice* v = &c->voices[i];
+      if (v->active && v->pad == pad && v->loop_mode && !v->gate_mode && v->fade_step == 0.0f) {
+        v->released = 1;
+        v->fade = 1.0f;
+        v->fade_step = rel_step;
+        stopped = 1;
+      }
+    }
+    if (stopped) return;
+  }
+
   float fstep = 1.0f / (float)(c->sr * EP_FADE_MS * 0.001 + 1.0);
   for (int i = 0; i < EP_VOICES; i++) {
     EpVoice* v = &c->voices[i];
@@ -352,7 +369,7 @@ static void trigger_voice_single(EpCore* c, int pad, int vel, float pitch_off, f
   if (v->end_frame <= v->start_frame) v->end_frame = (double)(s->frames - 1);
 
   v->reverse = (p->mode == EP_MODE_REV_ONESHOT || p->mode == EP_MODE_REV_GATE);
-  v->loop_mode = (p->mode == EP_MODE_LOOP);
+  v->loop_mode = (p->mode == EP_MODE_LOOP || p->mode == EP_MODE_LOOP_LATCH);
   v->gate_mode = (p->mode == EP_MODE_GATE || p->mode == EP_MODE_REV_GATE || p->mode == EP_MODE_LOOP);
   v->pos = v->reverse ? v->end_frame : v->start_frame;
 
@@ -1500,6 +1517,10 @@ static void render_voices(EpCore* c, float* out_l, float* out_r,
 
     if (peak_voice > c->activity[pad]) {
       c->activity[pad] = peak_voice > 1.0f ? 1.0f : peak_voice;
+    }
+    /* Keep latched Loop pads visibly lit even during silent gaps until toggled off */
+    if (v->active && v->loop_mode && !v->gate_mode && v->fade_step == 0.0f && c->activity[pad] < 0.22f) {
+      c->activity[pad] = 0.22f;
     }
 
     if (v->active && pad == sel_pad && v->age > sel_newest && s->frames > 1) {

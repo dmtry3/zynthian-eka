@@ -42,7 +42,8 @@ enum {
   EP_MODE_GATE,
   EP_MODE_REV_ONESHOT,
   EP_MODE_REV_GATE,
-  EP_MODE_LOOP,
+  EP_MODE_LOOP,        /* Loop + Gate ON (plays while held) */
+  EP_MODE_LOOP_LATCH,  /* Loop + Gate OFF (toggle: press to start, press again to stop) */
   EP_NMODES
 };
 
