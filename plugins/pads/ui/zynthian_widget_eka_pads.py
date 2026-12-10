@@ -83,7 +83,21 @@ QUANT_NAMES = ("Off", "1/16", "1/8", "1/4")
 TABS = ["Play", "Pads", "Mod", "Seq", "Kit"]
 PLAY_GROUPS = ("g_play_fx", "g_play_mutes", "g_play_perf")
 PLAY_GROUP_LABELS = ("FX", "Mute", "Perf")
-TAB_GROUPS = ["g_play_fx", "g_sound", "g_mod", "g_seq", "g_mix"]
+TAB_GROUPS = ["g_play_fx", "g_sound", "g_mod", "g_seq", "g_notes"]
+GROUP_TO_TAB = {
+    "g_play_fx": 0,
+    "g_play_mutes": 0,
+    "g_play_perf": 0,
+    "g_sound": 1,
+    "g_env": 1,
+    "g_shape": 1,
+    "g_mix": 1,
+    "g_aux": 1,
+    "g_mod": 2,
+    "g_seq": 3,
+    "g_stereo": 3,
+    "g_notes": 4,
+}
 SCENE_NAMES = ["A", "B", "C", "D", "E", "F", "G", "H"]
 NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 
@@ -536,10 +550,12 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         else:
             interval = REFRESH_SEC
 
+        page_changed = (self._current_group() != self.last_group)
+
         if self._last_monitor_ts <= 0.0 or (now - self._last_monitor_ts) >= interval:
             self._last_monitor_ts = now
             super().update()
-        elif params_changed:
+        elif params_changed or page_changed:
             # Fast incremental redraw without blocking on Jalv monitor IPC
             self.refresh_gui()
 
@@ -2320,23 +2336,21 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
     def _select_page(self, tab):
         self._select_group(TAB_GROUPS[tab])
 
-    def _follow_page(self):
+    def _current_group(self):
         try:
             info = self.zyngui_control.screen_info
-            group = info[0] if (info and len(info) >= 5 and info[3] is self.processor) else None
+            return info[0] if (info and len(info) >= 5 and info[3] is self.processor) else None
         except Exception:
-            group = None
+            return None
+
+    def _follow_page(self):
+        group = self._current_group()
         if group == self.last_group:
             return
         self.last_group = group
-        if group in PLAY_GROUPS and self.tab != 0:
-            self.tab = 0
-        elif group == "g_mod" and self.tab != 2:
-            self.tab = 2
-        elif group == "g_seq" and self.tab in (1, 2):
-            self.tab = 3
-        elif group in ("g_sound", "g_shape", "g_mix") and self.tab in (2, 3):
-            self.tab = 1
+        target_tab = GROUP_TO_TAB.get(group)
+        if target_tab is not None and self.tab != target_tab:
+            self.tab = target_tab
 
     # ---------- Drawing ----------
 
