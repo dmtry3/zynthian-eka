@@ -64,11 +64,19 @@ typedef struct {
     float rms_l;
     float rms_r;
 
+    /* 2-window peak-hold state for ripple-free, zero-lag peak detection (dB, >= 0.0) */
+    float hold_val_l;
+    float hold_next_l;
+    uint32_t hold_cnt_l;
+    float hold_val_r;
+    float hold_next_r;
+    uint32_t hold_cnt_r;
+
     /* Gain reduction envelope state (dB, >= 0.0) */
     float env_l;
     float env_r;
 
-    /* Slow release memory for Opto / Auto Release (dB, >= 0.0) */
+    /* Slow release memory for Opto / Glue / Auto Release two-stage tail (dB, >= 0.0) */
     float slow_l;
     float slow_r;
 
@@ -81,8 +89,10 @@ typedef struct {
     float sm_output_lin;
     float sm_mix;
     float sm_drive;
+    float sm_fet_color;
     float sm_sc_listen;
     float sm_hpf_mix;
+    float sm_sclip;
     float sm_bypass;
     int   sm_init;
 

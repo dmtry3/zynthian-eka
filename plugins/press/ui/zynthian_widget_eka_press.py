@@ -188,11 +188,16 @@ class zynthian_widget_eka_press(zynthian_widget_base.zynthian_widget_base):
             return None
         return tuple(ctrls[sym].value if sym in ctrls else None for sym in PARAM_KEYS)
 
-    def update(self):
+    def _is_visible(self):
         if not getattr(self, "shown", True):
-            return
+            return False
         zc = getattr(self, "zyngui_control", None)
         if zc is not None and not getattr(zc, "shown", True):
+            return False
+        return True
+
+    def update(self):
+        if not self._is_visible():
             return
         if self.processor is None:
             return
@@ -283,7 +288,7 @@ class zynthian_widget_eka_press(zynthian_widget_base.zynthian_widget_base):
         self._mode_after_id = None
         if not self._mode_pressed:
             return
-        if not self.shown or not self.zyngui_control.shown:
+        if not self._is_visible():
             self._cancel_interaction()
             return
         self._mode_long_fired = True
@@ -336,7 +341,7 @@ class zynthian_widget_eka_press(zynthian_widget_base.zynthian_widget_base):
             self._drag_transfer(event.x, event.y, force=False)
 
     def _handle_release(self, _event):
-        if not self.shown or not self.zyngui_control.shown:
+        if not self._is_visible():
             self._cancel_interaction()
             return
         if self.active_drag == "transfer" and self._drag_pending is not None:

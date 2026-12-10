@@ -81,10 +81,40 @@ void press_params_default(PressParams *p) {
     p->bypass       = 0;
 }
 
+static inline float peak_hold_step(float x, uint32_t hold_len,
+                                   float *val, float *next, uint32_t *cnt) {
+    if (hold_len == 0) {
+        *val = x;
+        *next = 0.0f;
+        *cnt = 0;
+        return x;
+    }
+    if (*cnt > hold_len) *cnt = hold_len;
+    if (x >= *val) {
+        *val = x;
+        *next = 0.0f;
+        *cnt = hold_len;
+    } else {
+        if (x > *next) *next = x;
+        if (*cnt > 0) {
+            (*cnt)--;
+        } else {
+            *val = *next;
+            *next = x;
+            *cnt = hold_len;
+        }
+    }
+    return *val;
+}
+
 void press_core_reset(PressCore *c) {
     c->hpf_l.z1 = c->hpf_l.z2 = 0.0f;
     c->hpf_r.z1 = c->hpf_r.z2 = 0.0f;
     c->rms_l = c->rms_r = 0.0f;
+    c->hold_val_l = c->hold_next_l = 0.0f;
+    c->hold_cnt_l = 0;
+    c->hold_val_r = c->hold_next_r = 0.0f;
+    c->hold_cnt_r = 0;
     c->env_l = c->env_r = 0.0f;
     c->slow_l = c->slow_r = 0.0f;
     c->dc_x_l = c->dc_y_l = 0.0f;
@@ -183,7 +213,7 @@ void press_core_process(PressCore *c, const PressParams *p,
 
     const float drive_t  = clampf(p->drive_pct, 0.0f, 100.0f) * 0.01f;
     const float mix_t    = clampf(p->mix_pct, 0.0f, 100.0f) * 0.01f;
-    const int   sclip    = p->soft_clip ? 1 : 0;
+    const float sclip_t  = p->soft_clip ? 1.0f : 0.0f;
     const float out_t    = db_to_lin(clampf(p->output_db, -24.0f, 12.0f));
     const float bypass_t = p->bypass ? 1.0f : 0.0f;
 
@@ -204,61 +234,104 @@ void press_core_process(PressCore *c, const PressParams *p,
     }
     const float makeup_t = db_to_lin(clampf(p->makeup_db + auto_mk_db, -24.0f, 36.0f));
 
+    /* Mode-specific detector & ballistic tuning */
+    int   use_rms     = 0;
+    float rms_ms      = 12.0f;
+    float hold_ms     = 5.2f;
+    float eff_atk_ms  = atk_ms;
+    float eff_rel_ms  = rel_ms;
+    float eff_knee    = knee;
+    float fet_color_t = 0.0f;
+    float tail_weight = 0.0f;
+    float fast_rel_ms = rel_ms;
+    float slow_atk_ms = 80.0f;
+    float slow_rel_ms = clampf(rel_ms * 3.0f, 300.0f, 3500.0f);
+
+    switch (mode) {
+        case PRESS_MODE_CLEAN:
+            use_rms     = 0;
+            hold_ms     = 5.2f;
+            if (auto_rel) {
+                tail_weight = 0.45f;
+                fast_rel_ms = clampf(eff_rel_ms * 0.35f, 8.0f, 200.0f);
+                slow_rel_ms = clampf(eff_rel_ms * 3.0f, 300.0f, 3500.0f);
+            }
+            break;
+        case PRESS_MODE_OPTO:
+            use_rms     = 1;
+            hold_ms     = 0.0f;
+            eff_atk_ms  = 3.0f + atk_ms * 1.10f;
+            eff_rel_ms  = rel_ms * 1.25f;
+            rms_ms      = 12.0f;
+            eff_knee    = clampf(knee + 6.0f, 0.0f, 24.0f);
+            slow_atk_ms = 90.0f;
+            if (auto_rel) {
+                tail_weight = 0.55f;
+                fast_rel_ms = clampf(eff_rel_ms * 0.35f, 12.0f, 250.0f);
+                slow_rel_ms = clampf(eff_rel_ms * 3.5f, 500.0f, 4500.0f);
+            } else {
+                tail_weight = 0.40f;
+                fast_rel_ms = clampf(eff_rel_ms * 0.50f, 12.0f, 350.0f);
+                slow_rel_ms = clampf(eff_rel_ms * 2.8f, 350.0f, 3500.0f);
+            }
+            break;
+        case PRESS_MODE_PUNCH:
+            use_rms     = 0;
+            hold_ms     = 4.5f;
+            eff_atk_ms  = clampf(atk_ms * 0.55f, 0.05f, 100.0f);
+            eff_rel_ms  = clampf(rel_ms * 0.75f, 8.0f, 1500.0f);
+            eff_knee    = knee * 0.65f;
+            fet_color_t = 0.14f;
+            if (auto_rel) {
+                tail_weight = 0.40f;
+                fast_rel_ms = clampf(eff_rel_ms * 0.35f, 6.0f, 180.0f);
+                slow_rel_ms = clampf(eff_rel_ms * 2.8f, 250.0f, 3000.0f);
+            }
+            break;
+        case PRESS_MODE_GLUE:
+            use_rms     = 0;
+            hold_ms     = 5.5f;
+            eff_atk_ms  = clampf(atk_ms * 1.20f, 0.15f, 120.0f);
+            eff_rel_ms  = rel_ms * 1.15f;
+            eff_knee    = clampf(knee + 3.0f, 0.0f, 21.0f);
+            if (auto_rel) {
+                tail_weight = 0.45f;
+                fast_rel_ms = clampf(eff_rel_ms * 0.35f, 10.0f, 220.0f);
+                slow_rel_ms = clampf(eff_rel_ms * 3.0f, 350.0f, 3800.0f);
+                slow_atk_ms = 85.0f;
+            } else {
+                tail_weight = 0.22f;
+                fast_rel_ms = clampf(eff_rel_ms * 0.80f, 10.0f, 1200.0f);
+                slow_rel_ms = clampf(eff_rel_ms * 2.2f, 250.0f, 3000.0f);
+                slow_atk_ms = 100.0f;
+            }
+            break;
+    }
+
+    /* Ensure fast_rel_ms never exceeds eff_rel_ms */
+    if (fast_rel_ms > eff_rel_ms) fast_rel_ms = eff_rel_ms;
+
     /* Initialize smoothers on first block to avoid startup ramp */
     if (!c->sm_init) {
         c->sm_makeup_lin = makeup_t;
         c->sm_output_lin = out_t;
         c->sm_mix        = mix_t;
         c->sm_drive      = drive_t;
+        c->sm_fet_color  = fet_color_t;
         c->sm_sc_listen  = sc_lstn_t;
         c->sm_hpf_mix    = hpf_mix_t;
+        c->sm_sclip      = sclip_t;
         c->sm_bypass     = bypass_t;
         c->sm_init       = 1;
     }
 
-    /* Mode-specific detector & ballistic tuning */
-    float rms_weight = 0.30f;
-    float rms_ms     = 10.0f;
-    float eff_atk_ms = atk_ms;
-    float eff_rel_ms = rel_ms;
-    float eff_knee   = knee;
-    float fet_color  = 0.0f;
-
-    switch (mode) {
-        case PRESS_MODE_CLEAN:
-            rms_weight = 0.30f;
-            rms_ms     = 8.0f;
-            break;
-        case PRESS_MODE_OPTO:
-            rms_weight = 0.80f;
-            rms_ms     = 22.0f;
-            eff_atk_ms = 6.0f + atk_ms * 1.15f;
-            eff_rel_ms = rel_ms * 1.25f;
-            eff_knee   = clampf(knee + 6.0f, 0.0f, 24.0f);
-            break;
-        case PRESS_MODE_PUNCH:
-            rms_weight = 0.05f;
-            rms_ms     = 4.0f;
-            eff_atk_ms = clampf(atk_ms * 0.55f, 0.08f, 100.0f);
-            eff_rel_ms = clampf(rel_ms * 0.75f, 8.0f, 1500.0f);
-            eff_knee   = knee * 0.65f;
-            fet_color  = 0.14f;
-            break;
-        case PRESS_MODE_GLUE:
-            rms_weight = 0.55f;
-            rms_ms     = 15.0f;
-            eff_atk_ms = clampf(atk_ms * 1.2f, 0.2f, 120.0f);
-            eff_rel_ms = rel_ms * 1.15f;
-            eff_knee   = clampf(knee + 3.0f, 0.0f, 21.0f);
-            break;
-    }
-
+    const uint32_t hold_len = (hold_ms > 0.0f) ? (uint32_t)lroundf(hold_ms * 0.001f * sr) : 0u;
     const float rms_c    = time_coeff(rms_ms, sr);
     const float atk_c    = time_coeff(eff_atk_ms, sr);
     const float rel_c    = time_coeff(eff_rel_ms, sr);
-    const float fast_rel = time_coeff(clampf(eff_rel_ms * 0.28f, 15.0f, 120.0f), sr);
-    const float slow_atk = time_coeff(80.0f, sr);
-    const float slow_rel = time_coeff(clampf(eff_rel_ms * 2.5f, 250.0f, 3000.0f), sr);
+    const float fast_rel = time_coeff(fast_rel_ms, sr);
+    const float slow_atk = time_coeff(slow_atk_ms, sr);
+    const float slow_rel = time_coeff(slow_rel_ms, sr);
     const float sm_c     = 1.0f - time_coeff(8.0f, sr);
     const float dc_r     = 1.0f - (2.0f * (float)M_PI * 10.0f * c->inv_sr);
 
@@ -269,13 +342,15 @@ void press_core_process(PressCore *c, const PressParams *p,
 
     for (uint32_t i = 0; i < nframes; ++i) {
         /* Smooth parameters (~8 ms) */
-        c->sm_makeup_lin += sm_c * (makeup_t  - c->sm_makeup_lin);
-        c->sm_output_lin += sm_c * (out_t     - c->sm_output_lin);
-        c->sm_mix        += sm_c * (mix_t     - c->sm_mix);
-        c->sm_drive      += sm_c * (drive_t   - c->sm_drive);
-        c->sm_sc_listen  += sm_c * (sc_lstn_t - c->sm_sc_listen);
-        c->sm_hpf_mix    += sm_c * (hpf_mix_t - c->sm_hpf_mix);
-        c->sm_bypass     += sm_c * (bypass_t  - c->sm_bypass);
+        c->sm_makeup_lin += sm_c * (makeup_t    - c->sm_makeup_lin);
+        c->sm_output_lin += sm_c * (out_t       - c->sm_output_lin);
+        c->sm_mix        += sm_c * (mix_t       - c->sm_mix);
+        c->sm_drive      += sm_c * (drive_t     - c->sm_drive);
+        c->sm_fet_color  += sm_c * (fet_color_t - c->sm_fet_color);
+        c->sm_sc_listen  += sm_c * (sc_lstn_t   - c->sm_sc_listen);
+        c->sm_hpf_mix    += sm_c * (hpf_mix_t   - c->sm_hpf_mix);
+        c->sm_sclip      += sm_c * (sclip_t     - c->sm_sclip);
+        c->sm_bypass     += sm_c * (bypass_t    - c->sm_bypass);
 
         float xl = sanitizef(in_l[i]);
         float xr = sanitizef(in_r[i]);
@@ -296,57 +371,59 @@ void press_core_process(PressCore *c, const PressParams *p,
         float sp = (ascl > ascr) ? ascl : ascr;
         if (sp > sc_pk) sc_pk = sp;
 
-        /* Hybrid Peak + RMS detector */
+        /* Always keep RMS state warm for clickless mode switching */
         c->rms_l = sanitizef(rms_c * c->rms_l + (1.0f - rms_c) * (scl * scl));
         c->rms_r = sanitizef(rms_c * c->rms_r + (1.0f - rms_c) * (scr * scr));
 
-        float det_l = (1.0f - rms_weight) * ascl + rms_weight * sqrtf(c->rms_l * 2.0f);
-        float det_r = (1.0f - rms_weight) * ascr + rms_weight * sqrtf(c->rms_r * 2.0f);
+        float det_l = use_rms ? sqrtf(c->rms_l * 2.0f) : ascl;
+        float det_r = use_rms ? sqrtf(c->rms_r * 2.0f) : ascr;
 
         /* Stereo link */
         float det_max = (det_l > det_r) ? det_l : det_r;
         float lvl_l = det_l + link * (det_max - det_l);
         float lvl_r = det_r + link * (det_max - det_r);
 
-        /* Target gain reduction (positive dB) */
-        float gr_t_l = press_compute_gr_db(lin_to_db(lvl_l), thresh, ratio, eff_knee);
-        float gr_t_r = press_compute_gr_db(lin_to_db(lvl_r), thresh, ratio, eff_knee);
+        /* Instantaneous target gain reduction (positive dB) */
+        float gr_inst_l = press_compute_gr_db(lin_to_db(lvl_l), thresh, ratio, eff_knee);
+        float gr_inst_r = press_compute_gr_db(lin_to_db(lvl_r), thresh, ratio, eff_knee);
 
-        /* Slow memory for Opto program-dependent release or Auto Release */
-        float s_c_l = (gr_t_l > c->slow_l) ? slow_atk : slow_rel;
-        float s_c_r = (gr_t_r > c->slow_r) ? slow_atk : slow_rel;
-        c->slow_l = sanitizef(s_c_l * c->slow_l + (1.0f - s_c_l) * gr_t_l);
-        c->slow_r = sanitizef(s_c_r * c->slow_r + (1.0f - s_c_r) * gr_t_r);
+        /* 2-window peak-hold prevents LF waveform ripple without adding attack lag */
+        float gr_t_l = peak_hold_step(gr_inst_l, hold_len, &c->hold_val_l, &c->hold_next_l, &c->hold_cnt_l);
+        float gr_t_r = peak_hold_step(gr_inst_r, hold_len, &c->hold_val_r, &c->hold_next_r, &c->hold_cnt_r);
+
+        /* Slow memory for two-stage program-dependent release (Opto / Glue / Auto Release) */
+        if (tail_weight > 0.0f) {
+            float s_c_l = (gr_t_l > c->slow_l) ? slow_atk : slow_rel;
+            float s_c_r = (gr_t_r > c->slow_r) ? slow_atk : slow_rel;
+            c->slow_l = sanitizef(s_c_l * c->slow_l + (1.0f - s_c_l) * gr_t_l);
+            c->slow_r = sanitizef(s_c_r * c->slow_r + (1.0f - s_c_r) * gr_t_r);
+        } else {
+            c->slow_l = sanitizef(slow_rel * c->slow_l);
+            c->slow_r = sanitizef(slow_rel * c->slow_r);
+        }
 
         /* Envelope ballistics L */
         if (gr_t_l > c->env_l) {
             c->env_l = atk_c * c->env_l + (1.0f - atk_c) * gr_t_l;
+        } else if (tail_weight > 0.0f) {
+            float tail_l = tail_weight * c->slow_l;
+            float floor_l = (tail_l > gr_t_l) ? tail_l : gr_t_l;
+            c->env_l = sanitizef(fast_rel * c->env_l + (1.0f - fast_rel) * floor_l);
+            if (c->env_l < floor_l) c->env_l = floor_l;
         } else {
-            float rc = rel_c;
-            if (auto_rel || mode == PRESS_MODE_OPTO) {
-                float sustain = clampf(c->slow_l / 12.0f, 0.0f, 1.0f);
-                rc = fast_rel + sustain * (slow_rel - fast_rel);
-                if (!auto_rel && mode == PRESS_MODE_OPTO) {
-                    /* Blend optical tail with user release */
-                    rc = 0.5f * (rel_c + rc);
-                }
-            }
-            c->env_l = sanitizef(rc * c->env_l + (1.0f - rc) * gr_t_l);
+            c->env_l = sanitizef(rel_c * c->env_l + (1.0f - rel_c) * gr_t_l);
         }
 
         /* Envelope ballistics R */
         if (gr_t_r > c->env_r) {
             c->env_r = atk_c * c->env_r + (1.0f - atk_c) * gr_t_r;
+        } else if (tail_weight > 0.0f) {
+            float tail_r = tail_weight * c->slow_r;
+            float floor_r = (tail_r > gr_t_r) ? tail_r : gr_t_r;
+            c->env_r = sanitizef(fast_rel * c->env_r + (1.0f - fast_rel) * floor_r);
+            if (c->env_r < floor_r) c->env_r = floor_r;
         } else {
-            float rc = rel_c;
-            if (auto_rel || mode == PRESS_MODE_OPTO) {
-                float sustain = clampf(c->slow_r / 12.0f, 0.0f, 1.0f);
-                rc = fast_rel + sustain * (slow_rel - fast_rel);
-                if (!auto_rel && mode == PRESS_MODE_OPTO) {
-                    rc = 0.5f * (rel_c + rc);
-                }
-            }
-            c->env_r = sanitizef(rc * c->env_r + (1.0f - rc) * gr_t_r);
+            c->env_r = sanitizef(rel_c * c->env_r + (1.0f - rel_c) * gr_t_r);
         }
 
         float gr_now = (c->env_l > c->env_r) ? c->env_l : c->env_r;
@@ -362,15 +439,25 @@ void press_core_process(PressCore *c, const PressParams *p,
         float wl = xl * gl;
         float wr = xr * gr;
 
-        /* Subtle FET harmonic density proportional to gain reduction in Punch mode */
-        float eff_drive = c->sm_drive;
-        if (fet_color > 0.0f) {
-            eff_drive = clampf(eff_drive + fet_color * clampf(gr_now / 12.0f, 0.0f, 1.0f), 0.0f, 1.0f);
+        /* Subtle per-channel FET harmonic density proportional to GR in Punch mode */
+        float eff_drive_l = c->sm_drive;
+        float eff_drive_r = c->sm_drive;
+        if (c->sm_fet_color > 1e-4f) {
+            eff_drive_l = clampf(eff_drive_l + c->sm_fet_color * clampf(c->env_l / 12.0f, 0.0f, 1.0f), 0.0f, 1.0f);
+            eff_drive_r = clampf(eff_drive_r + c->sm_fet_color * clampf(c->env_r / 12.0f, 0.0f, 1.0f), 0.0f, 1.0f);
         }
 
-        if (eff_drive > 1e-4f) {
-            wl = apply_drive(wl, eff_drive, &c->dc_x_l, &c->dc_y_l, dc_r);
-            wr = apply_drive(wr, eff_drive, &c->dc_x_r, &c->dc_y_r, dc_r);
+        if (eff_drive_l > 1e-4f) {
+            wl = apply_drive(wl, eff_drive_l, &c->dc_x_l, &c->dc_y_l, dc_r);
+        } else {
+            c->dc_x_l = 0.0f;
+            c->dc_y_l = 0.0f;
+        }
+        if (eff_drive_r > 1e-4f) {
+            wr = apply_drive(wr, eff_drive_r, &c->dc_x_r, &c->dc_y_r, dc_r);
+        } else {
+            c->dc_x_r = 0.0f;
+            c->dc_y_r = 0.0f;
         }
 
         /* Parallel mix (Dry/Wet) */
@@ -387,10 +474,12 @@ void press_core_process(PressCore *c, const PressParams *p,
             yr = yr + c->sm_sc_listen * (scr - yr);
         }
 
-        /* Soft clip ceiling */
-        if (sclip) {
-            yl = soft_clip_sample(yl);
-            yr = soft_clip_sample(yr);
+        /* Clickless soft clip ceiling */
+        if (c->sm_sclip > 1e-4f) {
+            float cl = soft_clip_sample(yl);
+            float cr = soft_clip_sample(yr);
+            yl = yl + c->sm_sclip * (cl - yl);
+            yr = yr + c->sm_sclip * (cr - yr);
         }
 
         /* Clickless true bypass crossfade */
