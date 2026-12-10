@@ -1399,6 +1399,28 @@ static void handle_seq_cmd(EkaPads* P, int cmd) {
           }
           P->view_dirty = 1;
         }
+      } else if (a == 7 && b < EP_PADS) {
+        /* 12-bit ultra-fine Start/End: 0..4000 -> 0.00..100.00% (0.025% step; exact 1/4, 1/8, 1/16) */
+        if (c < 16) {
+          int v12 = (c << 8) | (val & 0xFF);
+          if (v12 > 3996) v12 = 3996;
+          float pct = (float)v12 * 0.025f;
+          P->core.pad[b].start = pct;
+          if (P->core.pad[b].end <= pct + 0.05f)
+            P->core.pad[b].end = (pct + 0.1f > 100.0f) ? 100.0f : (pct + 0.1f);
+          P->view_dirty = 1;
+        } else {
+          int v12 = ((c - 16) << 8) | (val & 0xFF);
+          if (v12 < 4) v12 = 4;
+          if (v12 > 4000) v12 = 4000;
+          float pct = (float)v12 * 0.025f;
+          P->core.pad[b].end = pct;
+          if (P->core.pad[b].start >= pct - 0.05f) {
+            float ns = pct - 0.1f;
+            P->core.pad[b].start = ns < 0.0f ? 0.0f : ns;
+          }
+          P->view_dirty = 1;
+        }
       } else if (a == 6) {
         /* Global performance & sequencer controls */
         if (c == 0) {

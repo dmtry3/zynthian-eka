@@ -1929,12 +1929,12 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         return None
 
     def _send_pad_range(self, pad_idx, sp, ep):
-        """Send 0.1%-resolution Start/End (10-bit 0..1000) to DSP and return quantized (sp, ep)."""
-        sv = max(0, min(995, int(round(float(sp) * 10.0))))
-        ev = max(sv + 5, min(1000, int(round(float(ep) * 10.0))))
-        self._send_cmd(CMD_SET_MOD_AMT, a=5, b=pad_idx, c=17 + ((sv >> 8) & 3), val=(sv & 0xFF))
-        self._send_cmd(CMD_SET_MOD_AMT, a=5, b=pad_idx, c=21 + ((ev >> 8) & 3), val=(ev & 0xFF))
-        return sv * 0.1, ev * 0.1
+        """Send 12-bit 0.025%-resolution Start/End (0..4000) to DSP and return quantized (sp, ep)."""
+        sv = max(0, min(3996, int(round(float(sp) * 40.0))))
+        ev = max(sv + 4, min(4000, int(round(float(ep) * 40.0))))
+        self._send_cmd(CMD_SET_MOD_AMT, a=7, b=pad_idx, c=(sv >> 8) & 15, val=(sv & 0xFF))
+        self._send_cmd(CMD_SET_MOD_AMT, a=7, b=pad_idx, c=16 + ((ev >> 8) & 15), val=(ev & 0xFF))
+        return round(sv * 0.025, 3), round(ev * 0.025, 3)
 
     def _compute_slices(self, path, mode, sens, pad_idx=None):
         """Return list of (start_pct, end_pct) tuples in [0..100] for Auto-Slice."""
@@ -2093,14 +2093,14 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         self._slicer_recompute(p)
 
     def _wave_view_span(self):
-        z = max(1.0, min(16.0, float(self.wave_zoom)))
+        z = max(1.0, min(32.0, float(self.wave_zoom)))
         span = 100.0 / z
         v0 = max(0.0, min(100.0 - span, float(self.wave_view_start)))
         self.wave_view_start = v0
         return v0, v0 + span
 
     def _wave_set_zoom(self, new_zoom, center_pct=None, anchor_frac=0.5):
-        z = max(1.0, min(16.0, float(new_zoom)))
+        z = max(1.0, min(32.0, float(new_zoom)))
         if center_pct is None:
             v0, v1 = self._wave_view_span()
             center_pct = 0.5 * (v0 + v1)
@@ -2110,14 +2110,14 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         self.wave_view_start = max(0.0, min(100.0 - span, center_pct - af * span))
 
     def _slicer_view_span(self):
-        z = max(1.0, min(16.0, float(self.slicer_zoom)))
+        z = max(1.0, min(32.0, float(self.slicer_zoom)))
         span = 100.0 / z
         v0 = max(0.0, min(100.0 - span, float(self.slicer_view_start)))
         self.slicer_view_start = v0
         return v0, v0 + span
 
     def _slicer_set_zoom(self, new_zoom, center_pct=None, anchor_frac=0.5):
-        z = max(1.0, min(16.0, float(new_zoom)))
+        z = max(1.0, min(32.0, float(new_zoom)))
         if center_pct is None:
             slices = self._slicer_slices()
             if slices and 0 <= self.slicer_sel < len(slices):
@@ -3367,9 +3367,9 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         # Live trim readout badge while dragging Start/End
         has_db = bool(self.wave_drag_which in ("start", "end") and has_markers)
         db_pct = st_pct if self.wave_drag_which == "start" else en_pct
-        db_txt = ("Start %.1f%%" % db_pct) if self.wave_drag_which == "start" else ("End %.1f%%" % db_pct)
-        db_x = max(rx0 + 44, min(rx1 - 44, sx if self.wave_drag_which == "start" else ex))
-        c.create_rectangle(db_x - 40, wy1 - 21, db_x + 40, wy1 - 3, fill="#1a2232", outline="#74c0fc", width=1,
+        db_txt = ("Start %.2f%%" % db_pct) if self.wave_drag_which == "start" else ("End %.2f%%" % db_pct)
+        db_x = max(rx0 + 48, min(rx1 - 48, sx if self.wave_drag_which == "start" else ex))
+        c.create_rectangle(db_x - 45, wy1 - 21, db_x + 45, wy1 - 3, fill="#1a2232", outline="#74c0fc", width=1,
                            state="normal" if has_db else "hidden")
         c.create_text(db_x, wy1 - 12, text=db_txt, fill="#ffffff", font=(fam, max(6, fsmall - 1), "bold"),
                       state="normal" if has_db else "hidden")
@@ -3647,76 +3647,13 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
 
     def _draw_sample_tools_body(self, c, ix0, ix1, body_y, body_h, p, pinfo, pad_col, fam, fs, fsmall):
         iw = max(120, ix1 - ix0)
-        y = body_y
-        # 1. Auto-Slice waveform preview + slice markers
-        wh = max(46, int(body_h * 0.25))
-        c.create_rectangle(ix0, y, ix1, y + wh, fill="#111116", outline="#383844")
-        path = self._pad_path(p)
-        slices = self._compute_slices(path, self.slice_mode, self.slice_sens, pad_idx=p) if path else []
-        if path:
-            self._ensure_peaks(path, p)
-            peaks = self._get_pad_peaks(p, path)
-            if peaks:
-                n = len(peaks)
-                mid = y + wh * 0.5
-                amp = wh * 0.42
-                sx = (iw - 4) / float(max(1, n))
-                for i, (mn, mx) in enumerate(peaks):
-                    xx = ix0 + 2 + i * sx
-                    c.create_line(xx, mid - mx * amp, xx, mid - mn * amp, fill=COL_WAVE)
-            for (sp, _ep) in slices:
-                mx = ix0 + 2 + (sp / 100.0) * (iw - 4)
-                c.create_line(mx, y + 1, mx, y + wh - 1, fill=COL_PEND, width=1)
-        else:
-            c.create_text((ix0 + ix1) / 2, y + wh / 2, text="Load sample to Auto-Slice", fill=COL_DIM, font=(fam, fsmall))
-        y += wh + 6
+        y = body_y + 4
+        lbl_h = max(16, fs + 4)
+        rh = max(32, int((body_h - 2 * lbl_h - 32) / 3.0))
 
-        rh = max(26, int((body_h - wh - 24) / 4.0))
-        # 2. Slice mode selector + Sensitivity / From P1 + Choke + Apply Slice
-        sm_w = iw * 0.46
-        sm_names = ("4 Grid", "8 Grid", "16 Grid", "Trans")
-        seg_w = sm_w / 4.0
-        c.create_rectangle(ix0, y, ix0 + sm_w, y + rh, fill="#1a1c24", outline=COL_PEND, width=1)
-        for mi, mnm in enumerate(sm_names):
-            ax0 = ix0 + mi * seg_w
-            ax1 = ax0 + seg_w
-            if mi == self.slice_mode:
-                c.create_rectangle(ax0 + 1, y + 1, ax1 - 1, y + rh - 1, fill="#3d3318", outline="")
-                c.create_rectangle(ax0 + 1, y + 1, ax1 - 1, y + 4, fill=COL_PEND, width=0)
-            if mi > 0:
-                c.create_line(ax0, y + 3, ax0, y + rh - 3, fill="#2e3240", width=1)
-            c.create_text((ax0 + ax1) / 2, y + rh / 2 + 1, text=mnm,
-                          fill="#ffffff" if mi == self.slice_mode else "#8c92a4",
-                          font=(fam, max(7, fsmall - 1), "bold" if mi == self.slice_mode else "normal"))
-        self.hit_boxes.append((ix0, y, ix0 + sm_w, y + rh, "slice_mode", (ix0, ix0 + sm_w)))
-
-        rx = ix0 + sm_w + 5
-        rem = ix1 - rx
-        bw_a = rem * 0.36
-        bw_c = rem * 0.28
-        if self.slice_mode == 3:
-            # Sensitivity slider
-            c.create_rectangle(rx, y, rx + bw_a, y + rh, fill="#1a1c24", outline="#ffd43b", width=1)
-            fx = rx + 1 + (self.slice_sens / 100.0) * max(1.0, bw_a - 2)
-            c.create_rectangle(rx + 1, y + 1, fx, y + rh - 1, fill="#3d3318", outline="")
-            c.create_text(rx + bw_a / 2, y + rh / 2, text="Sens %d%%" % self.slice_sens, fill="#fff3bf", font=(fam, max(7, fsmall - 1), "bold"))
-            self.hit_boxes.append((rx, y, rx + bw_a, y + rh, "slice_sens", (rx, rx + bw_a)))
-        else:
-            self._add_btn(c, rx, y, rx + bw_a, y + rh,
-                          "From P1" if self.slice_from_p1 else ("From P%d" % (p + 1)),
-                          "#232838", "#e0e4f0", fam, max(7, fsmall - 1), "slice_from_toggle", None)
-        rx2 = rx + bw_a + 4
-        self._add_btn(c, rx2, y, rx2 + bw_c, y + rh,
-                      "Choke 1" if self.slice_choke else "No Choke",
-                      CHOKE_FILLS[0] if self.slice_choke else COL_PANEL,
-                      CHOKE_COLORS[0] if self.slice_choke else "#8c92a4", fam, max(7, fsmall - 1), "slice_choke_toggle", None,
-                      outline=CHOKE_COLORS[0] if self.slice_choke else "#383844")
-        rx3 = rx2 + bw_c + 4
-        self._add_btn(c, rx3, y, ix1, y + rh, "Slice (%d)" % len(slices),
-                      "#e67700", "#000000", fam, fsmall, "slice_apply", p, outline=COL_PEND)
-        y += rh + 8
-
-        # 3. Pad Link (Layer / Round-Robin)
+        # 1. Pad Link (Layer / Round-Robin)
+        c.create_text(ix0 + 2, y, anchor="nw", text="PAD LINK", fill="#9ea4b8", font=(fam, max(7, fsmall - 1), "bold"))
+        y += lbl_h + 2
         lpad = int(pinfo[38]) if (pinfo and len(pinfo) > 39) else 0
         lmode = int(pinfo[39]) if (pinfo and len(pinfo) > 39) else 0
         lm_w = iw * 0.34
@@ -3735,26 +3672,33 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         c.create_text((lt_x0 + ix1) / 2, y + rh / 2 + 1, text=lt_txt,
                       fill="#e5dbff" if lpad > 0 else "#9090a4", font=(fam, fsmall, "bold"))
         self.hit_boxes.append((lt_x0, y, ix1, y + rh, "pad_link_target", (p, lt_x0, ix1)))
-        y += rh + 8
+        y += rh + 14
 
-        # 4. Copy / Swap Pad (toggle + 16 quick pad buttons)
+        # 2. Copy / Swap Pad (toggle + 2x8 large pad buttons)
+        c.create_text(ix0 + 2, y, anchor="nw", text="COPY / SWAP PAD", fill="#9ea4b8", font=(fam, max(7, fsmall - 1), "bold"))
+        y += lbl_h + 2
         op_w = iw * 0.24
-        self._add_btn(c, ix0, y, ix0 + op_w, y + rh,
-                      "Copy P%d ->" % (p + 1) if self.pad_tool_op == 0 else "Swap P%d <-> " % (p + 1),
+        grid_h = rh * 2 + 6
+        self._add_btn(c, ix0, y, ix0 + op_w, y + grid_h,
+                      "Copy\nP%d ->" % (p + 1) if self.pad_tool_op == 0 else "Swap\nP%d <->" % (p + 1),
                       "#1c3d47" if self.pad_tool_op == 0 else "#4a2c14",
                       "#66d9e8" if self.pad_tool_op == 0 else "#ffa94d",
-                      fam, fsmall, "pad_tool_op_toggle", None,
+                      fam, fs, "pad_tool_op_toggle", None,
                       outline="#66d9e8" if self.pad_tool_op == 0 else "#ffa94d")
-        gx0 = ix0 + op_w + 6
-        gw16 = max(80.0, ix1 - gx0)
-        pw16 = gw16 / 16.0
+        gx0 = ix0 + op_w + 8
+        gw8 = max(80.0, ix1 - gx0)
+        pw8 = gw8 / 8.0
         for dst in range(EP_PADS):
-            bx0 = gx0 + dst * pw16
-            bx1 = bx0 + pw16 - 2
+            col8 = dst % 8
+            row2 = dst // 8
+            bx0 = gx0 + col8 * pw8
+            bx1 = bx0 + pw8 - 3
+            by0 = y + row2 * (rh + 6)
+            by1 = by0 + rh
             is_self = (dst == p)
             bg = pad_col if is_self else "#222634"
             fg = "#000000" if is_self else "#e0e4f0"
-            self._add_btn(c, bx0, y, bx1, y + rh, str(dst + 1), bg, fg, fam, max(6, fsmall - 1),
+            self._add_btn(c, bx0, by0, bx1, by1, str(dst + 1), bg, fg, fam, fsmall,
                           "pad_copy_swap_dst", (p, dst), outline=pad_col if is_self else "#3a3f50")
 
     def _draw_slicer_popup(self, c, w, h, top_h, fam, fs):
@@ -3955,13 +3899,13 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                 dmi = self.slicer_drag_mi
                 dpct = self.slicer_points[dmi]
                 if dmi == 0:
-                    btxt = "Start %.1f%%" % dpct
+                    btxt = "Start %.2f%%" % dpct
                 elif dmi == npts - 1:
-                    btxt = "End %.1f%%" % dpct
+                    btxt = "End %.2f%%" % dpct
                 else:
-                    btxt = "S%d %.1f%%" % (dmi + 1, dpct)
-                bx = max(ix0 + 48, min(ix1 - 48, _pct_to_x(dpct)))
-                c.create_rectangle(bx - 42, wy1 - 22, bx + 42, wy1 - 4, fill="#1a2232", outline="#74c0fc", width=1)
+                    btxt = "S%d %.2f%%" % (dmi + 1, dpct)
+                bx = max(ix0 + 52, min(ix1 - 52, _pct_to_x(dpct)))
+                c.create_rectangle(bx - 46, wy1 - 22, bx + 46, wy1 - 4, fill="#1a2232", outline="#74c0fc", width=1)
                 c.create_text(bx, wy1 - 13, text=btxt, fill="#ffffff", font=(fam, ftiny, "bold"))
             else:
                 c.create_text(ix1 - 6, wy1 - 4, anchor="se",
@@ -6359,18 +6303,18 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         cur_s = float(pinfo[4]) if pinfo else 0.0
         cur_e = float(pinfo[5]) if pinfo else 100.0
         if which == "start":
-            val = round(max(0.0, min(min(99.0, cur_e - 0.5), pct)), 1)
-            self._send_pad_range(p, val, cur_e)
-            self._zset("pad_start", val)
-            self._local_set_pad_field(p, 4, val)
-            return val
+            val = round(max(0.0, min(min(99.9, cur_e - 0.1), pct)), 2)
+            qs, _ = self._send_pad_range(p, val, cur_e)
+            self._zset("pad_start", qs)
+            self._local_set_pad_field(p, 4, qs)
+            return qs
         else:
-            val = round(max(max(1.0, cur_s + 0.5), min(100.0, pct)), 1)
-            self._send_pad_range(p, cur_s, val)
-            self._zset("pad_end_ctrl", val)
-            self._zset("pad_end", int(round(val)))
-            self._local_set_pad_field(p, 5, val)
-            return val
+            val = round(max(max(0.1, cur_s + 0.1), min(100.0, pct)), 2)
+            _, qe = self._send_pad_range(p, cur_s, val)
+            self._zset("pad_end_ctrl", qe)
+            self._zset("pad_end", int(round(qe)))
+            self._local_set_pad_field(p, 5, qe)
+            return qe
 
     def _cancel_wave_hold(self):
         if self._wave_hold_after is not None:
@@ -6725,7 +6669,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                     return
                 arg[8] = True
             ww = max(1.0, wx1 - wx0)
-            new_z = max(1.0, min(16.0, z0 * (2.0 ** (dy / 48.0))))
+            new_z = max(1.0, min(32.0, z0 * (2.0 ** (dy / 48.0))))
             cur_frac = max(0.0, min(1.0, (event.x - wx0) / ww))
             prev_z = self.slicer_zoom
             prev_v0 = self.slicer_view_start
@@ -7000,7 +6944,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                 self._cancel_wave_hold()
                 arg[8] = True
             ww = max(1.0, wx1 - wx0)
-            new_z = max(1.0, min(16.0, z0 * (2.0 ** (dy / 48.0))))
+            new_z = max(1.0, min(32.0, z0 * (2.0 ** (dy / 48.0))))
             cur_frac = max(0.0, min(1.0, (event.x - wx0) / ww))
             prev_z = self.wave_zoom
             prev_v0 = self.wave_view_start
@@ -7023,7 +6967,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             ww = max(1.0, wx1 - wx0)
             vspan = max(0.1, v1 - v0)
             pct = max(0.0, min(100.0, v0 + ((event.x - wx0) / ww) * vspan))
-            nv = round(min(99.0, pct), 1) if which == "start" else round(max(1.0, pct), 1)
+            nv = round(min(99.9, pct), 2) if which == "start" else round(max(0.1, pct), 2)
             if nv != last_v:
                 arg[6] = nv
                 self._apply_wave_trim(which, wx0, wx1, event.x, v0=v0, v1=v1, pad_idx=pad_i)
