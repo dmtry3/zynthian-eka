@@ -62,7 +62,7 @@ static const char* const face_names[NFACES] = {
   "trig", "threshold", "env_depth", "smooth"
 };
 static const float face_min[NFACES] = { 0, 0, 0, -100, 0, 0, 1, -100, 0, -60, -100, -100 };
-static const float face_max[NFACES] = { 6, 100, 100, 100, PX_NPATTERNS - 1, PX_NRATES - 1, PX_MAX_STEPS, 100, PX_NTRIGS - 1, 0, 100, 100 };
+static const float face_max[NFACES] = { 8, 100, 100, 100, PX_NPATTERNS - 1, PX_NRATES - 1, PX_MAX_STEPS, 100, PX_NTRIGS - 1, 0, 100, 100 };
 static const int   face_is_int[NFACES] = { 1, 0, 0, 0, 1, 1, 1, 0, 1, 0, 0, 0 };
 
 static const float slot_face_def[PX_SLOTS][NFACES] = {
@@ -93,6 +93,7 @@ enum {
   Q_XY_ON,
   Q_STORE_SCENE,
   Q_ENABLED,
+  Q_XY_MODE,
   NQ
 };
 
@@ -182,6 +183,7 @@ static int q_slot_idx(int s, int off) {
 
 static void q_name(int i, char* out, size_t n) {
   if (i == Q_ENABLED)     { snprintf(out, n, "lv2_enabled"); return; }
+  if (i == Q_XY_MODE)     { snprintf(out, n, "xy_mode");     return; }
   if (i == Q_LOW_DUCK)    { snprintf(out, n, "low_duck");    return; }
   if (i == Q_FREE_HZ)     { snprintf(out, n, "free_hz");     return; }
   if (i == Q_XY_X)        { snprintf(out, n, "xy_x");        return; }
@@ -202,7 +204,7 @@ static void q_name(int i, char* out, size_t n) {
 }
 
 static int q_is_int(int i) {
-  if (i == Q_ENABLED) return 1;
+  if (i == Q_ENABLED || i == Q_XY_MODE) return 1;
   if (i == Q_LOW_DUCK || i == Q_XY_ON || i == Q_STORE_SCENE) return 1;
   if (i == Q_FREE_HZ || i == Q_XY_X || i == Q_XY_Y) return 0;
   int k = i % Q_PER_SLOT;
@@ -215,6 +217,7 @@ static int q_is_int(int i) {
 static float q_clamp(int i, float v) {
   if (i == Q_ENABLED) return !isfinite(v) || v >= 0.5f;
   if (!isfinite(v)) v = 0.0f;
+  if (i == Q_XY_MODE) return clampf(roundf(v), 0.0f, 3.0f);
   if (i == Q_LOW_DUCK || i == Q_XY_ON) return v >= 0.5f ? 1.0f : 0.0f;
   if (i == Q_FREE_HZ)     return clampf(v, 0.25f, 32.0f);
   if (i == Q_XY_X || i == Q_XY_Y) return clampf(v, 0.0f, 100.0f);
@@ -226,7 +229,7 @@ static float q_clamp(int i, float v) {
     int f = k - Q_SLOT_FACE;
     float hi = face_max[f];
     if (f == F_MODE) {
-      static const float slot_mode_max[PX_SLOTS] = { 3.0f, 4.0f, 6.0f, 3.0f };
+      static const float slot_mode_max[PX_SLOTS] = { 6.0f, 6.0f, 8.0f, 6.0f };
       hi = slot_mode_max[s];
     }
     float c = clampf(v, face_min[f], hi);
@@ -268,6 +271,7 @@ static void q_defaults(Plugin* P) {
   P->q[Q_XY_ON] = 0.0f;
   P->q[Q_STORE_SCENE] = 0.0f;
   P->q[Q_ENABLED] = 1.0f;
+  P->q[Q_XY_MODE] = 0.0f;
   for (int sc = 0; sc < NSCENES; sc++) {
     memcpy(P->scenes[sc], P->q, sizeof(float) * NQ_SCENE);
   }
@@ -288,6 +292,7 @@ static void switch_scene(Plugin* P, int target) {
   memcpy(P->scenes[P->cur_scene], P->q, sizeof(float) * NQ_SCENE);
   P->cur_scene = target;
   memcpy(P->q, P->scenes[target], sizeof(float) * NQ_SCENE);
+  px_notify_scene_change(&P->fx);
   P->face_seen = 0;
   P->loads += 1.0f;
   P->report_next = 0;
@@ -345,6 +350,7 @@ static void apply_params(Plugin* P) {
   p->xy_x         = P->q[Q_XY_X] * 0.01f;
   p->xy_y         = P->q[Q_XY_Y] * 0.01f;
   p->xy_on        = P->q[Q_XY_ON] >= 0.5f;
+  p->xy_mode      = (int)P->q[Q_XY_MODE];
   p->bypass       = P->q[Q_ENABLED] < 0.5f;
 }
 

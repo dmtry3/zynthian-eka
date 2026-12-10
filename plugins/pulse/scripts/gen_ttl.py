@@ -82,8 +82,8 @@ CONTROLS = [
     ("low_split", "LowSplit", 0, 0, 500, 'lv2:scalePoint [ rdfs:label "Off" ; rdf:value 0 ] ;', "g_main"),
     ("scene", "Scene", 0, 0, 3, enum_props(SCENE_NAMES), "g_perform"),
     # 2. FX (selected slot)
-    ("mode", "Mode", 0, 0, 6,
-     'lv2:portProperty lv2:integer ;\n        rdfs:comment "Slot algorithm (Time: Curve/Chop/Stut/Stop; Drive: Tube/Fold/Hard/Crush/Combo; Filter: LP24/LP12/BP/HP/Morph/Notch/Phaser; Gate: Gate/Pan/Width/Gate+Pan)" ;', "g_fx"),
+    ("mode", "Mode", 0, 0, 8,
+     'lv2:portProperty lv2:integer ;\n        rdfs:comment "Slot algorithm (Time: Curve/Chop/Stut/Stop/Pitch/Rev/Comb; Drive: Tube/Fold/Hard/Crush/Combo/Rect/Ring; Filter: LP24/LP12/BP/HP/Morph/Notch/Phaser/Formant/HP24; Gate: Gate/Pan/Width/Gate+Pan/Haas/Trem/Duck)" ;', "g_fx"),
     ("param1", "Param 1", 0, 0, 100,
      'rdfs:comment "Slot main parameter (Time: Range; Drive: Drive %; Filter: Cutoff; Gate: Floor %)" ;', "g_fx"),
     ("param2", "Param 2", 50, 0, 100,
@@ -109,7 +109,7 @@ CONTROLS = [
 
 # Per-slot face values (order matches FX, Curve, Trigger pages).
 SLOT_FACES = [
-    ("mode", "Mode", "atom:Int", 0, 0, 6),
+    ("mode", "Mode", "atom:Int", 0, 0, 8),
     ("param1", "Param 1", "atom:Float", 0, 0, 100),
     ("param2", "Param 2", "atom:Float", 50, 0, 100),
     ("depth", "Depth %", "atom:Float", 100, -100, 100),
@@ -149,7 +149,7 @@ for s in range(SLOTS):
 for s in range(SLOTS):
     OUT_MONITORS.append(("steps%d" % (s + 1), "Slot %d steps" % (s + 1), SLOT_DEFAULTS[s][6], 1, MAX_STEPS))
 for s in range(SLOTS):
-    OUT_MONITORS.append(("mode%d" % (s + 1), "Slot %d mode" % (s + 1), SLOT_DEFAULTS[s][0], 0, 6))
+    OUT_MONITORS.append(("mode%d" % (s + 1), "Slot %d mode" % (s + 1), SLOT_DEFAULTS[s][0], 0, 8))
 for idx, (sym, name, _rng, _d, lo, hi) in enumerate(SLOT_FACES):
     OUT_MONITORS.append(("cur_" + sym, "Selected " + name, SLOT_DEFAULTS[3][idx], lo, hi))
 for k in range(MAX_STEPS):
@@ -174,6 +174,7 @@ def params():
     out.append(("xy_x", "XY Cutoff", "atom:Float", 50.0, 0.0, 100.0))
     out.append(("xy_y", "XY Depth", "atom:Float", 50.0, 0.0, 100.0))
     out.append(("xy_on", "XY Active", "atom:Int", 0, 0, 1))
+    out.append(("xy_mode", "XY Mode", "atom:Int", 0, 0, 3))
     out.append(("store_scene", "Store Scene", "atom:Int", 0, 0, 8))
     out.append(("lv2_enabled", "Enabled", "atom:Int", 1, 0, 1))
     return out
@@ -219,8 +220,8 @@ def main():
     a lv2:Plugin , lv2:ModulatorPlugin ;
     doap:name "Eka Pulse" ;
     doap:license <http://opensource.org/licenses/GPL-3.0> ;
-    lv2:minorVersion 0 ;
-    lv2:microVersion 1 ;
+    lv2:minorVersion 1 ;
+    lv2:microVersion 0 ;
     lv2:requiredFeature urid:map ;
     lv2:optionalFeature lv2:hardRTCapable ;
     lv2:extensionData state:interface ;

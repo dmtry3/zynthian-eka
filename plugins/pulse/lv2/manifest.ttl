@@ -156,3 +156,39 @@
     lv2:appliesTo <http://dmtry3.github.io/zynthian-eka/pulse> ;
     rdfs:label "Full 4-Slot" ;
     rdfs:seeAlso <presets.ttl> .
+
+<http://dmtry3.github.io/zynthian-eka/pulse#preset_25_vowel_arp>
+    a pset:Preset ;
+    lv2:appliesTo <http://dmtry3.github.io/zynthian-eka/pulse> ;
+    rdfs:label "25. Vowel Arp" ;
+    rdfs:seeAlso <presets.ttl> .
+
+<http://dmtry3.github.io/zynthian-eka/pulse#preset_26_octave_pitch>
+    a pset:Preset ;
+    lv2:appliesTo <http://dmtry3.github.io/zynthian-eka/pulse> ;
+    rdfs:label "26. Octave Pitch" ;
+    rdfs:seeAlso <presets.ttl> .
+
+<http://dmtry3.github.io/zynthian-eka/pulse#preset_27_metallic_comb>
+    a pset:Preset ;
+    lv2:appliesTo <http://dmtry3.github.io/zynthian-eka/pulse> ;
+    rdfs:label "27. Metallic Comb" ;
+    rdfs:seeAlso <presets.ttl> .
+
+<http://dmtry3.github.io/zynthian-eka/pulse#preset_28_reverse_dreams>
+    a pset:Preset ;
+    lv2:appliesTo <http://dmtry3.github.io/zynthian-eka/pulse> ;
+    rdfs:label "28. Reverse Dreams" ;
+    rdfs:seeAlso <presets.ttl> .
+
+<http://dmtry3.github.io/zynthian-eka/pulse#preset_29_octave_fuzz_pump>
+    a pset:Preset ;
+    lv2:appliesTo <http://dmtry3.github.io/zynthian-eka/pulse> ;
+    rdfs:label "29. Octave Fuzz Pump" ;
+    rdfs:seeAlso <presets.ttl> .
+
+<http://dmtry3.github.io/zynthian-eka/pulse#preset_30_acid_hp_sweep>
+    a pset:Preset ;
+    lv2:appliesTo <http://dmtry3.github.io/zynthian-eka/pulse> ;
+    rdfs:label "30. Acid HP Sweep" ;
+    rdfs:seeAlso <presets.ttl> .

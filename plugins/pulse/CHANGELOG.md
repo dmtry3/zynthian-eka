@@ -1,5 +1,17 @@
 # Changelog — Eka Pulse
 
+## 1.1.0 — 2026-12-10
+
+- **10 new slot modes (30 total):**
+  - `1: TIME`: `Pitch` (dual-tap Hann-windowed ±12 st rhythmic pitch shifter), `Reverse` (beat-synced reverse grain repeater), `Comb` (tuned Karplus/comb resonator).
+  - `2: DRIVE & CRUSH`: `Rectify` (octave-up rectifier fuzz), `RingMod` (stereo detuned ring modulator).
+  - `3: FILTER`: `Formant` (2-band `A→E→I→O→U` vowel filter), `HP 24` (24 dB/oct resonant HP with inter-stage saturation).
+  - `4: GATE & SPACE`: `Haas` (rhythmic stereo micro-delay widener), `Tremolo` (smooth stereo tremolo with `0..180°` L/R phase offset), `Duck` (log-taper sidechain ducker).
+- **Click-free DSP & sound quality:** fixed Live Pad release fade-out, added de-click crossfade to `Rpt 1/16` / `Rpt 1/8` pads and 1.5 ms envelope smoothing to `GateChop`, added anti-zipper smoothing to `Cutoff`, `Res`, `Drive`, `Tone`, `Low Split` (including Off↔On crossfade), `XY Pad` and `Gate+Pan`, added inter-stage saturation to `LP 24` / `HP 24`, and added seamless de-click crossfade on Scene `A–D` switches.
+- **CPU optimization for Raspberry Pi 5:** hoisted block-invariant `powf`/`expf` math out of the sample loop, shared stereo filter trig between L/R, and skipped shape curve evaluation on bypassed slots.
+- **Perform & Steps widget upgrades:** 4 XY Pad modes (`LP`, `HP`, `Crsh`, `Comb`) + `Hold` latch toggle, safe pad release on `<Unmap>`, fast-swipe step interpolation, single-level `Undo` button, and fixed `Rnd` (now includes `3x` triplets and valid `TIME: Chop` actions).
+- **6 new factory presets (30 total)** showcasing the new modes.
+
 ## 1.0.1 — 2026-11-23
 
 - Made step-shape buttons taller on the `Steps` tab for easier touch control.

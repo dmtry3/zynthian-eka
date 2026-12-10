@@ -27,62 +27,69 @@ NCOLS = 64               # input level silhouette columns
 CURVE_PTS = 96           # smooth curve samples across the loop
 
 SLOT_INFO = [
-    ("1 TIME",   "#4dabf7", ["Curve", "Chop", "Stut", "Stop"]),
-    ("2 DRIVE",  "#ffa94d", ["Tube", "Fold", "Hard", "Crush", "Combo"]),
-    ("3 FILTER", "#63e6be", ["LP24", "LP12", "BP", "HP", "Morph", "Notch", "Phase"]),
-    ("4 GATE",   "#b197fc", ["Gate", "Pan", "Width", "GtPan"]),
+    ("1 TIME",   "#4dabf7", ["Curve", "Chop", "Stut", "Stop", "Pitch", "Rev", "Comb"]),
+    ("2 DRIVE",  "#ffa94d", ["Tube", "Fold", "Hard", "Crush", "Combo", "Rect", "Ring"]),
+    ("3 FILTER", "#63e6be", ["LP24", "LP12", "BP", "HP", "Morph", "Notch", "Phase", "Vowel", "HP24"]),
+    ("4 GATE",   "#b197fc", ["Gate", "Pan", "Width", "GtPan", "Haas", "Trem", "Duck"]),
 ]
 
 # Dynamic encoder labels (kept short <=8 chars so Zynthian renders all knob titles at the same font size)
 SLOT_META = [
     {
         "mode_name": "Mode",
-        "modes": ["Curve", "Chop", "Stutter", "TapeStop"],
+        "modes": ["Curve", "Chop", "Stutter", "TapeStop", "Pitch", "Reverse", "Comb"],
         "p1": "Range",
         "p2": "Window",
         "help": [
-            "Mode: Curve (TimeShaper) | Chop | Stutter | TapeStop",
-            "Param 1 (Range): buffer depth 1/8..1 bar (TapeStop brake time)",
-            "Param 2 (Window): jump de-click crossfade (2..10 ms)",
+            "Mode: Curve | Chop | Stutter | TapeStop | Pitch | Reverse | Comb",
+            "Param 1 (Range): depth/brake/grain/slice or Comb pitch (40..600 Hz)",
+            "Param 2 (Window): jump crossfade (2..10 ms) or Comb feedback",
             "Chop: 0%=THRU, 1-25=1/8, 26-50=1/16, 51-75=1/2x, 76-90=REV, 91+=STOP",
         ],
     },
     {
         "mode_name": "Mode",
-        "modes": ["Tube", "Fold", "Hard", "Crush", "Combo"],
+        "modes": ["Tube", "Fold", "Hard", "Crush", "Combo", "Rectify", "RingMod"],
         "p1": "Drive",
         "p2": "Tone",
         "help": [
-            "Mode: Tube (warm) | Fold (ADAA) | Hard (fuzz) | Crush | Combo",
-            "Param 1 (Drive): saturation / degradation intensity",
-            "Param 2 (Tone): brightness (Tube/Fold/Hard) or bit/SR (Crush)",
-            "Depth: step curve modulation of drive amount",
+            "Mode: Tube | Fold | Hard | Crush | Combo | Rectify | RingMod",
+            "Param 1 (Drive): saturation / degradation / RingMod carrier freq",
+            "Param 2 (Tone): brightness, bit/SR crush, or RingMod stereo detune",
+            "Depth: step curve modulation of drive / carrier intensity",
         ],
     },
     {
         "mode_name": "Mode",
-        "modes": ["LP 24", "LP 12", "BP", "HP", "Morph", "Notch", "Phaser"],
+        "modes": ["LP 24", "LP 12", "BP", "HP", "Morph", "Notch", "Phaser", "Formant", "HP 24"],
         "p1": "Cutoff",
         "p2": "Res",
         "help": [
-            "Mode: LP24 | LP12 | BP | HP | Morph (LP-BP-HP) | Notch | Phaser",
-            "Param 1 (Cutoff): base cutoff frequency (40 Hz .. 18 kHz)",
-            "Param 2 (Res): SVF resonance or Phaser feedback",
-            "Depth: cutoff sweep from step curve (+ up / - down, +-3.5 oct)",
+            "Mode: LP24 | LP12 | BP | HP | Morph | Notch | Phaser | Formant | HP24",
+            "Param 1 (Cutoff): base cutoff (40 Hz..18 kHz) or Formant shift",
+            "Param 2 (Res): SVF resonance, Phaser feedback, or Formant sharpness",
+            "Depth: cutoff / vowel sweep from step curve (+ up / - down)",
         ],
     },
     {
         "mode_name": "Mode",
-        "modes": ["Gate", "Pan", "Width", "Gate+Pan"],
+        "modes": ["Gate", "Pan", "Width", "Gate+Pan", "Haas", "Tremolo", "Duck"],
         "p1": "Floor",
         "p2": "Width",
         "help": [
-            "Mode: Gate (chopper) | Pan (auto-pan) | Width (M/S) | Gate+Pan",
-            "Param 1 (Floor): minimum level when gate is closed",
-            "Param 2 (Width): stereo pan / M/S width",
-            "Depth: + opens on curve, - ducks (sidechain); Smooth<0 = Punch",
+            "Mode: Gate | Pan | Width | Gate+Pan | Haas | Tremolo | Duck",
+            "Param 1 (Floor): minimum level when closed / dry Haas balance",
+            "Param 2 (Width): pan/M-S width, Haas delay, or Tremolo L/R phase",
+            "Depth: + opens / - ducks; Smooth<0 = Punch; Duck = log sidechain",
         ],
     },
+]
+
+XY_MODES = [
+    ("LP",   "X:Cut  Y:Res"),
+    ("HP",   "X:Cut  Y:Res"),
+    ("Crsh", "X:Cut  Y:Bit"),
+    ("Comb", "X:Hz   Y:FB"),
 ]
 
 SHAPE_LABELS = ["_", "\\", "/", "/\\", "2x", "3x"]
@@ -191,13 +198,23 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
         self.pad_boxes = []               # [(x0, y0, x1, y1, pad_id)] * 9
         self.pad_rect_items = []
         self.xy_box = None
+        self.xy_mode_box = None
+        self.xy_hold_box = None
+        self.xy_mode_bg = None
+        self.xy_mode_txt = None
+        self.xy_hold_bg = None
+        self.xy_hold_txt = None
+        self.xy_sub_item = None
         self.xy_dot_item = None
         self.xy_hline = None
         self.xy_vline = None
         self.xy_txt_item = None
+        self.xy_latch = False
         self.active_pad = 0               # currently held pad on touchscreen (1..9)
         self.saved_mix = None             # mix value saved while holding Bypass pad
         self.dragging_xy = False
+        self._drag_prev_step = None       # (k, lvl) for swipe interpolation
+        self.step_undo = {}               # slot -> (lvls, shps) single-level undo
         self.last_group = None
         self.flow_xover_box = None
         self.flow_duck_box = None
@@ -292,8 +309,12 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
             self._configure(item, **options)
         return item
 
-    def _release_performance(self):
-        if self.dragging_xy:
+    def _release_performance(self, keep_xy_latch=False):
+        if not keep_xy_latch:
+            if self.dragging_xy or self.xy_latch:
+                self._zset("xy_on", 0)
+            self.xy_latch = False
+        elif self.dragging_xy and not self.xy_latch:
             self._zset("xy_on", 0)
         if self.active_pad == 9:
             if self.saved_mix is not None and self._zval("mix") == 0:
@@ -304,6 +325,7 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
         self.saved_mix = None
         self.dragging_xy = False
         self.dragging_steps = False
+        self._drag_prev_step = None
         self.dragging_flow = None
         self.press = None
 
@@ -753,22 +775,31 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
                 c.create_text((bx0 + bx1) / 2, (by0 + by1) / 2, text=lbl, fill="#ffffff", font=f_pad, tags="perf")
                 self.pad_rect_items.append((rid, pid, col))
 
-            # XY Pad
+            # XY Pad (with mode badge + Hold latch toggle in header)
             xx0, xy0, xx1, xy1 = xy_r
             self.xy_box = xy_r
             xy_w = xx1 - xx0
             c.create_rectangle(xx0, xy0, xx1, xy1, fill=BG_AREA, outline="#4dabf7", width=2, tags="perf")
-            c.create_line((xx0 + xx1) / 2, xy0 + 2, (xx0 + xx1) / 2, xy1 - 2, fill=GRID_COLOR, tags="perf")
-            c.create_line(xx0 + 2, (xy0 + xy1) / 2, xx1 - 2, (xy0 + xy1) / 2, fill=GRID_COLOR, tags="perf")
-            f_xy_t = self._fit_font("XY PAD", xy_w, 18, max_pt=10, bold=True)
-            f_xy_s = self._fit_font("X:Cut  Y:Depth", xy_w, 16, max_pt=9)
-            c.create_text((xx0 + xx1) / 2, xy0 + 10, text="XY PAD", fill="#74c0fc", font=f_xy_t, tags="perf")
-            c.create_text((xx0 + xx1) / 2, xy1 - 9, text="X:Cut  Y:Depth", fill="#7a828e", font=f_xy_s, tags="perf")
+            c.create_line((xx0 + xx1) / 2, xy0 + 24, (xx0 + xx1) / 2, xy1 - 16, fill=GRID_COLOR, tags="perf")
+            c.create_line(xx0 + 2, (xy0 + 24 + xy1 - 16) / 2, xx1 - 2, (xy0 + 24 + xy1 - 16) / 2, fill=GRID_COLOR, tags="perf")
+            btn_w = max(34, int((xy_w - 10) * 0.46))
+            btn_h = 20
+            self.xy_mode_box = (xx0 + 3, xy0 + 3, xx0 + 3 + btn_w, xy0 + 3 + btn_h)
+            self.xy_hold_box = (xx1 - 3 - btn_w, xy0 + 3, xx1 - 3, xy0 + 3 + btn_h)
+            f_xy_b = self._fit_font("Comb", btn_w, btn_h, max_pt=9, min_pt=7, bold=True)
+            f_xy_s = self._fit_font("X:Cut  Y:Res", xy_w, 16, max_pt=9, min_pt=7)
+            mb = self.xy_mode_box
+            hb = self.xy_hold_box
+            self.xy_mode_bg = c.create_rectangle(mb[0], mb[1], mb[2], mb[3], fill="#243447", outline="#4dabf7", width=1, tags="perf")
+            self.xy_mode_txt = c.create_text((mb[0] + mb[2]) / 2, (mb[1] + mb[3]) / 2, text="LP", fill="#74c0fc", font=f_xy_b, tags="perf")
+            self.xy_hold_bg = c.create_rectangle(hb[0], hb[1], hb[2], hb[3], fill=BG_CARD, outline=DIM, width=1, tags="perf")
+            self.xy_hold_txt = c.create_text((hb[0] + hb[2]) / 2, (hb[1] + hb[3]) / 2, text="Hold", fill="#cfd6e0", font=f_xy_b, tags="perf")
+            self.xy_sub_item = c.create_text((xx0 + xx1) / 2, xy1 - 9, text="X:Cut  Y:Res", fill="#7a828e", font=f_xy_s, tags="perf")
             self.xy_hline = c.create_line(xx0 + 2, (xy0 + xy1) / 2, xx1 - 2, (xy0 + xy1) / 2, fill="#4dabf7", dash=(2, 2), tags="perf")
-            self.xy_vline = c.create_line((xx0 + xx1) / 2, xy0 + 2, (xx0 + xx1) / 2, xy1 - 2, fill="#4dabf7", dash=(2, 2), tags="perf")
+            self.xy_vline = c.create_line((xx0 + xx1) / 2, xy0 + 24, (xx0 + xx1) / 2, xy1 - 16, fill="#4dabf7", dash=(2, 2), tags="perf")
             cx, cy = (xx0 + xx1) / 2, (xy0 + xy1) / 2
             self.xy_dot_item = c.create_oval(cx - 8, cy - 8, cx + 8, cy + 8, fill="#4dabf7", outline="#ffffff", width=2, tags="perf")
-            self.xy_txt_item = c.create_text(xx0 + 6, xy0 + 22, anchor="nw", text="", fill="#cfd6e0", font=f_xy_s, tags="perf")
+            self.xy_txt_item = c.create_text(xx0 + 6, xy0 + 26, anchor="nw", text="", fill="#cfd6e0", font=f_xy_s, tags="perf")
         elif self.view == 3:
             self.help_slot = None
 
@@ -896,7 +927,8 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
     def _draw_bottom_bar(self):
         scene = min(max(int(round(self._mon("cur_scene", self._zval("scene", 0)))), 0), 3)
         smask = self._scene_mask()
-        sig = (self.view, scene, smask, self.store_armed)
+        has_undo = self._slot() in self.step_undo
+        sig = (self.view, scene, smask, self.store_armed, has_undo)
         if self.bottom_view == sig:
             return
         self.bottom_view = sig
@@ -912,21 +944,22 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
         avail = max(x1 - x0, 200)
         bh = max(y1 - y0, 24)
 
-        # Left side: Steps editing actions (Rnd, <, >, Inv) — sized for easy finger tap
+        # Left side: Steps editing actions (Rnd, <, >, Inv, Undo) — sized for easy finger tap
         cur_x = x0
-        gap = 4
+        gap = 3
         if self.view == 0:
-            act_budget = int(avail * 0.43)
-            act_weights = (("rnd", "Rnd", 1.15), ("shl", "<", 0.85), ("shr", ">", 0.85), ("inv", "Inv", 1.15))
+            act_budget = int(avail * 0.47)
+            act_weights = (("rnd", "Rnd", 1.05), ("shl", "<", 0.75), ("shr", ">", 0.75), ("inv", "Inv", 1.0), ("undo", "Undo", 1.15))
             w_sum = sum(w for _, _, w in act_weights)
-            usable = max(act_budget - gap * len(act_weights), 104)
+            usable = max(act_budget - gap * len(act_weights), 120)
             for key, label, wt in act_weights:
-                w_btn = max(28, int(usable * wt / w_sum))
+                w_btn = max(24, int(usable * wt / w_sum))
                 bx0, bx1 = cur_x, cur_x + w_btn
                 self.action_boxes[key] = (bx0, y0, bx1, y1)
-                f_act = self._fit_font(label, w_btn, bh, max_pt=13, min_pt=8, bold=True)
-                self._layer_item("bottom", "rectangle", bx0, y0, bx1, y1, fill=BG_CARD, outline=DIM, width=1, tags="bottom")
-                self._layer_item("bottom", "text", (bx0 + bx1) / 2, (y0 + y1) / 2, text=label, fill="#e0e6ef", font=f_act, tags="bottom")
+                f_act = self._fit_font(label, w_btn, bh, max_pt=12, min_pt=7, bold=True)
+                is_dim = (key == "undo" and not has_undo)
+                self._layer_item("bottom", "rectangle", bx0, y0, bx1, y1, fill="#16181c" if is_dim else BG_CARD, outline="#2f343c" if is_dim else DIM, width=1, tags="bottom")
+                self._layer_item("bottom", "text", (bx0 + bx1) / 2, (y0 + y1) / 2, text=label, fill="#505660" if is_dim else "#e0e6ef", font=f_act, tags="bottom")
                 cur_x = bx1 + gap
 
         # Right side: Scene strip A | B | C | D + Store (large touch targets)
@@ -1252,24 +1285,47 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
         xx0, xy0, xx1, xy1 = self.xy_box
         xv = min(max(self._zval("xy_x", 50.0), 0.0), 100.0) * 0.01
         yv = min(max(self._zval("xy_y", 50.0), 0.0), 100.0) * 0.01
-        xy_on = self.dragging_xy or (self._zval("xy_on", 0.0) >= 0.5)
+        xy_mode = min(max(int(round(self._zval("xy_mode", 0))), 0), len(XY_MODES) - 1)
+        xy_on = self.dragging_xy or self.xy_latch or (self._zval("xy_on", 0.0) >= 0.5)
         cx = xx0 + 8 + xv * max(xx1 - xx0 - 16, 10)
-        cy = xy1 - 18 - yv * max(xy1 - xy0 - 38, 10)
+        cy = xy1 - 18 - yv * max(xy1 - xy0 - 44, 10)
         self._coords(self.xy_hline, xx0 + 2, cy, xx1 - 2, cy)
-        self._coords(self.xy_vline, cx, xy0 + 18, cx, xy1 - 16)
+        self._coords(self.xy_vline, cx, xy0 + 24, cx, xy1 - 16)
         r = 10 if xy_on else 7
         self._coords(self.xy_dot_item, cx - r, cy - r, cx + r, cy + r)
         self._configure(self.xy_dot_item, fill="#ffd43b" if xy_on else "#4dabf7")
+        m_lbl, m_sub = XY_MODES[xy_mode]
+        if self.xy_mode_txt:
+            self._configure(self.xy_mode_txt, text=m_lbl)
+        if self.xy_sub_item:
+            self._configure(self.xy_sub_item, text=m_sub)
+        if self.xy_hold_bg and self.xy_hold_txt:
+            self._configure(self.xy_hold_bg, fill="#ffa94d" if self.xy_latch else BG_CARD, outline="#ffa94d" if self.xy_latch else DIM)
+            self._configure(self.xy_hold_txt, fill="#000000" if self.xy_latch else "#cfd6e0")
         if self.xy_txt_item:
-            hz = int(round(80.0 * (200.0 ** xv)))
-            self._configure(self.xy_txt_item, text="%d Hz  %d%%" % (hz, int(round(yv * 100))) if xy_on else "")
+            if xy_on:
+                if xy_mode == 0:
+                    hz = int(round(80.0 * (200.0 ** xv)))
+                    txt = "%d Hz  %d%%" % (hz, int(round(yv * 100)))
+                elif xy_mode == 1:
+                    hz = int(round(40.0 * (200.0 ** xv)))
+                    txt = "%d Hz  %d%%" % (hz, int(round(yv * 100)))
+                elif xy_mode == 2:
+                    hz = int(round(120.0 * (130.0 ** xv)))
+                    txt = "%d Hz  %db" % (hz, int(round(16 - 12 * yv)))
+                else:
+                    hz = int(round(60.0 * (20.0 ** xv)))
+                    txt = "%d Hz  %d%%" % (hz, int(round(yv * 100)))
+                self._configure(self.xy_txt_item, text=txt)
+            else:
+                self._configure(self.xy_txt_item, text="")
 
     def _apply_xy_drag(self, x, y):
         if not self.xy_box:
             return
         xx0, xy0, xx1, xy1 = self.xy_box
         xv = min(max((x - (xx0 + 8)) / max(xx1 - xx0 - 16, 1.0), 0.0), 1.0)
-        yv = min(max(((xy1 - 18) - y) / max(xy1 - xy0 - 38, 1.0), 0.0), 1.0)
+        yv = min(max(((xy1 - 18) - y) / max(xy1 - xy0 - 44, 1.0), 0.0), 1.0)
         self._zset("xy_x", round(xv * 100.0, 1))
         self._zset("xy_y", round(yv * 100.0, 1))
         self._zset("xy_on", 1)
@@ -1293,6 +1349,12 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
                 self._zset("s%d_lvl%d" % (sel, k + 1), self._mon("cur_lvl%d" % (k + 1), 100.0))
                 self._zset("s%d_shp%d" % (sel, k + 1), int(round(self._mon("cur_shp%d" % (k + 1), 1))))
 
+    def _save_step_undo(self, sel, nst):
+        lvls = [self._zval("s%d_lvl%d" % (sel, k + 1), 100.0) for k in range(nst)]
+        shps = [int(round(self._zval("s%d_shp%d" % (sel, k + 1), 1))) for k in range(nst)]
+        self.step_undo[sel] = (lvls, shps)
+        self.bottom_view = None
+
     def _apply_step_touch(self, x, y):
         if self.view != 0:
             return
@@ -1308,7 +1370,20 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
         k = min(max(k, 0), nst - 1)
         lvl = round(min(max((y1 - y) / h, 0.0), 1.0) * 100.0)
         self.local_steps_until = time.monotonic() + 0.25
-        self._zset("s%d_lvl%d" % (sel, k + 1), float(lvl), force=True)
+        if self._drag_prev_step is not None:
+            pk, plvl = self._drag_prev_step
+            if pk != k:
+                step_dir = 1 if k > pk else -1
+                span = abs(k - pk)
+                for m in range(1, span + 1):
+                    idx = pk + m * step_dir
+                    val = round(plvl + (lvl - plvl) * (m / float(span)))
+                    self._zset("s%d_lvl%d" % (sel, idx + 1), float(val), force=True)
+            else:
+                self._zset("s%d_lvl%d" % (sel, k + 1), float(lvl), force=True)
+        else:
+            self._zset("s%d_lvl%d" % (sel, k + 1), float(lvl), force=True)
+        self._drag_prev_step = (k, lvl)
         self.steps_view = None
         self.next_curve = 0.0
         self._draw_steps_view()
@@ -1317,12 +1392,36 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
         sel = self._slot()
         nst = self._slot_steps(sel)
         self._snapshot_monitors_to_local(sel, nst)
+        if key == "undo":
+            snap = self.step_undo.pop(sel, None)
+            if not snap:
+                return
+            lvls, shps = snap
+            n_apply = min(nst, len(lvls))
+            self.local_steps_until = time.monotonic() + 0.25
+            for k in range(n_apply):
+                self._zset("s%d_lvl%d" % (sel, k + 1), float(lvls[k]), force=True)
+                self._zset("s%d_shp%d" % (sel, k + 1), int(shps[k]), force=True)
+            self.bottom_view = None
+            self.steps_view = None
+            self.next_curve = 0.0
+            self._draw_bottom_bar()
+            self._draw_steps_view()
+            return
+        self._save_step_undo(sel, nst)
         lvls = [self._zval("s%d_lvl%d" % (sel, k + 1), 100.0) for k in range(nst)]
         shps = [int(round(self._zval("s%d_shp%d" % (sel, k + 1), 1))) for k in range(nst)]
+        is_chop = (sel == 1 and self._slot_mode(1) == 1)
         if key == "rnd":
-            for k in range(nst):
-                lvls[k] = float(random.choice([0, 0, 40, 70, 100, 100]))
-                shps[k] = random.randint(0, 4)
+            if is_chop:
+                chop_lvls = [0.0, 0.0, 15.0, 40.0, 65.0, 82.0, 96.0]
+                for k in range(nst):
+                    lvls[k] = random.choice(chop_lvls)
+                    shps[k] = 0
+            else:
+                for k in range(nst):
+                    lvls[k] = float(random.choice([0, 0, 40, 70, 100, 100]))
+                    shps[k] = random.randint(0, 5)
         elif key == "shl" and nst > 1:
             lvls = lvls[1:] + lvls[:1]
             shps = shps[1:] + shps[:1]
@@ -1337,6 +1436,7 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
             self._zset("s%d_shp%d" % (sel, k + 1), int(shps[k]), force=True)
         self.steps_view = None
         self.next_curve = 0.0
+        self._draw_bottom_bar()
         self._draw_steps_view()
 
     def _on_press(self, event):
@@ -1380,10 +1480,22 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
                 return
             x0, y0, x1, y1, _sy0, _sy1 = self._steps_rect()
             if x0 <= x <= x1 and y0 <= y <= y1:
+                sel = self._slot()
+                nst = self._slot_steps(sel)
+                self._snapshot_monitors_to_local(sel, nst)
+                self._save_step_undo(sel, nst)
+                self._draw_bottom_bar()
+                self._drag_prev_step = None
                 self.dragging_steps = True
                 self._apply_step_touch(x, y)
                 return
         elif self.view == 1:
+            if self._hit_box(self.xy_mode_box, x, y):
+                self.press = ("xy_mode", 0, now, x, y)
+                return
+            if self._hit_box(self.xy_hold_box, x, y):
+                self.press = ("xy_hold", 0, now, x, y)
+                return
             idx = self._hit(self.pad_boxes, x, y)
             if idx >= 0:
                 pid = self.pad_boxes[idx][4]
@@ -1442,10 +1554,7 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
 
     def _on_unmap(self, event=None):
         self._pending_drag = None
-        self.dragging_steps = False
-        self.dragging_flow = None
-        self.dragging_xy = False
-        self.press = None
+        self._release_performance(keep_xy_latch=True)
 
     def _on_release(self, event):
         if not self.shown or not self.zyngui_control.shown:
@@ -1456,12 +1565,13 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
             self._apply_drag(px, py)
         if self.dragging_steps:
             self.dragging_steps = False
+            self._drag_prev_step = None
             return
         if self.dragging_flow:
             self.dragging_flow = None
             return
         if self.dragging_xy or self.active_pad:
-            self._release_performance()
+            self._release_performance(keep_xy_latch=True)
             self._draw_perform_view()
             return
         if not self.press:
@@ -1510,6 +1620,15 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
             self.bottom_view = None
             self.steps_view = None
             self.refresh_gui(sample_telemetry=False)
+        elif kind == "xy_mode":
+            cur_m = int(round(self._zval("xy_mode", 0)))
+            nxt_m = (cur_m + 1) % len(XY_MODES)
+            self._zset("xy_mode", nxt_m, force=True)
+            self._draw_perform_view()
+        elif kind == "xy_hold":
+            self.xy_latch = not self.xy_latch
+            self._zset("xy_on", 1 if self.xy_latch else 0, force=True)
+            self._draw_perform_view()
         elif kind == "action":
             self._run_action(arg)
         elif kind == "duck":
@@ -1523,6 +1642,7 @@ class zynthian_widget_eka_pulse(zynthian_widget_base.zynthian_widget_base):
             sel = self._slot()
             nst = self._slot_steps(sel)
             self._snapshot_monitors_to_local(sel, nst)
+            self._save_step_undo(sel, nst)
             self.local_steps_until = time.monotonic() + 0.25
             if sel == 1 and self._slot_mode(1) == 1:
                 lsym = "s1_lvl%d" % (arg + 1)

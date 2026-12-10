@@ -41,7 +41,10 @@ enum {
   PX_TIME_CURVE = 0,
   PX_TIME_CHOP = 1,
   PX_TIME_STUTTER = 2,
-  PX_TIME_TAPESTOP = 3
+  PX_TIME_TAPESTOP = 3,
+  PX_TIME_PITCH = 4,
+  PX_TIME_REVERSE = 5,
+  PX_TIME_COMB = 6
 };
 
 enum {
@@ -49,7 +52,9 @@ enum {
   PX_DRV_FOLD = 1,
   PX_DRV_HARD = 2,
   PX_DRV_CRUSH = 3,
-  PX_DRV_COMBO = 4
+  PX_DRV_COMBO = 4,
+  PX_DRV_RECTIFY = 5,
+  PX_DRV_RINGMOD = 6
 };
 
 enum {
@@ -59,14 +64,26 @@ enum {
   PX_FLT_HP = 3,
   PX_FLT_MORPH = 4,
   PX_FLT_NOTCH = 5,
-  PX_FLT_PHASER = 6
+  PX_FLT_PHASER = 6,
+  PX_FLT_FORMANT = 7,
+  PX_FLT_HP24 = 8
 };
 
 enum {
   PX_GATE_GATE = 0,
   PX_GATE_PAN = 1,
   PX_GATE_WIDTH = 2,
-  PX_GATE_GATEPAN = 3
+  PX_GATE_GATEPAN = 3,
+  PX_GATE_HAAS = 4,
+  PX_GATE_TREMOLO = 5,
+  PX_GATE_DUCK = 6
+};
+
+enum {
+  PX_XY_LP = 0,
+  PX_XY_HP = 1,
+  PX_XY_CRUSH = 2,
+  PX_XY_COMB = 3
 };
 
 typedef struct {
@@ -114,9 +131,10 @@ typedef struct {
   float free_hz;                 /* 0.25..32.0 steps/sec when step_rate == Free */
   float output_db;               /* -24..+6 */
   int   live_pad;                /* PX_PAD_* (0..8) */
-  float xy_x;                    /* 0..1 (Cutoff) */
-  float xy_y;                    /* 0..1 (Depth / Res) */
+  float xy_x;                    /* 0..1 (Cutoff / Pitch) */
+  float xy_y;                    /* 0..1 (Depth / Res / FB) */
   int   xy_on;                   /* 0..1 */
+  int   xy_mode;                 /* PX_XY_* (0..3) */
   int   bypass;                  /* output-only bypass; transport and effects keep running */
 } PxParams;
 
@@ -160,6 +178,8 @@ typedef struct {
   int         time_prev_act;     /* previous Chop/Stutter action */
   double      time_tape_delay;   /* accumulated delay in TapeStop mode */
   float       time_motor_speed;  /* smoothed motor speed (0..1) in TapeStop mode */
+  double      time_pitch_ph;     /* 0..1 dual-tap pitch shifter phase */
+  float       time_comb_fb[2];   /* damped comb resonator feedback state */
   /* Low Split LR4 crossover (2 channels x 2 cascaded Butterworth stages) */
   PxSvf       xover_lp[2][2];
   PxSvf       xover_hp[2][2];
@@ -168,21 +188,53 @@ typedef struct {
   float       drv_tone[2];
   float       drv_fold_x1[2];
   float       crush_phase[2], crush_hold[2];
+  double      ring_phase[2];
   /* Slot 3: Filter & Phaser state */
   PxSvf       flt_svf[2][2];
+  PxSvf       formant_svf[2][2];
   float       phaser_ap[2][4];
   float       phaser_fb[2];
+  /* Slot 4: Gate & Space (Haas micro-delay + smooth pan) */
+  float*      haas_buf;          /* interleaved stereo 2048 frames, allocated in px_init */
+  uint32_t    haas_mask;
+  uint32_t    haas_w;
+  float       gate_pan_cur;
+  double      trem_phase;
   /* Live Performance Pads & XY Pad state */
   int         pad_prev;
+  int         pad_active;        /* last non-OFF pad, kept active while pad_gain fades out */
   double      pad_anchor;
   double      pad_rpos;
+  double      pad_xfade_pos;
+  int         pad_xfade_rem;
+  int         pad_xfade_len;
   double      pad_tape_delay;
   double      pad_phase;         /* 0..1 sweep/chop phase while pad held */
-  float       pad_gain;          /* smooth 5 ms pad crossfade */
+  float       pad_chop_env;      /* smoothed GateChop envelope */
+  float       pad_gain;          /* smooth 7 ms pad crossfade */
   PxSvf       pad_svf[2];
   float       pad_crush_ph[2], pad_crush_hold[2];
-  float       xy_gain;           /* smooth 10 ms XY crossfade */
+  float       xy_gain;           /* smooth XY crossfade */
+  float       xy_x_cur;
+  float       xy_y_cur;
   PxSvf       xy_svf[2];
+  float       xy_crush_ph[2], xy_crush_hold[2];
+  float       xy_comb_fb[2];
+  /* Smoothed anti-zipper parameters */
+  int         smooth_ready;
+  float       xover_fc_cur;
+  float       xover_mix_cur;
+  float       drv_base_cur;
+  float       drv_p2_cur;
+  float       flt_cut_cur;
+  float       flt_res_cur;
+  /* Seamless scene switch de-click */
+  int         scene_xfade_rem;
+  int         scene_xfade_len;
+  float       scene_hold_l;
+  float       scene_hold_r;
+  float       last_wet_l;
+  float       last_wet_r;
   /* Master meters & limiter */
   float       in_peak;
   float       out_peak;
@@ -205,6 +257,7 @@ void  px_reset(PulseFx* x);
 void  px_free(PulseFx* x);
 void  px_set_transport(PulseFx* x, float bpm, int rolling, int has_pos, double beats, int bpb);
 void  px_midi_trigger(PulseFx* x);
+void  px_notify_scene_change(PulseFx* x);
 void  px_process(PulseFx* x, const PxParams* p,
                  const float* in_l, const float* in_r,
                  float* out_l, float* out_r, uint32_t nframes);

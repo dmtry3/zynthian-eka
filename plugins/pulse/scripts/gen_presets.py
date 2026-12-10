@@ -170,6 +170,42 @@ PRESETS = [
         sl(2, mode=0, param1=45, param2=55, depth=85, pattern=22, step_rate=2, steps=7, smooth=15),
         sl(3, mode=3, param1=15, param2=70, depth=80, pattern=5, step_rate=2, steps=8, smooth=8),
     ]),
+    ("25_vowel_arp", "25. Vowel Arp", 3, 100, 110, 0, 4.0, [
+        sl(0, on=0),
+        sl(1, on=0),
+        sl(2, mode=7, param1=52, param2=65, depth=90, pattern=17, step_rate=2, steps=8, smooth=18),
+        sl(3, mode=0, param1=15, param2=50, depth=85, pattern=2, step_rate=2, steps=8, smooth=8),
+    ]),
+    ("26_octave_pitch", "26. Octave Pitch", 1, 90, 120, 0, 4.0, [
+        sl(0, mode=4, param1=45, param2=40, depth=95, pattern=7, step_rate=4, steps=8, smooth=15),
+        sl(1, on=0),
+        sl(2, on=0),
+        sl(3, mode=5, param1=20, param2=80, depth=75, pattern=15, step_rate=4, steps=8, smooth=20),
+    ]),
+    ("27_metallic_comb", "27. Metallic Comb", 1, 85, 130, 0, 4.0, [
+        sl(0, mode=6, param1=42, param2=72, depth=80, pattern=6, step_rate=2, steps=7, smooth=12),
+        sl(1, mode=6, param1=38, param2=55, depth=65, pattern=21, step_rate=2, steps=5, smooth=15),
+        sl(2, on=0),
+        sl(3, on=0),
+    ]),
+    ("28_reverse_dreams", "28. Reverse Dreams", 1, 90, 100, 0, 4.0, [
+        sl(0, mode=5, param1=35, param2=60, depth=90, pattern=9, step_rate=5, steps=8, smooth=25),
+        sl(1, on=0),
+        sl(2, on=0),
+        sl(3, mode=4, param1=10, param2=85, depth=95, pattern=19, step_rate=4, steps=8, smooth=20),
+    ]),
+    ("29_octave_fuzz_pump", "29. Octave Fuzz Pump", 2, 100, 140, 1, 4.0, [
+        sl(0, on=0),
+        sl(1, mode=5, param1=62, param2=65, depth=85, pattern=3, step_rate=2, steps=8, smooth=10),
+        sl(2, on=0),
+        sl(3, mode=6, param1=10, param2=50, depth=95, pattern=1, step_rate=5, steps=4, smooth=15),
+    ]),
+    ("30_acid_hp_sweep", "30. Acid HP Sweep", 3, 100, 0, 0, 4.0, [
+        sl(0, on=0),
+        sl(1, mode=1, param1=55, param2=60, depth=75, pattern=21, step_rate=2, steps=5, smooth=12),
+        sl(2, mode=8, param1=38, param2=72, depth=95, pattern=11, step_rate=2, steps=8, smooth=14),
+        sl(3, mode=3, param1=20, param2=75, depth=80, pattern=5, step_rate=2, steps=8, smooth=10),
+    ]),
 ]
 
 
@@ -229,6 +265,7 @@ def write_presets_ttl():
         st_lines.append("        <%s#xy_x> 50.0" % URI)
         st_lines.append("        <%s#xy_y> 50.0" % URI)
         st_lines.append("        <%s#xy_on> 0" % URI)
+        st_lines.append("        <%s#xy_mode> 0" % URI)
         st_lines.append("        <%s#store_scene> 0" % URI)
         lines.append(" ;\n".join(st_lines))
         lines.append("    ] .\n")

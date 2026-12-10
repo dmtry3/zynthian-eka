@@ -88,6 +88,7 @@
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_x> 50.0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_y> 50.0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_on> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#xy_mode> 0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#store_scene> 0
     ] .
 
@@ -175,6 +176,7 @@
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_x> 50.0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_y> 50.0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_on> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#xy_mode> 0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#store_scene> 0
     ] .
 
@@ -262,6 +264,7 @@
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_x> 50.0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_y> 50.0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_on> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#xy_mode> 0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#store_scene> 0
     ] .
 
@@ -349,6 +352,7 @@
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_x> 50.0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_y> 50.0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_on> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#xy_mode> 0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#store_scene> 0
     ] .
 
@@ -436,6 +440,7 @@
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_x> 50.0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_y> 50.0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_on> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#xy_mode> 0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#store_scene> 0
     ] .
 
@@ -523,6 +528,7 @@
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_x> 50.0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_y> 50.0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_on> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#xy_mode> 0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#store_scene> 0
     ] .
 
@@ -610,6 +616,7 @@
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_x> 50.0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_y> 50.0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_on> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#xy_mode> 0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#store_scene> 0
     ] .
 
@@ -697,6 +704,7 @@
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_x> 50.0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_y> 50.0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_on> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#xy_mode> 0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#store_scene> 0
     ] .
 
@@ -784,6 +792,7 @@
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_x> 50.0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_y> 50.0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_on> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#xy_mode> 0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#store_scene> 0
     ] .
 
@@ -871,6 +880,7 @@
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_x> 50.0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_y> 50.0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_on> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#xy_mode> 0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#store_scene> 0
     ] .
 
@@ -974,6 +984,7 @@
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_x> 50.0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_y> 50.0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_on> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#xy_mode> 0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#store_scene> 0
     ] .
 
@@ -1061,6 +1072,7 @@
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_x> 50.0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_y> 50.0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_on> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#xy_mode> 0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#store_scene> 0
     ] .
 
@@ -1148,6 +1160,7 @@
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_x> 50.0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_y> 50.0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_on> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#xy_mode> 0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#store_scene> 0
     ] .
 
@@ -1235,6 +1248,7 @@
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_x> 50.0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_y> 50.0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_on> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#xy_mode> 0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#store_scene> 0
     ] .
 
@@ -1322,6 +1336,7 @@
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_x> 50.0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_y> 50.0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_on> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#xy_mode> 0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#store_scene> 0
     ] .
 
@@ -1409,6 +1424,7 @@
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_x> 50.0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_y> 50.0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_on> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#xy_mode> 0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#store_scene> 0
     ] .
 
@@ -1496,6 +1512,7 @@
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_x> 50.0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_y> 50.0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_on> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#xy_mode> 0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#store_scene> 0
     ] .
 
@@ -1583,6 +1600,7 @@
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_x> 50.0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_y> 50.0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_on> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#xy_mode> 0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#store_scene> 0
     ] .
 
@@ -1670,6 +1688,7 @@
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_x> 50.0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_y> 50.0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_on> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#xy_mode> 0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#store_scene> 0
     ] .
 
@@ -1757,6 +1776,7 @@
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_x> 50.0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_y> 50.0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_on> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#xy_mode> 0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#store_scene> 0
     ] .
 
@@ -1844,6 +1864,7 @@
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_x> 50.0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_y> 50.0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_on> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#xy_mode> 0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#store_scene> 0
     ] .
 
@@ -1931,6 +1952,7 @@
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_x> 50.0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_y> 50.0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_on> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#xy_mode> 0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#store_scene> 0
     ] .
 
@@ -2018,6 +2040,7 @@
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_x> 50.0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_y> 50.0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_on> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#xy_mode> 0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#store_scene> 0
     ] .
 
@@ -2121,5 +2144,534 @@
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_x> 50.0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_y> 50.0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#xy_on> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#xy_mode> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#store_scene> 0
+    ] .
+
+<http://dmtry3.github.io/zynthian-eka/pulse#preset_25_vowel_arp>
+    a pset:Preset ;
+    lv2:appliesTo <http://dmtry3.github.io/zynthian-eka/pulse> ;
+    rdfs:label "25. Vowel Arp" ;
+    pset:bank <http://dmtry3.github.io/zynthian-eka/pulse#bank_factory> ;
+    lv2:port
+        [ lv2:symbol "slot" ; pset:value 3.0 ] ,
+        [ lv2:symbol "mix" ; pset:value 100.0 ] ,
+        [ lv2:symbol "low_split" ; pset:value 110.0 ] ,
+        [ lv2:symbol "scene" ; pset:value 0.0 ] ,
+        [ lv2:symbol "mode" ; pset:value 7.0 ] ,
+        [ lv2:symbol "param1" ; pset:value 52.0 ] ,
+        [ lv2:symbol "param2" ; pset:value 65.0 ] ,
+        [ lv2:symbol "depth" ; pset:value 90.0 ] ,
+        [ lv2:symbol "pattern" ; pset:value 17.0 ] ,
+        [ lv2:symbol "step_rate" ; pset:value 2.0 ] ,
+        [ lv2:symbol "steps" ; pset:value 8.0 ] ,
+        [ lv2:symbol "warp" ; pset:value 0.0 ] ,
+        [ lv2:symbol "trig" ; pset:value 0.0 ] ,
+        [ lv2:symbol "threshold" ; pset:value -24.0 ] ,
+        [ lv2:symbol "env_depth" ; pset:value 0.0 ] ,
+        [ lv2:symbol "smooth" ; pset:value 18.0 ] ,
+        [ lv2:symbol "live_pad" ; pset:value 0.0 ] ,
+        [ lv2:symbol "prev_scene" ; pset:value 0.0 ] ,
+        [ lv2:symbol "next_scene" ; pset:value 0.0 ] ,
+        [ lv2:symbol "low_duck_ctl" ; pset:value 0.0 ] ;
+    state:state [
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_on> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_mode> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_param1> 50.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_param2> 50.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_depth> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_pattern> 20 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_step_rate> 2 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_steps> 16 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_warp> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_trig> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_threshold> -24.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_env_depth> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_smooth> 10.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_on> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_mode> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_param1> 50.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_param2> 50.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_depth> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_pattern> 21 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_step_rate> 2 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_steps> 5 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_warp> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_trig> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_threshold> -24.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_env_depth> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_smooth> 10.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_on> 1 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_mode> 7 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_param1> 52.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_param2> 65.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_depth> 90.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_pattern> 17 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_step_rate> 2 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_steps> 8 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_warp> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_trig> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_threshold> -24.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_env_depth> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_smooth> 18.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_on> 1 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_mode> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_param1> 15.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_param2> 50.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_depth> 85.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_pattern> 2 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_step_rate> 2 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_steps> 8 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_warp> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_trig> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_threshold> -24.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_env_depth> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_smooth> 8.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#low_duck> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#free_hz> 4.00 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#xy_x> 50.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#xy_y> 50.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#xy_on> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#xy_mode> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#store_scene> 0
+    ] .
+
+<http://dmtry3.github.io/zynthian-eka/pulse#preset_26_octave_pitch>
+    a pset:Preset ;
+    lv2:appliesTo <http://dmtry3.github.io/zynthian-eka/pulse> ;
+    rdfs:label "26. Octave Pitch" ;
+    pset:bank <http://dmtry3.github.io/zynthian-eka/pulse#bank_factory> ;
+    lv2:port
+        [ lv2:symbol "slot" ; pset:value 1.0 ] ,
+        [ lv2:symbol "mix" ; pset:value 90.0 ] ,
+        [ lv2:symbol "low_split" ; pset:value 120.0 ] ,
+        [ lv2:symbol "scene" ; pset:value 0.0 ] ,
+        [ lv2:symbol "mode" ; pset:value 4.0 ] ,
+        [ lv2:symbol "param1" ; pset:value 45.0 ] ,
+        [ lv2:symbol "param2" ; pset:value 40.0 ] ,
+        [ lv2:symbol "depth" ; pset:value 95.0 ] ,
+        [ lv2:symbol "pattern" ; pset:value 7.0 ] ,
+        [ lv2:symbol "step_rate" ; pset:value 4.0 ] ,
+        [ lv2:symbol "steps" ; pset:value 8.0 ] ,
+        [ lv2:symbol "warp" ; pset:value 0.0 ] ,
+        [ lv2:symbol "trig" ; pset:value 0.0 ] ,
+        [ lv2:symbol "threshold" ; pset:value -24.0 ] ,
+        [ lv2:symbol "env_depth" ; pset:value 0.0 ] ,
+        [ lv2:symbol "smooth" ; pset:value 15.0 ] ,
+        [ lv2:symbol "live_pad" ; pset:value 0.0 ] ,
+        [ lv2:symbol "prev_scene" ; pset:value 0.0 ] ,
+        [ lv2:symbol "next_scene" ; pset:value 0.0 ] ,
+        [ lv2:symbol "low_duck_ctl" ; pset:value 0.0 ] ;
+    state:state [
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_on> 1 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_mode> 4 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_param1> 45.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_param2> 40.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_depth> 95.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_pattern> 7 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_step_rate> 4 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_steps> 8 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_warp> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_trig> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_threshold> -24.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_env_depth> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_smooth> 15.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_on> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_mode> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_param1> 50.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_param2> 50.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_depth> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_pattern> 21 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_step_rate> 2 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_steps> 5 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_warp> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_trig> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_threshold> -24.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_env_depth> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_smooth> 10.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_on> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_mode> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_param1> 50.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_param2> 30.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_depth> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_pattern> 22 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_step_rate> 2 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_steps> 7 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_warp> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_trig> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_threshold> -24.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_env_depth> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_smooth> 10.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_on> 1 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_mode> 5 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_param1> 20.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_param2> 80.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_depth> 75.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_pattern> 15 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_step_rate> 4 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_steps> 8 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_warp> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_trig> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_threshold> -24.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_env_depth> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_smooth> 20.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#low_duck> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#free_hz> 4.00 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#xy_x> 50.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#xy_y> 50.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#xy_on> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#xy_mode> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#store_scene> 0
+    ] .
+
+<http://dmtry3.github.io/zynthian-eka/pulse#preset_27_metallic_comb>
+    a pset:Preset ;
+    lv2:appliesTo <http://dmtry3.github.io/zynthian-eka/pulse> ;
+    rdfs:label "27. Metallic Comb" ;
+    pset:bank <http://dmtry3.github.io/zynthian-eka/pulse#bank_factory> ;
+    lv2:port
+        [ lv2:symbol "slot" ; pset:value 1.0 ] ,
+        [ lv2:symbol "mix" ; pset:value 85.0 ] ,
+        [ lv2:symbol "low_split" ; pset:value 130.0 ] ,
+        [ lv2:symbol "scene" ; pset:value 0.0 ] ,
+        [ lv2:symbol "mode" ; pset:value 6.0 ] ,
+        [ lv2:symbol "param1" ; pset:value 42.0 ] ,
+        [ lv2:symbol "param2" ; pset:value 72.0 ] ,
+        [ lv2:symbol "depth" ; pset:value 80.0 ] ,
+        [ lv2:symbol "pattern" ; pset:value 6.0 ] ,
+        [ lv2:symbol "step_rate" ; pset:value 2.0 ] ,
+        [ lv2:symbol "steps" ; pset:value 7.0 ] ,
+        [ lv2:symbol "warp" ; pset:value 0.0 ] ,
+        [ lv2:symbol "trig" ; pset:value 0.0 ] ,
+        [ lv2:symbol "threshold" ; pset:value -24.0 ] ,
+        [ lv2:symbol "env_depth" ; pset:value 0.0 ] ,
+        [ lv2:symbol "smooth" ; pset:value 12.0 ] ,
+        [ lv2:symbol "live_pad" ; pset:value 0.0 ] ,
+        [ lv2:symbol "prev_scene" ; pset:value 0.0 ] ,
+        [ lv2:symbol "next_scene" ; pset:value 0.0 ] ,
+        [ lv2:symbol "low_duck_ctl" ; pset:value 0.0 ] ;
+    state:state [
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_on> 1 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_mode> 6 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_param1> 42.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_param2> 72.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_depth> 80.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_pattern> 6 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_step_rate> 2 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_steps> 7 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_warp> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_trig> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_threshold> -24.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_env_depth> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_smooth> 12.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_on> 1 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_mode> 6 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_param1> 38.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_param2> 55.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_depth> 65.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_pattern> 21 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_step_rate> 2 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_steps> 5 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_warp> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_trig> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_threshold> -24.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_env_depth> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_smooth> 15.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_on> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_mode> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_param1> 50.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_param2> 30.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_depth> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_pattern> 22 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_step_rate> 2 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_steps> 7 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_warp> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_trig> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_threshold> -24.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_env_depth> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_smooth> 10.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_on> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_mode> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_param1> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_param2> 50.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_depth> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_pattern> 2 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_step_rate> 2 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_steps> 8 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_warp> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_trig> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_threshold> -24.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_env_depth> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_smooth> 10.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#low_duck> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#free_hz> 4.00 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#xy_x> 50.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#xy_y> 50.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#xy_on> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#xy_mode> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#store_scene> 0
+    ] .
+
+<http://dmtry3.github.io/zynthian-eka/pulse#preset_28_reverse_dreams>
+    a pset:Preset ;
+    lv2:appliesTo <http://dmtry3.github.io/zynthian-eka/pulse> ;
+    rdfs:label "28. Reverse Dreams" ;
+    pset:bank <http://dmtry3.github.io/zynthian-eka/pulse#bank_factory> ;
+    lv2:port
+        [ lv2:symbol "slot" ; pset:value 1.0 ] ,
+        [ lv2:symbol "mix" ; pset:value 90.0 ] ,
+        [ lv2:symbol "low_split" ; pset:value 100.0 ] ,
+        [ lv2:symbol "scene" ; pset:value 0.0 ] ,
+        [ lv2:symbol "mode" ; pset:value 5.0 ] ,
+        [ lv2:symbol "param1" ; pset:value 35.0 ] ,
+        [ lv2:symbol "param2" ; pset:value 60.0 ] ,
+        [ lv2:symbol "depth" ; pset:value 90.0 ] ,
+        [ lv2:symbol "pattern" ; pset:value 9.0 ] ,
+        [ lv2:symbol "step_rate" ; pset:value 5.0 ] ,
+        [ lv2:symbol "steps" ; pset:value 8.0 ] ,
+        [ lv2:symbol "warp" ; pset:value 0.0 ] ,
+        [ lv2:symbol "trig" ; pset:value 0.0 ] ,
+        [ lv2:symbol "threshold" ; pset:value -24.0 ] ,
+        [ lv2:symbol "env_depth" ; pset:value 0.0 ] ,
+        [ lv2:symbol "smooth" ; pset:value 25.0 ] ,
+        [ lv2:symbol "live_pad" ; pset:value 0.0 ] ,
+        [ lv2:symbol "prev_scene" ; pset:value 0.0 ] ,
+        [ lv2:symbol "next_scene" ; pset:value 0.0 ] ,
+        [ lv2:symbol "low_duck_ctl" ; pset:value 0.0 ] ;
+    state:state [
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_on> 1 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_mode> 5 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_param1> 35.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_param2> 60.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_depth> 90.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_pattern> 9 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_step_rate> 5 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_steps> 8 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_warp> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_trig> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_threshold> -24.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_env_depth> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_smooth> 25.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_on> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_mode> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_param1> 50.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_param2> 50.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_depth> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_pattern> 21 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_step_rate> 2 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_steps> 5 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_warp> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_trig> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_threshold> -24.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_env_depth> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_smooth> 10.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_on> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_mode> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_param1> 50.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_param2> 30.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_depth> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_pattern> 22 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_step_rate> 2 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_steps> 7 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_warp> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_trig> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_threshold> -24.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_env_depth> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_smooth> 10.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_on> 1 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_mode> 4 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_param1> 10.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_param2> 85.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_depth> 95.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_pattern> 19 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_step_rate> 4 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_steps> 8 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_warp> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_trig> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_threshold> -24.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_env_depth> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_smooth> 20.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#low_duck> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#free_hz> 4.00 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#xy_x> 50.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#xy_y> 50.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#xy_on> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#xy_mode> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#store_scene> 0
+    ] .
+
+<http://dmtry3.github.io/zynthian-eka/pulse#preset_29_octave_fuzz_pump>
+    a pset:Preset ;
+    lv2:appliesTo <http://dmtry3.github.io/zynthian-eka/pulse> ;
+    rdfs:label "29. Octave Fuzz Pump" ;
+    pset:bank <http://dmtry3.github.io/zynthian-eka/pulse#bank_factory> ;
+    lv2:port
+        [ lv2:symbol "slot" ; pset:value 2.0 ] ,
+        [ lv2:symbol "mix" ; pset:value 100.0 ] ,
+        [ lv2:symbol "low_split" ; pset:value 140.0 ] ,
+        [ lv2:symbol "scene" ; pset:value 0.0 ] ,
+        [ lv2:symbol "mode" ; pset:value 5.0 ] ,
+        [ lv2:symbol "param1" ; pset:value 62.0 ] ,
+        [ lv2:symbol "param2" ; pset:value 65.0 ] ,
+        [ lv2:symbol "depth" ; pset:value 85.0 ] ,
+        [ lv2:symbol "pattern" ; pset:value 3.0 ] ,
+        [ lv2:symbol "step_rate" ; pset:value 2.0 ] ,
+        [ lv2:symbol "steps" ; pset:value 8.0 ] ,
+        [ lv2:symbol "warp" ; pset:value 0.0 ] ,
+        [ lv2:symbol "trig" ; pset:value 0.0 ] ,
+        [ lv2:symbol "threshold" ; pset:value -24.0 ] ,
+        [ lv2:symbol "env_depth" ; pset:value 0.0 ] ,
+        [ lv2:symbol "smooth" ; pset:value 10.0 ] ,
+        [ lv2:symbol "live_pad" ; pset:value 0.0 ] ,
+        [ lv2:symbol "prev_scene" ; pset:value 0.0 ] ,
+        [ lv2:symbol "next_scene" ; pset:value 0.0 ] ,
+        [ lv2:symbol "low_duck_ctl" ; pset:value 1.0 ] ;
+    state:state [
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_on> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_mode> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_param1> 50.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_param2> 50.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_depth> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_pattern> 20 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_step_rate> 2 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_steps> 16 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_warp> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_trig> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_threshold> -24.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_env_depth> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_smooth> 10.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_on> 1 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_mode> 5 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_param1> 62.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_param2> 65.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_depth> 85.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_pattern> 3 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_step_rate> 2 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_steps> 8 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_warp> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_trig> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_threshold> -24.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_env_depth> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_smooth> 10.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_on> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_mode> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_param1> 50.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_param2> 30.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_depth> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_pattern> 22 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_step_rate> 2 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_steps> 7 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_warp> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_trig> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_threshold> -24.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_env_depth> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_smooth> 10.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_on> 1 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_mode> 6 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_param1> 10.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_param2> 50.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_depth> 95.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_pattern> 1 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_step_rate> 5 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_steps> 4 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_warp> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_trig> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_threshold> -24.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_env_depth> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_smooth> 15.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#low_duck> 1 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#free_hz> 4.00 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#xy_x> 50.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#xy_y> 50.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#xy_on> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#xy_mode> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#store_scene> 0
+    ] .
+
+<http://dmtry3.github.io/zynthian-eka/pulse#preset_30_acid_hp_sweep>
+    a pset:Preset ;
+    lv2:appliesTo <http://dmtry3.github.io/zynthian-eka/pulse> ;
+    rdfs:label "30. Acid HP Sweep" ;
+    pset:bank <http://dmtry3.github.io/zynthian-eka/pulse#bank_factory> ;
+    lv2:port
+        [ lv2:symbol "slot" ; pset:value 3.0 ] ,
+        [ lv2:symbol "mix" ; pset:value 100.0 ] ,
+        [ lv2:symbol "low_split" ; pset:value 0.0 ] ,
+        [ lv2:symbol "scene" ; pset:value 0.0 ] ,
+        [ lv2:symbol "mode" ; pset:value 8.0 ] ,
+        [ lv2:symbol "param1" ; pset:value 38.0 ] ,
+        [ lv2:symbol "param2" ; pset:value 72.0 ] ,
+        [ lv2:symbol "depth" ; pset:value 95.0 ] ,
+        [ lv2:symbol "pattern" ; pset:value 11.0 ] ,
+        [ lv2:symbol "step_rate" ; pset:value 2.0 ] ,
+        [ lv2:symbol "steps" ; pset:value 8.0 ] ,
+        [ lv2:symbol "warp" ; pset:value 0.0 ] ,
+        [ lv2:symbol "trig" ; pset:value 0.0 ] ,
+        [ lv2:symbol "threshold" ; pset:value -24.0 ] ,
+        [ lv2:symbol "env_depth" ; pset:value 0.0 ] ,
+        [ lv2:symbol "smooth" ; pset:value 14.0 ] ,
+        [ lv2:symbol "live_pad" ; pset:value 0.0 ] ,
+        [ lv2:symbol "prev_scene" ; pset:value 0.0 ] ,
+        [ lv2:symbol "next_scene" ; pset:value 0.0 ] ,
+        [ lv2:symbol "low_duck_ctl" ; pset:value 0.0 ] ;
+    state:state [
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_on> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_mode> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_param1> 50.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_param2> 50.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_depth> 100.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_pattern> 20 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_step_rate> 2 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_steps> 16 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_warp> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_trig> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_threshold> -24.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_env_depth> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s1_smooth> 10.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_on> 1 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_mode> 1 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_param1> 55.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_param2> 60.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_depth> 75.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_pattern> 21 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_step_rate> 2 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_steps> 5 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_warp> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_trig> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_threshold> -24.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_env_depth> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s2_smooth> 12.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_on> 1 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_mode> 8 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_param1> 38.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_param2> 72.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_depth> 95.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_pattern> 11 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_step_rate> 2 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_steps> 8 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_warp> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_trig> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_threshold> -24.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_env_depth> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s3_smooth> 14.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_on> 1 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_mode> 3 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_param1> 20.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_param2> 75.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_depth> 80.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_pattern> 5 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_step_rate> 2 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_steps> 8 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_warp> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_trig> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_threshold> -24.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_env_depth> 0.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#s4_smooth> 10.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#low_duck> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#free_hz> 4.00 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#xy_x> 50.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#xy_y> 50.0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#xy_on> 0 ;
+        <http://dmtry3.github.io/zynthian-eka/pulse#xy_mode> 0 ;
         <http://dmtry3.github.io/zynthian-eka/pulse#store_scene> 0
     ] .
