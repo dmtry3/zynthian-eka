@@ -102,12 +102,14 @@ enum {
   P_OUT_BAR_PHASE,                                /* index 86 */
   P_OUT_VIEW_META,                                /* index 87 */
   P_OUT_VIEW_D0,                                  /* index 88..119 (32 packed 24-bit words) */
-  /* Appended optional per-pad encoder ports (indices 120..124) */
+  /* Appended optional per-pad encoder ports (indices 120..126) */
   P_PAD_ATTACK = P_OUT_VIEW_D0 + EP_VIEW_WORDS,   /* index 120 */
   P_PAD_RELEASE,                                  /* index 121 */
   P_PAD_SPEED,                                    /* index 122 */
   P_PAD_RESO,                                     /* index 123 */
-  P_PAD_END                                       /* index 124 */
+  P_PAD_END,                                      /* index 124 */
+  P_PAD_START_FINE,                               /* index 125 */
+  P_PAD_END_FINE                                  /* index 126 */
 };
 
 #define N_CTL     P_END
@@ -232,6 +234,8 @@ typedef struct {
   const float* in_pad_speed;
   const float* in_pad_reso;
   const float* in_pad_end;
+  const float* in_pad_start_fine;
+  const float* in_pad_end_fine;
   float prev_pad_steps;
   float prev_pad_beg;
   float prev_pad_aux[EP_AUX_BUSES];
@@ -243,6 +247,8 @@ typedef struct {
   float prev_pad_speed;
   float prev_pad_reso;
   float prev_pad_end;
+  float prev_pad_start_fine;
+  float prev_pad_end_fine;
   float prev_perf_filter;
   float prev_perf_reso;
   float prev_perf_stutter;
@@ -1281,6 +1287,27 @@ static void handle_seq_cmd(EkaPads* P, int cmd) {
             P->core.pad[i].midi_note = 36 + i;
           }
           P->view_dirty = 1;
+        } else if (c >= 2 && c <= 14 && b < EP_PADS) {
+          /* 12-bit ultra-fine Start: 0..3200 -> 0.00..100.00% (0.03125% step; exact 1/4..1/32) */
+          int v12 = ((c - 2) << 8) | (val & 0xFF);
+          if (v12 > 3196) v12 = 3196;
+          float pct = (float)v12 * (100.0f / 3200.0f);
+          P->core.pad[b].start = pct;
+          if (P->core.pad[b].end <= pct + 0.02f)
+            P->core.pad[b].end = (pct + 0.05f > 100.0f) ? 100.0f : (pct + 0.05f);
+          P->view_dirty = 1;
+        } else if (c >= 16 && c <= 28 && b < EP_PADS) {
+          /* 12-bit ultra-fine End: 4..3200 -> 0.125..100.00% (0.03125% step; exact 1/4..1/32) */
+          int v12 = ((c - 16) << 8) | (val & 0xFF);
+          if (v12 < 4) v12 = 4;
+          if (v12 > 3200) v12 = 3200;
+          float pct = (float)v12 * (100.0f / 3200.0f);
+          P->core.pad[b].end = pct;
+          if (P->core.pad[b].start >= pct - 0.02f) {
+            float ns = pct - 0.05f;
+            P->core.pad[b].start = ns < 0.0f ? 0.0f : ns;
+          }
+          P->view_dirty = 1;
         } else if (b < EP_PADS) {
           /* Set single pad's MIDI note 0..127 */
           P->core.pad[b].midi_note = val & 0x7F;
@@ -1395,28 +1422,6 @@ static void handle_seq_cmd(EkaPads* P, int cmd) {
           P->core.pad[b].end = pct;
           if (P->core.pad[b].start >= pct - 0.15f) {
             float ns = pct - 0.5f;
-            P->core.pad[b].start = ns < 0.0f ? 0.0f : ns;
-          }
-          P->view_dirty = 1;
-        }
-      } else if (a == 7 && b < EP_PADS) {
-        /* 12-bit ultra-fine Start/End: 0..4000 -> 0.00..100.00% (0.025% step; exact 1/4, 1/8, 1/16) */
-        if (c < 16) {
-          int v12 = (c << 8) | (val & 0xFF);
-          if (v12 > 3996) v12 = 3996;
-          float pct = (float)v12 * 0.025f;
-          P->core.pad[b].start = pct;
-          if (P->core.pad[b].end <= pct + 0.05f)
-            P->core.pad[b].end = (pct + 0.1f > 100.0f) ? 100.0f : (pct + 0.1f);
-          P->view_dirty = 1;
-        } else {
-          int v12 = ((c - 16) << 8) | (val & 0xFF);
-          if (v12 < 4) v12 = 4;
-          if (v12 > 4000) v12 = 4000;
-          float pct = (float)v12 * 0.025f;
-          P->core.pad[b].end = pct;
-          if (P->core.pad[b].start >= pct - 0.05f) {
-            float ns = pct - 0.1f;
             P->core.pad[b].start = ns < 0.0f ? 0.0f : ns;
           }
           P->view_dirty = 1;
@@ -1540,8 +1545,10 @@ static void snapshot_prev_controls(EkaPads* P) {
   if (P->in_pad_attack)  P->prev_pad_attack  = *P->in_pad_attack;
   if (P->in_pad_release) P->prev_pad_release = *P->in_pad_release;
   if (P->in_pad_speed)   P->prev_pad_speed   = *P->in_pad_speed;
-  if (P->in_pad_reso)    P->prev_pad_reso    = *P->in_pad_reso;
-  if (P->in_pad_end)     P->prev_pad_end     = *P->in_pad_end;
+  if (P->in_pad_reso)       P->prev_pad_reso       = *P->in_pad_reso;
+  if (P->in_pad_end)        P->prev_pad_end        = *P->in_pad_end;
+  if (P->in_pad_start_fine) P->prev_pad_start_fine = *P->in_pad_start_fine;
+  if (P->in_pad_end_fine)   P->prev_pad_end_fine   = *P->in_pad_end_fine;
   P->have_prev_ctl = 1;
   P->have_prev_steps = 1;
 }
@@ -1900,8 +1907,10 @@ static void connect_port(LV2_Handle h, uint32_t port, void* data) {
     case P_PAD_ATTACK:    P->in_pad_attack  = (const float*)data; break;
     case P_PAD_RELEASE:   P->in_pad_release = (const float*)data; break;
     case P_PAD_SPEED:     P->in_pad_speed   = (const float*)data; break;
-    case P_PAD_RESO:      P->in_pad_reso    = (const float*)data; break;
-    case P_PAD_END:       P->in_pad_end     = (const float*)data; break;
+    case P_PAD_RESO:       P->in_pad_reso       = (const float*)data; break;
+    case P_PAD_END:        P->in_pad_end        = (const float*)data; break;
+    case P_PAD_START_FINE: P->in_pad_start_fine = (const float*)data; break;
+    case P_PAD_END_FINE:   P->in_pad_end_fine   = (const float*)data; break;
     default:
       if (port >= P_OUT_LVL0 && port < P_OUT_LVL0 + EP_PADS)
         P->out_lvl[port - P_OUT_LVL0] = (float*)data;
@@ -1967,7 +1976,17 @@ static void run(LV2_Handle h, uint32_t nframes) {
       float v = *P->ctl[i];
       if (fabsf(v - P->prev_ctl[i]) > 1e-4f) {
         P->prev_ctl[i] = v;
-        apply_pad_control(&P->core.pad[P->sel_pad], i, v);
+        if (i == P_START) {
+          float fine = P->in_pad_start_fine ? *P->in_pad_start_fine : 0.0f;
+          float eff = v + fine;
+          if (eff < 0.0f) eff = 0.0f;
+          if (eff > 99.95f) eff = 99.95f;
+          P->core.pad[P->sel_pad].start = eff;
+          if (P->core.pad[P->sel_pad].end <= eff + 0.02f)
+            P->core.pad[P->sel_pad].end = (eff + 0.05f > 100.0f) ? 100.0f : (eff + 0.05f);
+        } else {
+          apply_pad_control(&P->core.pad[P->sel_pad], i, v);
+        }
         P->view_dirty = 1;
         P->seq_notify_dirty = 1;
       }
@@ -2113,8 +2132,10 @@ static void run(LV2_Handle h, uint32_t nframes) {
     if (P->in_pad_attack)  P->prev_pad_attack  = *P->in_pad_attack;
     if (P->in_pad_release) P->prev_pad_release = *P->in_pad_release;
     if (P->in_pad_speed)   P->prev_pad_speed   = *P->in_pad_speed;
-    if (P->in_pad_reso)    P->prev_pad_reso    = *P->in_pad_reso;
-    if (P->in_pad_end)     P->prev_pad_end     = *P->in_pad_end;
+    if (P->in_pad_reso)       P->prev_pad_reso       = *P->in_pad_reso;
+    if (P->in_pad_end)        P->prev_pad_end        = *P->in_pad_end;
+    if (P->in_pad_start_fine) P->prev_pad_start_fine = *P->in_pad_start_fine;
+    if (P->in_pad_end_fine)   P->prev_pad_end_fine   = *P->in_pad_end_fine;
     P->have_prev_steps = 1;
   } else {
     int sc = P->core.seq.scene;
@@ -2222,13 +2243,47 @@ static void run(LV2_Handle h, uint32_t nframes) {
     }
     if (P->in_pad_end) {
       float v = *P->in_pad_end;
-      if (fabsf(v - P->prev_pad_end) > 1e-3f) {
+      if (fabsf(v - P->prev_pad_end) > 1e-4f) {
         P->prev_pad_end = v;
-        if (v < 1.0f) v = 1.0f;
-        if (v > 100.0f) v = 100.0f;
-        P->core.pad[pd].end = v;
-        if (P->core.pad[pd].start >= v - 0.2f) {
-          float ns = v - 0.5f;
+        float fine = P->in_pad_end_fine ? *P->in_pad_end_fine : 0.0f;
+        float eff = v + fine;
+        if (eff < 0.1f) eff = 0.1f;
+        if (eff > 100.0f) eff = 100.0f;
+        P->core.pad[pd].end = eff;
+        if (P->core.pad[pd].start >= eff - 0.02f) {
+          float ns = eff - 0.05f;
+          P->core.pad[pd].start = ns < 0.0f ? 0.0f : ns;
+        }
+        P->view_dirty = 1;
+        P->seq_notify_dirty = 1;
+      }
+    }
+    if (P->in_pad_start_fine) {
+      float v = *P->in_pad_start_fine;
+      if (fabsf(v - P->prev_pad_start_fine) > 1e-4f) {
+        P->prev_pad_start_fine = v;
+        float coarse = P->ctl[P_START] ? *P->ctl[P_START] : P->core.pad[pd].start;
+        float eff = coarse + v;
+        if (eff < 0.0f) eff = 0.0f;
+        if (eff > 99.95f) eff = 99.95f;
+        P->core.pad[pd].start = eff;
+        if (P->core.pad[pd].end <= eff + 0.02f)
+          P->core.pad[pd].end = (eff + 0.05f > 100.0f) ? 100.0f : (eff + 0.05f);
+        P->view_dirty = 1;
+        P->seq_notify_dirty = 1;
+      }
+    }
+    if (P->in_pad_end_fine) {
+      float v = *P->in_pad_end_fine;
+      if (fabsf(v - P->prev_pad_end_fine) > 1e-4f) {
+        P->prev_pad_end_fine = v;
+        float coarse = P->in_pad_end ? *P->in_pad_end : P->core.pad[pd].end;
+        float eff = coarse + v;
+        if (eff < 0.05f) eff = 0.05f;
+        if (eff > 100.0f) eff = 100.0f;
+        P->core.pad[pd].end = eff;
+        if (P->core.pad[pd].start >= eff - 0.02f) {
+          float ns = eff - 0.05f;
           P->core.pad[pd].start = ns < 0.0f ? 0.0f : ns;
         }
         P->view_dirty = 1;

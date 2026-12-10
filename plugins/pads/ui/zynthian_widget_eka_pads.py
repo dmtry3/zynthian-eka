@@ -1163,14 +1163,20 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         if not self.pads_data or pad_idx < 0 or pad_idx >= EP_PADS:
             return
         p = self.pads_data[pad_idx]
+        s_coarse = round(float(p[4]), 1)
+        s_fine = round(max(-1.0, min(1.0, float(p[4]) - s_coarse)), 3)
+        e_coarse = round(float(p[5]), 1)
+        e_fine = round(max(-1.0, min(1.0, float(p[5]) - e_coarse)), 3)
         mapping = (
             ("pad_pitch",  p[0]),
             ("pad_decay",  p[1]),
             ("pad_filter", p[2]),
             ("pad_level",  p[3]),
-            ("pad_start",  p[4]),
+            ("pad_start",  s_coarse),
+            ("pad_start_fine", s_fine),
             ("pad_end",    int(round(p[5]))),
-            ("pad_end_ctrl", p[5]),
+            ("pad_end_ctrl", e_coarse),
+            ("pad_end_fine", e_fine),
             ("pad_mode",   p[6]),
             ("pad_punch",  p[7]),
             ("pad_drive",  p[8]),
@@ -1929,12 +1935,12 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         return None
 
     def _send_pad_range(self, pad_idx, sp, ep):
-        """Send 12-bit 0.025%-resolution Start/End (0..4000) to DSP and return quantized (sp, ep)."""
-        sv = max(0, min(3996, int(round(float(sp) * 40.0))))
-        ev = max(sv + 4, min(4000, int(round(float(ep) * 40.0))))
-        self._send_cmd(CMD_SET_MOD_AMT, a=7, b=pad_idx, c=(sv >> 8) & 15, val=(sv & 0xFF))
-        self._send_cmd(CMD_SET_MOD_AMT, a=7, b=pad_idx, c=16 + ((ev >> 8) & 15), val=(ev & 0xFF))
-        return round(sv * 0.025, 3), round(ev * 0.025, 3)
+        """Send 12-bit 0.03125%-resolution Start/End (0..3200 via a=4) and return quantized (sp, ep)."""
+        sv = max(0, min(3196, int(round(float(sp) * 32.0))))
+        ev = max(sv + 4, min(3200, int(round(float(ep) * 32.0))))
+        self._send_cmd(CMD_SET_MOD_AMT, a=4, b=pad_idx, c=2 + ((sv >> 8) & 15), val=(sv & 0xFF))
+        self._send_cmd(CMD_SET_MOD_AMT, a=4, b=pad_idx, c=16 + ((ev >> 8) & 15), val=(ev & 0xFF))
+        return round(sv * (100.0 / 3200.0), 3), round(ev * (100.0 / 3200.0), 3)
 
     def _compute_slices(self, path, mode, sens, pad_idx=None):
         """Return list of (start_pct, end_pct) tuples in [0..100] for Auto-Slice."""
@@ -2311,6 +2317,8 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             ("solo_mask", 0),
             ("pad_end", 100),
             ("pad_end_ctrl", 100.0),
+            ("pad_start_fine", 0.0),
+            ("pad_end_fine", 0.0),
             ("seq_bpm", 120),
             ("seq_mode", 0),
             ("seq_scene", 1),
@@ -6305,13 +6313,17 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         if which == "start":
             val = round(max(0.0, min(min(99.9, cur_e - 0.1), pct)), 2)
             qs, _ = self._send_pad_range(p, val, cur_e)
-            self._zset("pad_start", qs)
+            sc = round(qs, 1)
+            self._zset("pad_start", sc)
+            self._zset("pad_start_fine", round(max(-1.0, min(1.0, qs - sc)), 3))
             self._local_set_pad_field(p, 4, qs)
             return qs
         else:
             val = round(max(max(0.1, cur_s + 0.1), min(100.0, pct)), 2)
             _, qe = self._send_pad_range(p, cur_s, val)
-            self._zset("pad_end_ctrl", qe)
+            ec = round(qe, 1)
+            self._zset("pad_end_ctrl", ec)
+            self._zset("pad_end_fine", round(max(-1.0, min(1.0, qe - ec)), 3))
             self._zset("pad_end", int(round(qe)))
             self._local_set_pad_field(p, 5, qe)
             return qe
