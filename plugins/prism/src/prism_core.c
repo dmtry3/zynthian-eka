@@ -692,25 +692,59 @@ void prism_core_process(PrismCore *c,
         last_lfo_a = lfo_a;
         last_lfo_b = lfo_b;
 
-        /* Cutoff Link / Offset / Mirror calculation in octaves */
-        float base_a_oct = c->sm_cut_a_oct;
-        float base_b_oct = c->sm_cut_b_oct;
-        if (link_mode == PRISM_LINK_OFFSET) {
-            base_b_oct = base_a_oct + (c->sm_cut_b_oct - 9.965784f);
-        } else if (link_mode == PRISM_LINK_MIRROR) {
-            base_b_oct = 2.0f * 9.965784f - base_a_oct + (c->sm_cut_b_oct - 9.965784f) * 0.5f;
+        /* Cutoff Link / Offset / Mirror / One-Knob LP/HP calculation in octaves */
+        float mod_oct_a;
+        float mod_oct_b;
+        float one_knob_res_scale = 1.0f;
+
+        if (link_mode == PRISM_LINK_ONE_KNOB) {
+            const float lo_oct   = 4.32192809f;  /* log2(20 Hz) */
+            const float hi_oct   = 14.13570929f; /* log2(18000 Hz) */
+            const float mid_oct  = 9.22881869f;  /* log2(600 Hz) = center of log cutoff */
+            const float half_sp  = 4.90689060f;  /* (hi_oct - lo_oct) * 0.5 */
+            const float dead     = 0.03f;
+
+            float pos_base = (c->sm_cut_a_oct - mid_oct) / half_sp;
+            float pos_mod  = c->sm_sweep_fx2
+                           + c->sm_lfo_mod * lfo_a * 0.5f
+                           + c->sm_env_mod * c->env_lvl * 0.6f;
+            float pos = clampf(pos_base + pos_mod, -1.0f, 1.0f);
+
+            if (pos < -dead) {
+                float t = (-pos - dead) / (1.0f - dead);
+                mod_oct_a = hi_oct - t * (hi_oct - lo_oct);
+                mod_oct_b = lo_oct;
+                one_knob_res_scale = clampf(t / 0.08f, 0.0f, 1.0f);
+            } else if (pos > dead) {
+                float t = (pos - dead) / (1.0f - dead);
+                mod_oct_a = hi_oct;
+                mod_oct_b = lo_oct + t * (hi_oct - lo_oct);
+                one_knob_res_scale = clampf(t / 0.08f, 0.0f, 1.0f);
+            } else {
+                mod_oct_a = hi_oct;
+                mod_oct_b = lo_oct;
+                one_knob_res_scale = 0.0f;
+            }
+        } else {
+            float base_a_oct = c->sm_cut_a_oct;
+            float base_b_oct = c->sm_cut_b_oct;
+            if (link_mode == PRISM_LINK_OFFSET) {
+                base_b_oct = base_a_oct + (c->sm_cut_b_oct - 9.965784f);
+            } else if (link_mode == PRISM_LINK_MIRROR) {
+                base_b_oct = 2.0f * 9.965784f - base_a_oct + (c->sm_cut_b_oct - 9.965784f) * 0.5f;
+            }
+
+            /* Live Play Sweep FX (+/- 3.5 octaves; if fx_link is on, B sweeps with A or mirrored when Link B = Mirror) */
+            float sweep_oct_a = c->sm_sweep_fx2 * 3.5f;
+            float sweep_oct_b = sweep_oct_a * c->sm_fx_link * ((link_mode == PRISM_LINK_MIRROR) ? -1.0f : 1.0f);
+
+            /* Pitch modulation in octaves */
+            float env_oct_a = c->sm_env_mod * c->env_lvl * 4.5f;
+            float env_oct_b = (link_mode == PRISM_LINK_MIRROR) ? -env_oct_a : env_oct_a;
+
+            mod_oct_a = base_a_oct + sweep_oct_a + c->sm_lfo_mod * lfo_a * 3.8f + env_oct_a;
+            mod_oct_b = base_b_oct + sweep_oct_b + c->sm_lfo_mod * lfo_b * 3.8f + env_oct_b;
         }
-
-        /* Live Play Sweep FX (+/- 3.5 octaves; if fx_link is on, B sweeps with A or mirrored when Link B = Mirror) */
-        float sweep_oct_a = c->sm_sweep_fx2 * 3.5f;
-        float sweep_oct_b = sweep_oct_a * c->sm_fx_link * ((link_mode == PRISM_LINK_MIRROR) ? -1.0f : 1.0f);
-
-        /* Pitch modulation in octaves */
-        float env_oct_a = c->sm_env_mod * c->env_lvl * 4.5f;
-        float env_oct_b = (link_mode == PRISM_LINK_MIRROR) ? -env_oct_a : env_oct_a;
-
-        float mod_oct_a = base_a_oct + sweep_oct_a + c->sm_lfo_mod * lfo_a * 3.8f + env_oct_a;
-        float mod_oct_b = base_b_oct + sweep_oct_b + c->sm_lfo_mod * lfo_b * 3.8f + env_oct_b;
 
         if ((i & (uint32_t)(coeff_step - 1)) == 0) {
             cur_cut_a = clampf(exp2f(mod_oct_a), 20.0f, nyq_limit);
@@ -733,6 +767,10 @@ void prism_core_process(PrismCore *c,
         float scr = c->sm_scream_fx;
         float eff_res_a = clampf(c->sm_res_a + scr * (0.93f - c->sm_res_a) * 0.85f, 0.0f, 1.0f);
         float eff_res_b = clampf(c->sm_res_b + scr * (0.93f - c->sm_res_b) * (0.35f + 0.50f * c->sm_fx_link), 0.0f, 1.0f);
+        if (link_mode == PRISM_LINK_ONE_KNOB) {
+            eff_res_a *= one_knob_res_scale;
+            eff_res_b = eff_res_a;
+        }
 
         /* Analog Pre-Drive saturation stage (boosted by Scream FX) */
         float drv = clampf(c->sm_drive + scr * 0.55f, 0.0f, 1.0f);

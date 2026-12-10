@@ -84,3 +84,9 @@
     lv2:appliesTo <http://dmtry3.github.io/zynthian-eka/prism> ;
     rdfs:label "12 Audio-Rate FM Metallic Growl" ;
     rdfs:seeAlso <presets.ttl> .
+
+<http://dmtry3.github.io/zynthian-eka/prism#preset_one_knob_filter>
+    a pset:Preset ;
+    lv2:appliesTo <http://dmtry3.github.io/zynthian-eka/prism> ;
+    rdfs:label "13 One Knob LP/HP" ;
+    rdfs:seeAlso <presets.ttl> .

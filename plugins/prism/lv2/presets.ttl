@@ -446,3 +446,40 @@
         [ lv2:symbol "scream_fx" ; pset:value 0 ] ,
         [ lv2:symbol "fx_zero" ; pset:value 0 ] ,
         [ lv2:symbol "fx_smooth" ; pset:value 50 ] .
+
+<http://dmtry3.github.io/zynthian-eka/prism#preset_one_knob_filter>
+    a pset:Preset ;
+    lv2:appliesTo <http://dmtry3.github.io/zynthian-eka/prism> ;
+    pset:bank <http://dmtry3.github.io/zynthian-eka/prism#bank_factory> ;
+    rdfs:label "13 One Knob LP/HP" ;
+    lv2:port
+        [ lv2:symbol "model_a" ; pset:value 0 ] ,
+        [ lv2:symbol "cutoff_a" ; pset:value 600 ] ,
+        [ lv2:symbol "res_a" ; pset:value 20 ] ,
+        [ lv2:symbol "morph_a" ; pset:value 0 ] ,
+        [ lv2:symbol "model_b" ; pset:value 0 ] ,
+        [ lv2:symbol "cutoff_b" ; pset:value 1000 ] ,
+        [ lv2:symbol "res_b" ; pset:value 20 ] ,
+        [ lv2:symbol "morph_b" ; pset:value 66.7 ] ,
+        [ lv2:symbol "routing" ; pset:value 0 ] ,
+        [ lv2:symbol "link_mode" ; pset:value 3 ] ,
+        [ lv2:symbol "ab_balance" ; pset:value 0 ] ,
+        [ lv2:symbol "invert_b" ; pset:value 0 ] ,
+        [ lv2:symbol "lfo_shape" ; pset:value 0 ] ,
+        [ lv2:symbol "lfo_rate" ; pset:value 0.5 ] ,
+        [ lv2:symbol "lfo_sync" ; pset:value 0 ] ,
+        [ lv2:symbol "lfo_phase" ; pset:value 90 ] ,
+        [ lv2:symbol "lfo_mod" ; pset:value 0 ] ,
+        [ lv2:symbol "morph_mod" ; pset:value 0 ] ,
+        [ lv2:symbol "env_mod" ; pset:value 0 ] ,
+        [ lv2:symbol "env_speed" ; pset:value 50 ] ,
+        [ lv2:symbol "drive" ; pset:value 0 ] ,
+        [ lv2:symbol "mix" ; pset:value 100 ] ,
+        [ lv2:symbol "output_db" ; pset:value 0 ] ,
+        [ lv2:symbol "bypass" ; pset:value 0 ] ,
+        [ lv2:symbol "sweep_fx" ; pset:value 0 ] ,
+        [ lv2:symbol "fx_link" ; pset:value 1 ] ,
+        [ lv2:symbol "morph_fx" ; pset:value 0 ] ,
+        [ lv2:symbol "scream_fx" ; pset:value 0 ] ,
+        [ lv2:symbol "fx_zero" ; pset:value 0 ] ,
+        [ lv2:symbol "fx_smooth" ; pset:value 50 ] .

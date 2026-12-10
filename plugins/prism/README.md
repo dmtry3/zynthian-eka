@@ -20,7 +20,7 @@
   - `Serial A>B` — Filter A feeds into Filter B (crossfaded by `Balance`).
   - `Parallel A+B` — Filter A and Filter B summed in parallel, with **`Phase B` (`Norm / Invert`)** for deep phase-cancellation notches and spectral valleys.
   - `Stereo L/R` — Left channel through Filter A, Right channel through Filter B for ultra-wide analog stereo motion.
-  - `Link B` (`Free / Offset / Mirror`): `Cutoff B` either moves independently (`Free`), tracks `Cutoff A` at a constant interval (`Offset`), or moves in the opposite direction around `1 kHz` (`Mirror`).
+  - `Link B` (`Free / Offset / Mirror / One-Knob`): `Cutoff B` either moves independently (`Free`), tracks `Cutoff A` at a constant interval (`Offset`), moves in the opposite direction around `1 kHz` (`Mirror`), or turns `Cutoff A` / `Sweep FX` into a DJ-style one-knob filter (center open, left LP, right HP).
 - **Deep Modulation Core (`LFO` & `Mod Depth` pages):**
   - **7-shape LFO:** `Sine`, `Tri`, `Saw`, `Square`, `S&H` (slewed random), `Chaos` (coupled nonlinear Buchla/Lorenz drift), and `Step 8` (8-step rhythmic groove gate).
   - Free `Rate` (`0.05..40 Hz`, reaching **audio-rate FM** growl) or Zynthian tempo `Sync` (`4 bars .. 1/64`).
@@ -29,7 +29,7 @@
   - **MIDI Note Tracking:** receiving MIDI notes shifts both filter cutoffs relative to `C4` (`60`) for melodic self-oscillation and tuned comb plucking.
 - **Analog Pre-Drive & Master (`Master` page):**
   - Compensated asymmetric pre-filter `Drive` (`0..100%`), dry/wet `Mix`, `Output` (`-18..+12 dB`), and click-free `Bypass`.
-- **12 factory presets** (bank *Factory*).
+- **13 factory presets** (bank *Factory*, including *13 One Knob LP/HP*).
 
 ## Screenshot
 
@@ -69,7 +69,7 @@ Seven pages of encoders (including a dedicated non-destructive **Effects / Play*
 | **1. Filter A** | `Model A` (`SVF / Ladder / MS-20 / Comb / Formant / Phaser`) | `Cutoff A` (`20..18000 Hz`) | `Res A` (`0..100%`) | `Morph A` (`0..100%`) |
 | **2. Filter B** | `Model B` (`SVF / Ladder / MS-20 / Comb / Formant / Phaser`) | `Cutoff B` (`20..18000 Hz`) | `Res B` (`0..100%`) | `Morph B` (`0..100%`) |
 | **3. Effects (Play)** | `Sweep FX` (`-100..+100%`, `±3.5 oct` around base cutoffs) | `FX Link` (`A Only / Linked`) | `Morph FX` (`-100..+100%`) | `Scream FX` (`0..100%`) + `FX Zero` (MIDI reset), `FX Smooth` (`0..100%`) |
-| **4. Routing** | `Routing` (`Serial A>B / Parallel A+B / Stereo L/R`) | `Link B` (`Free / Offset / Mirror`) | `Balance` (`-100..+100%`) | `Phase B` (`Norm / Invert`) |
+| **4. Routing** | `Routing` (`Serial A>B / Parallel A+B / Stereo L/R`) | `Link B` (`Free / Offset / Mirror / One-Knob`) | `Balance` (`-100..+100%`) | `Phase B` (`Norm / Invert`) |
 | **5. LFO** | `Shape` (`Sine / Tri / Saw / Square / S&H / Chaos / Step 8`) | `Rate` (`0.05..40 Hz` / Sync) | `Sync` (`Free / Sync`) | `B Phase` (`0..180°`) |
 | **6. Mod Depth** | `LFO > Cut` (`-100..+100%`) | `Mod > Morph` (`-100..+100%`) | `Env > Cut` (`-100..+100%`) | `Env Speed` (`0..100%`) |
 | **7. Master** | `Drive` (`0..100%`) | `Mix` (`0..100%`) | `Output` (`-18..+12 dB`) | `Bypass` (`Off / On`) |

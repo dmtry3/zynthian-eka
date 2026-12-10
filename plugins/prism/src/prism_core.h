@@ -27,10 +27,11 @@ enum {
 };
 
 enum {
-    PRISM_LINK_FREE   = 0,
-    PRISM_LINK_OFFSET = 1,
-    PRISM_LINK_MIRROR = 2,
-    PRISM_LINK_COUNT  = 3
+    PRISM_LINK_FREE     = 0,
+    PRISM_LINK_OFFSET   = 1,
+    PRISM_LINK_MIRROR   = 2,
+    PRISM_LINK_ONE_KNOB = 3,
+    PRISM_LINK_COUNT    = 4
 };
 
 enum {

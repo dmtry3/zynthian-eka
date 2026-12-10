@@ -46,9 +46,9 @@ CONTROL_PORTS = [
     dict(idx=13, sym="routing",     name="Routing",    grp="g_route",  default=0,       min=0,      max=2,
          props=["lv2:integer", "lv2:enumeration"],
          points=[("Serial A>B", 0), ("Parallel A+B", 1), ("Stereo L/R", 2)]),
-    dict(idx=14, sym="link_mode",   name="Link B",     grp="g_route",  default=0,       min=0,      max=2,
+    dict(idx=14, sym="link_mode",   name="Link B",     grp="g_route",  default=0,       min=0,      max=3,
          props=["lv2:integer", "lv2:enumeration"],
-         points=[("Free", 0), ("Offset", 1), ("Mirror", 2)]),
+         points=[("Free", 0), ("Offset", 1), ("Mirror", 2), ("One-Knob", 3)]),
     dict(idx=15, sym="ab_balance",  name="Balance",    grp="g_route",  default=0.0,     min=-100.0, max=100.0,   unit="units:pc"),
     dict(idx=16, sym="invert_b",    name="Phase B",    grp="g_route",  default=0,       min=0,      max=1,
          props=["lv2:integer", "lv2:toggled", "lv2:enumeration"],
@@ -180,6 +180,12 @@ PRESETS = [
         routing=0, link_mode=1, ab_balance=0.0, invert_b=0,
         lfo_shape=0, lfo_rate=32.0, lfo_sync=0, lfo_phase=90.0,
         lfo_mod=48.0, morph_mod=35.0, env_mod=55.0, env_speed=75.0, drive=58.0)),
+    ("one_knob_filter", "13 One Knob LP/HP", dict(
+        model_a=0, cutoff_a=600.0, res_a=20.0, morph_a=0.0,
+        model_b=0, cutoff_b=1000.0, res_b=20.0, morph_b=66.7,
+        routing=0, link_mode=3, ab_balance=0.0, invert_b=0,
+        lfo_shape=0, lfo_rate=0.50, lfo_sync=0, lfo_phase=90.0,
+        lfo_mod=0.0, morph_mod=0.0, env_mod=0.0, drive=0.0, mix=100.0)),
 ]
 
 

@@ -103,6 +103,7 @@ LINKS = (
     ("FREE",   "#8b949e"),
     ("OFFSET", "#ff922b"),
     ("MIRROR", "#cc5de8"),
+    ("1-KNOB", "#51cf66"),
 )
 
 LFO_SHAPES = (
@@ -1000,7 +1001,7 @@ class zynthian_widget_eka_prism(zynthian_widget_base.zynthian_widget_base):
         morph_b = _clamp(self._get("morph_b", 25.0), 0.0, 100.0)
 
         routing = int(round(_clamp(self._get("routing", 0), 0, 2)))
-        link_m  = int(round(_clamp(self._get("link_mode", 0), 0, 2)))
+        link_m  = int(round(_clamp(self._get("link_mode", 0), 0, len(LINKS) - 1)))
         ab_bal  = _clamp(self._get("ab_balance", 0.0), -100.0, 100.0)
         inv_b   = int(round(_clamp(self._get("invert_b", 0), 0, 1)))
 
@@ -1042,16 +1043,41 @@ class zynthian_widget_eka_prism(zynthian_widget_base.zynthian_widget_base):
             in_pk, out_pk, _, _, _, _, lfo_a, lfo_b, env_lv, bpm = self._telemetry
             oct_a = math.log2(cut_a)
             oct_b = math.log2(cut_b)
-            if link_m == 1:
-                oct_b = oct_a + (oct_b - 9.965784)
-            elif link_m == 2:
-                oct_b = 2.0 * 9.965784 - oct_a + (oct_b - 9.965784) * 0.5
-            sw_a = (sweep_fx * 0.01) * 3.5
-            sw_b = sw_a * (1.0 if fx_link else 0.0) * (-1.0 if link_m == 2 else 1.0)
-            env_oct_a = (env_mod * 0.01) * env_lv * 4.5
-            env_oct_b = -env_oct_a if link_m == 2 else env_oct_a
-            eff_ca = _clamp(2.0 ** (oct_a + sw_a + (lfo_mod * 0.01) * lfo_a * 3.8 + env_oct_a), F_MIN, F_MAX)
-            eff_cb = _clamp(2.0 ** (oct_b + sw_b + (lfo_mod * 0.01) * lfo_b * 3.8 + env_oct_b), F_MIN, F_MAX)
+            if link_m == 3:
+                lo_oct = 4.32192809
+                hi_oct = 14.13570929
+                mid_oct = 9.22881869
+                half_sp = 4.90689060
+                dead = 0.03
+                pos = _clamp(
+                    (oct_a - mid_oct) / half_sp
+                    + (sweep_fx * 0.01)
+                    + (lfo_mod * 0.01) * lfo_a * 0.5
+                    + (env_mod * 0.01) * env_lv * 0.6,
+                    -1.0, 1.0,
+                )
+                if pos < -dead:
+                    t = (-pos - dead) / (1.0 - dead)
+                    eff_ca = _clamp(2.0 ** (hi_oct - t * (hi_oct - lo_oct)), F_MIN, F_MAX)
+                    eff_cb = F_MIN
+                elif pos > dead:
+                    t = (pos - dead) / (1.0 - dead)
+                    eff_ca = F_MAX
+                    eff_cb = _clamp(2.0 ** (lo_oct + t * (hi_oct - lo_oct)), F_MIN, F_MAX)
+                else:
+                    eff_ca = F_MAX
+                    eff_cb = F_MIN
+            else:
+                if link_m == 1:
+                    oct_b = oct_a + (oct_b - 9.965784)
+                elif link_m == 2:
+                    oct_b = 2.0 * 9.965784 - oct_a + (oct_b - 9.965784) * 0.5
+                sw_a = (sweep_fx * 0.01) * 3.5
+                sw_b = sw_a * (1.0 if fx_link else 0.0) * (-1.0 if link_m == 2 else 1.0)
+                env_oct_a = (env_mod * 0.01) * env_lv * 4.5
+                env_oct_b = -env_oct_a if link_m == 2 else env_oct_a
+                eff_ca = _clamp(2.0 ** (oct_a + sw_a + (lfo_mod * 0.01) * lfo_a * 3.8 + env_oct_a), F_MIN, F_MAX)
+                eff_cb = _clamp(2.0 ** (oct_b + sw_b + (lfo_mod * 0.01) * lfo_b * 3.8 + env_oct_b), F_MIN, F_MAX)
             mfx_a = morph_fx * 0.75
             mfx_b = mfx_a * (1.0 if fx_link else 0.25)
             eff_ma = _clamp(morph_a + mfx_a + morph_mod * (0.65 * lfo_a + 0.55 * (env_lv - 0.3)), 0.0, 100.0)
@@ -1093,6 +1119,14 @@ class zynthian_widget_eka_prism(zynthian_widget_base.zynthian_widget_base):
         scr_norm = scream_fx * 0.01
         eff_res_a = _clamp(res_a + scr_norm * (93.0 - res_a) * 0.85, 0.0, 100.0)
         eff_res_b = _clamp(res_b + scr_norm * (93.0 - res_b) * (0.85 if fx_link else 0.35), 0.0, 100.0)
+        if link_m == 3:
+            lo_oct = 4.32192809
+            hi_oct = 14.13570929
+            t_a = (hi_oct - math.log2(eff_ca)) / (hi_oct - lo_oct)
+            t_b = (math.log2(eff_cb) - lo_oct) / (hi_oct - lo_oct)
+            res_scale = _clamp(max(t_a, t_b) / 0.08, 0.0, 1.0)
+            eff_res_a *= res_scale
+            eff_res_b = eff_res_a
 
         q_ca = int(round(math.log2(eff_ca) * 140.0))
         q_cb = int(round(math.log2(eff_cb) * 140.0))
@@ -1287,9 +1321,18 @@ class zynthian_widget_eka_prism(zynthian_widget_base.zynthian_widget_base):
         self._cfg("xy_puck", fill=p_col, outline=BYP_HI if byp else LABEL_HI)
         self._coords("xy_puck_dot", px - 3, py - 3, px + 3, py + 3)
 
-        oct_shift = (sweep_fx * 0.01) * 3.5
         m_txt = f"MORPH {morph_fx:+.0f}%" if abs(morph_fx) >= 0.5 else "MORPH 0%"
-        self._cfg("xy_readout", text=f"SWEEP {sweep_fx:+.0f}% ({oct_shift:+.1f} oct) · {m_txt}", fill=BYP_HI if byp else LABEL_HI)
+        if link_m == 3:
+            if eff_ca < 17500.0:
+                sw_txt = f"1-KNOB LP {_fmt_freq(eff_ca)}"
+            elif eff_cb > 21.0:
+                sw_txt = f"1-KNOB HP {_fmt_freq(eff_cb)}"
+            else:
+                sw_txt = "1-KNOB OPEN"
+            self._cfg("xy_readout", text=f"{sw_txt} · {m_txt}", fill=BYP_HI if byp else LABEL_HI)
+        else:
+            oct_shift = (sweep_fx * 0.01) * 3.5
+            self._cfg("xy_readout", text=f"SWEEP {sweep_fx:+.0f}% ({oct_shift:+.1f} oct) · {m_txt}", fill=BYP_HI if byp else LABEL_HI)
         self._cfg("xy_spring_tag", text="SPRING (SNAP 0)" if self.fx_snap else "HOLD", fill=COL_ENV if self.fx_snap else LABEL_DIM)
 
         # Scream FX slider + "0" button
