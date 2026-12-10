@@ -1904,38 +1904,70 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         if mode in (0, 1, 2):
             n = (4, 8, 16)[mode]
             return [(i * 100.0 / n, (i + 1) * 100.0 / n) for i in range(n)]
-        # Mode 3: Transient onset detection from LV2 worker peaks (skips leading silence)
+        # Mode 3: Log-compressed adaptive transient onset detection with attack backtrack
         peaks = self._get_pad_peaks(pad_idx, path)
         if not peaks or len(peaks) < 8:
             return [(i * 100.0 / 8.0, (i + 1) * 100.0 / 8.0) for i in range(8)]
+        n = len(peaks)
         env = [max(abs(mn), abs(mx)) for (mn, mx) in peaks]
         mx_e = max(env) or 1.0
         env = [e / mx_e for e in env]
-        # Positive energy flux (onset curve)
-        n = len(env)
-        flux = [0.0] * n
+        # Log-compressed envelope boosts quiet percussive hits (hi-hats, ghost snares)
+        log_k = 12.0
+        inv_log = 1.0 / math.log1p(log_k)
+        lenv = [math.log1p(log_k * e) * inv_log for e in env]
+        # 2-bin positive onset rise (catches both sharp 1-bin and 2-bin attacks)
+        rise = [0.0] * n
         for i in range(1, n):
-            d = env[i] - env[i - 1]
-            flux[i] = d if d > 0.0 else 0.0
-        # Threshold inversely controlled by sensitivity (0..100%)
-        thr = 0.42 - 0.36 * (max(0, min(100, sens)) / 100.0)
-        min_gap = max(3, n // 24)
+            prev_min = lenv[i - 1] if i == 1 else min(lenv[i - 1], lenv[i - 2])
+            d = lenv[i] - prev_min
+            rise[i] = d if d > 0.0 else 0.0
+        # Adaptive local baseline rejects ripples in loud decay tails
+        win = 6
+        novelty = [0.0] * n
+        for i in range(1, n):
+            w0 = max(0, i - win)
+            w1 = min(n, i + win + 1)
+            loc_mean = sum(rise[w0:w1]) / float(w1 - w0)
+            nv = rise[i] - 0.55 * loc_mean
+            novelty[i] = nv if nv > 0.0 else 0.0
+        # Threshold & min_gap controlled by sensitivity (0..100%)
+        s_norm = max(0, min(100, sens)) / 100.0
+        thr = 0.34 - 0.28 * s_norm
+        amp_floor = 0.08 - 0.05 * s_norm
+        min_gap = max(3, int(round(n / (28.0 + 28.0 * s_norm))))
         # Detect first active sound instead of pinning Slice 1 to 0%
-        onset_floor = max(0.06, thr * 0.45)
         first_idx = 0
         for i in range(0, n - 2):
-            if env[i] >= onset_floor:
+            if env[i] >= max(0.04, amp_floor):
                 first_idx = max(0, i - 1)  # 1-bin pre-roll to preserve attack
                 break
-        starts = [first_idx]
-        last = first_idx
-        for i in range(max(2, first_idx + min_gap), n - 2):
-            if (i - last) >= min_gap and flux[i] >= thr and env[i] >= thr * 0.65:
-                if flux[i] >= flux[i - 1] and flux[i] >= flux[i + 1]:
-                    starts.append(i)
-                    last = i
-                    if len(starts) >= EP_PADS:
-                        break
+        # Collect ALL onset candidates across the entire sample (no early break!)
+        cands = []  # (onset_idx, strength)
+        for i in range(max(2, first_idx + min_gap), n - 1):
+            nv = novelty[i]
+            if nv >= thr and env[i] >= amp_floor:
+                prev_nv = novelty[i - 1]
+                next_nv = novelty[i + 1] if (i + 1 < n) else 0.0
+                if nv >= prev_nv and nv >= next_nv:
+                    # Backtrack up to 2 bins to the true attack start (valley before peak)
+                    st = i
+                    for _ in range(2):
+                        if st > 0 and env[st - 1] < env[st] and env[st - 1] <= env[i] * 0.55:
+                            st -= 1
+                        else:
+                            break
+                    if cands and (st - cands[-1][0]) < min_gap:
+                        if nv > cands[-1][1]:
+                            cands[-1] = (st, nv)
+                    elif st > first_idx + 1:
+                        cands.append((st, nv))
+        # If more than 16 hits detected, keep the 16 strongest across the full sample
+        if len(cands) > EP_PADS - 1:
+            cands.sort(key=lambda item: item[1], reverse=True)
+            cands = cands[:EP_PADS - 1]
+            cands.sort(key=lambda item: item[0])
+        starts = [first_idx] + [st for (st, _) in cands]
         if len(starts) < 2:
             s0 = (first_idx * 100.0) / float(n)
             if s0 >= 80.0:
@@ -3645,6 +3677,9 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         wx0, wx1 = ix0 + pad_x, ix1 - pad_x
         ww = max(1.0, wx1 - wx0)
         c.create_rectangle(ix0, wy0, ix1, wy1, fill="#101218", outline="#383844", width=1)
+        # Subtle top/bottom handle rails so marker grab zones vs middle zoom/pan zone are clear
+        c.create_rectangle(ix0 + 1, wy0 + 1, ix1 - 1, wy0 + 22, fill="#151926", outline="")
+        c.create_rectangle(ix0 + 1, wy1 - 18, ix1 - 1, wy1 - 1, fill="#151926", outline="")
 
         def _pct_to_x(pct):
             return wx0 + ((pct - v0) / vspan) * ww
@@ -3734,8 +3769,8 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                     mcol = "#ffffff" if is_adj else COL_PEND
                 lw = 3 if is_drag else (2 if (is_adj or is_outer) else 1)
                 c.create_line(mx, wy0 + 1, mx, wy1 - 1, fill=mcol, width=lw)
-                hw = 9 if (is_outer or is_drag) else 7
-                hh = 12 if (is_outer or is_drag) else 10
+                hw = 10 if (is_outer or is_drag) else 8
+                hh = 14 if (is_outer or is_drag) else 12
                 c.create_polygon(mx - hw, wy0 + 1, mx + hw, wy0 + 1, mx, wy0 + hh,
                                  fill=mcol, outline="")
                 if is_outer or is_adj or is_drag:
@@ -3757,10 +3792,10 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                 c.create_text(bx, wy1 - 13, text=btxt, fill="#ffffff", font=(fam, ftiny, "bold"))
             else:
                 c.create_text(ix1 - 6, wy1 - 4, anchor="se",
-                              text="↕Zoom  ↔Pan  2×Tap +",
+                              text="Mid: ↕Zoom ↔Pan  ▲▼: Markers",
                               fill="#586074", font=(fam, max(6, ftiny - 1)))
 
-            self.hit_boxes.append((ix0, wy0, ix1, wy1, "slicer_wave", (p, wx0, wx1, v0, v1)))
+            self.hit_boxes.append((ix0, wy0, ix1, wy1, "slicer_wave", (p, wx0, wx1, v0, v1, wy0, wy1)))
         elif not path:
             self.hit_boxes.append((ix0, wy0, ix1, wy1, "slicer_load", p))
 
@@ -5281,21 +5316,27 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                 return
 
             if action == "slicer_wave":
-                p_i, wx0, wx1, v0, v1 = arg
+                if len(arg) >= 7:
+                    p_i, wx0, wx1, v0, v1, wy0, wy1 = arg[:7]
+                    handle_zone = (y <= wy0 + 30) or (y >= wy1 - 26)
+                else:
+                    p_i, wx0, wx1, v0, v1 = arg[:5]
+                    handle_zone = True
                 ww = max(1.0, wx1 - wx0)
                 vspan = max(0.1, v1 - v0)
                 pts = self.slicer_points
                 best_mi = -1
-                best_dist = 26.0
-                for mi in range(len(pts)):
-                    mpct = pts[mi]
-                    if mpct < v0 - 1.0 or mpct > v1 + 1.0:
-                        continue
-                    mx = wx0 + ((mpct - v0) / vspan) * ww
-                    d = abs(x - mx)
-                    if d < best_dist:
-                        best_dist = d
-                        best_mi = mi
+                if handle_zone:
+                    best_dist = 26.0
+                    for mi in range(len(pts)):
+                        mpct = pts[mi]
+                        if mpct < v0 - 1.0 or mpct > v1 + 1.0:
+                            continue
+                        mx = wx0 + ((mpct - v0) / vspan) * ww
+                        d = abs(x - mx)
+                        if d < best_dist:
+                            best_dist = d
+                            best_mi = mi
                 if best_mi >= 0:
                     self.slicer_drag_mi = best_mi
                     self.slicer_sel = min(best_mi, max(0, len(pts) - 2))
