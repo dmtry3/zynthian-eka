@@ -100,6 +100,16 @@ EpSample* ep_sample_load(const char* path, double max_seconds, int* err) {
     if (a > pk) pk = a;
   }
 
+  /* Peak-normalize Freesound samples to -1 dBFS (0.891) so auditioned sounds have consistent level. */
+  if (pk > 1e-4f && strstr(path, "/Freesound/") != NULL) {
+    float gain = 0.89125f / pk;
+    if (gain > 16.0f) gain = 16.0f; /* cap at +24 dB to avoid boosting silence/noise floor */
+    for (int64_t i = 0; i < 2 * n; i++) {
+      d[i] *= gain;
+    }
+    pk *= gain;
+  }
+
   s->frames = n;
   s->channels = ch;
   s->rate = info.samplerate;
