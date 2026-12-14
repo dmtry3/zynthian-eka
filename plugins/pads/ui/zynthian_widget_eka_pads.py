@@ -4,6 +4,7 @@
 # waveform inspector, Auto-Select syncing Zynthian's 4 physical encoders,
 # and 8-scene 16-step sequencer with Overdub and M-VAVE SMC-PAD support.
 
+import difflib
 import json
 import logging
 import math
@@ -209,23 +210,69 @@ FREESOUND_TAG_MAP = {
 }
 
 
-def _freesound_build_url(query, tags, max_dur, page, api_key):
+FREESOUND_VOCAB = (
+    "acoustic", "african", "ambient", "analog", "arp", "atmospheric",
+    "bass", "beat", "bell", "bongo", "boom", "brass", "break", "brush",
+    "cabasa", "chime", "choir", "chord", "cinematic", "clap", "clave",
+    "closed", "conga", "cowbell", "crash", "crisp", "cymbal", "darbuka",
+    "dark", "deep", "delay", "dirty", "distorted", "djembe", "drone",
+    "drum", "drums", "dub", "electric", "electro", "electronic", "epic",
+    "ethnic", "flute", "funk", "glitch", "gong", "groove", "guitar",
+    "hand", "hard", "heavy", "hihat", "hit", "house", "huge", "impact",
+    "indian", "industrial", "jazz", "kalimba", "kick", "koto", "latin",
+    "lead", "lofi", "loop", "marimba", "metal", "metallic", "minimal",
+    "modular", "noise", "open", "orchestral", "organ", "oriental", "pad",
+    "percussion", "piano", "pluck", "punch", "punchy", "reverb", "ride",
+    "rim", "rimshot", "riser", "rock", "sample", "shaker", "short",
+    "sidestick", "sitar", "snap", "snare", "soft", "sound", "splash",
+    "stab", "steel", "stomp", "string", "strings", "sub", "sweep", "synth",
+    "tabla", "taiko", "tambourine", "tape", "techno", "texture", "tom",
+    "toms", "trap", "tribal", "vintage", "vinyl", "vocal", "voice", "warm",
+    "wood", "woodblock", "world", "zap",
+)
+
+
+def _freesound_fix_typos(query):
+    """Auto-correct obvious touchscreen typos against common audio/drum terms."""
+    words = (query or "").strip().split()
+    if not words:
+        return "", False
+    out = []
+    changed = False
+    for w in words:
+        wl = w.lower()
+        if len(wl) >= 4 and wl.isalpha() and wl not in FREESOUND_VOCAB:
+            m = difflib.get_close_matches(wl, FREESOUND_VOCAB, n=1, cutoff=0.75)
+            if m:
+                out.append(m[0])
+                changed = True
+                continue
+        out.append(w)
+    return " ".join(out), changed
+
+
+def _freesound_build_url(query, tags, max_dur, page, api_key, relaxed=False):
     q_user = (query or "").strip()
-    q_parts = [q_user] if q_user else []
+    if relaxed and q_user:
+        toks = [t for t in re.split(r"\s+", q_user) if t]
+        q_parts = [" OR ".join(toks)] if len(toks) >= 2 else toks
+    else:
+        q_parts = [q_user] if q_user else []
     filters = []
-    for t in (tags or ()):
-        tl = str(t).strip().lower()
-        mapped = FREESOUND_TAG_MAP.get(tl)
-        if mapped:
-            if not q_user:
-                q_parts.append(mapped[0])
-            filters.append(mapped[1])
-        else:
-            ts = re.sub(r"[^A-Za-z0-9_\-]", "", tl)
-            if ts:
+    if not (relaxed and q_user):
+        for t in (tags or ()):
+            tl = str(t).strip().lower()
+            mapped = FREESOUND_TAG_MAP.get(tl)
+            if mapped:
                 if not q_user:
-                    q_parts.append(ts)
-                filters.append("tag:%s" % ts)
+                    q_parts.append(mapped[0])
+                filters.append(mapped[1])
+            else:
+                ts = re.sub(r"[^A-Za-z0-9_\-]", "", tl)
+                if ts:
+                    if not q_user:
+                        q_parts.append(ts)
+                    filters.append("tag:%s" % ts)
     if max_dur is not None:
         filters.append("duration:[0 TO %g]" % float(max_dur))
     params = {
@@ -633,6 +680,8 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         self._fs_nav_queue = []     # thread-safe queue of arrow actions drained on Tk main thread
         self._fs_pending_query = None
         self._fs_pending_key = None
+        self._fs_fb_level = 0       # 0=exact, 1=wider duration, 2=OR multi-word broad match
+        self._fs_eff_query = ""
         self._fs_search_job = None  # (proc, tmp_path, gen)
         self._fs_dl_job = None      # (proc, tmp_path, dst_path, pad_idx, sid, sname)
         self._pending_audition = None  # None or (pad_idx, prev_wave_seq, deadline, vel)
@@ -2270,12 +2319,12 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             if act == "left":
                 if self.fs_page > 1 and not self.fs_busy:
                     self._fs_auto_pick = "first"
-                    self._fs_start_search(self.fs_page - 1, redraw=False)
+                    self._fs_start_search(self.fs_page - 1, redraw=False, fallback=self._fs_fb_level)
                 return
             if act == "right":
                 if self.fs_page < self.fs_total_pages and not self.fs_busy:
                     self._fs_auto_pick = "first"
-                    self._fs_start_search(self.fs_page + 1, redraw=False)
+                    self._fs_start_search(self.fs_page + 1, redraw=False, fallback=self._fs_fb_level)
                 return
             if not self.fs_results:
                 continue
@@ -2288,13 +2337,13 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                     picked = True
                 elif self.fs_page < self.fs_total_pages and not self.fs_busy:
                     self._fs_auto_pick = "first"
-                    self._fs_start_search(self.fs_page + 1, redraw=False)
+                    self._fs_start_search(self.fs_page + 1, redraw=False, fallback=self._fs_fb_level)
                     return
             elif act == "up":
                 if self.fs_sel <= 0:
                     if self.fs_page > 1 and not self.fs_busy:
                         self._fs_auto_pick = "last"
-                        self._fs_start_search(self.fs_page - 1, redraw=False)
+                        self._fs_start_search(self.fs_page - 1, redraw=False, fallback=self._fs_fb_level)
                         return
                     self.fs_sel = 0
                     picked = True
@@ -2502,10 +2551,30 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                                     "username": str(row.get("username") or ""),
                                 })
                             cnt = int(data.get("count") or len(items))
+                            # Smart fallback cascade if exact query returned 0 results on page 1
+                            if not items and self.fs_page == 1:
+                                dur_cur = FREESOUND_DUR_FILTERS[self.fs_dur_idx % len(FREESOUND_DUR_FILTERS)][1]
+                                eff_q = self._fs_eff_query or self.fs_query
+                                if self._fs_fb_level == 0 and dur_cur is not None and dur_cur < 10.0:
+                                    self._fs_start_search(1, redraw=False, fallback=1)
+                                    return
+                                if self._fs_fb_level < 2 and eff_q and (len(eff_q.split()) >= 2 or self.fs_tags):
+                                    self._fs_start_search(1, redraw=False, fallback=2)
+                                    return
                             self.fs_results = items
                             self.fs_total_count = cnt
                             self.fs_total_pages = max(1, (cnt + FREESOUND_PAGE_SIZE - 1) // FREESOUND_PAGE_SIZE)
-                            self.fs_status = ("%d sounds" % cnt) if items else "No sounds found"
+                            if items:
+                                note = ""
+                                if self._fs_eff_query and self._fs_eff_query.lower() != self.fs_query.lower():
+                                    note = " (%s)" % self._fs_eff_query
+                                elif self._fs_fb_level >= 2:
+                                    note = " (broad)"
+                                elif self._fs_fb_level == 1:
+                                    note = " (<10s)"
+                                self.fs_status = "%d sounds%s" % (cnt, note)
+                            else:
+                                self.fs_status = "No sounds found"
                             if items:
                                 ap = self._fs_auto_pick
                                 self._fs_auto_pick = None
@@ -2554,7 +2623,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                         pass
                     self.fs_status = "Download failed: %s" % str(e)[:28]
 
-    def _fs_start_search(self, page=1, redraw=True):
+    def _fs_start_search(self, page=1, redraw=True, fallback=0):
         key = _freesound_load_key()
         if not key:
             self.fs_status = "No API key — tap 'Key' to enter token"
@@ -2586,9 +2655,25 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         gen = self.fs_req_gen
         self.fs_page = max(1, int(page))
         self.fs_busy = True
-        self.fs_status = "Searching Freesound..."
+        self._fs_fb_level = int(fallback)
+        eff_q, fixed = _freesound_fix_typos(self.fs_query)
+        self._fs_eff_query = eff_q if fixed else self.fs_query
+        if fallback >= 2:
+            self.fs_status = "Broadening search..."
+        elif fallback == 1:
+            self.fs_status = "Searching longer sounds..."
+        elif fixed:
+            self.fs_status = "Searching '%s'..." % eff_q[:24]
+        else:
+            self.fs_status = "Searching Freesound..."
         dur_val = FREESOUND_DUR_FILTERS[self.fs_dur_idx % len(FREESOUND_DUR_FILTERS)][1]
-        url = _freesound_build_url(self.fs_query, self.fs_tags, dur_val, self.fs_page, key)
+        if fallback == 1 and dur_val is not None and dur_val < 10.0:
+            dur_val = 10.0
+        elif fallback >= 2:
+            dur_val = None if (dur_val is None or dur_val >= 10.0) else 15.0
+        url = _freesound_build_url(
+            self._fs_eff_query, self.fs_tags, dur_val, self.fs_page, key, relaxed=(fallback >= 2)
+        )
         tmp_path = os.path.join(tempfile.gettempdir(), "eka_fs_search_%d_%d.json" % (os.getpid(), gen))
         try:
             proc = subprocess.Popen(
@@ -7083,7 +7168,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                 return
 
             if action == "freesound_page":
-                self._fs_start_search(max(1, min(self.fs_total_pages, self.fs_page + arg)))
+                self._fs_start_search(max(1, min(self.fs_total_pages, self.fs_page + arg)), fallback=self._fs_fb_level)
                 return
 
             if action == "folder_pick":
