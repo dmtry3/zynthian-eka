@@ -630,6 +630,9 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         self.fs_loaded_id = {}      # pad_idx -> sound_id currently loaded via Freesound
         self.fs_sel = -1            # highlighted result row index (for ALT arrow cursor)
         self._fs_auto_pick = None   # None | "first" | "last" after page turn via arrow keys
+        self._fs_nav_queue = []     # thread-safe queue of arrow actions drained on Tk main thread
+        self._fs_pending_query = None
+        self._fs_pending_key = None
         self._fs_search_job = None  # (proc, tmp_path, gen)
         self._fs_dl_job = None      # (proc, tmp_path, dst_path, pad_idx, sid, sname)
         self._pending_audition = None  # None or (pad_idx, prev_wave_seq, deadline, vel)
@@ -2217,52 +2220,89 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
     def arrow_up(self):
         if not self.fs_popup:
             return False
-        if not self.fs_results:
-            return True
-        if self.fs_sel <= 0:
-            if self.fs_page > 1 and not self.fs_busy:
-                self._fs_auto_pick = "last"
-                self._fs_start_search(self.fs_page - 1)
-                return True
-            self.fs_sel = 0
-        else:
-            self.fs_sel -= 1
-        self._fs_download_and_load(self.fs_results[self.fs_sel], cancel_active=True)
+        self._fs_nav_queue.append("up")
         return True
 
     def arrow_down(self):
         if not self.fs_popup:
             return False
-        if not self.fs_results:
-            return True
-        if self.fs_sel < 0:
-            self.fs_sel = 0
-        elif self.fs_sel + 1 < len(self.fs_results):
-            self.fs_sel += 1
-        elif self.fs_page < self.fs_total_pages and not self.fs_busy:
-            self._fs_auto_pick = "first"
-            self._fs_start_search(self.fs_page + 1)
-            return True
-        else:
-            return True
-        self._fs_download_and_load(self.fs_results[self.fs_sel], cancel_active=True)
+        self._fs_nav_queue.append("down")
         return True
 
     def arrow_left(self):
         if not self.fs_popup:
             return False
-        if self.fs_page > 1 and not self.fs_busy:
-            self._fs_auto_pick = "first"
-            self._fs_start_search(self.fs_page - 1)
+        self._fs_nav_queue.append("left")
         return True
 
     def arrow_right(self):
         if not self.fs_popup:
             return False
-        if self.fs_page < self.fs_total_pages and not self.fs_busy:
-            self._fs_auto_pick = "first"
-            self._fs_start_search(self.fs_page + 1)
+        self._fs_nav_queue.append("right")
         return True
+
+    def _fs_process_nav(self):
+        """Drain queued ALT/arrow navigation and keyboard callbacks safely on Tk main thread."""
+        if self._fs_pending_key is not None:
+            k = (self._fs_pending_key or "").strip()
+            self._fs_pending_key = None
+            try:
+                _freesound_save_key(k)
+                self.fs_status = "API key saved — tap Search or a Tag" if k else "API key cleared"
+                self._toast("Freesound key saved" if k else "Freesound key cleared", secs=2.0)
+            except Exception as e:
+                self.fs_status = "Key save error: %s" % str(e)[:36]
+
+        if self._fs_pending_query is not None:
+            q = (self._fs_pending_query or "").strip()
+            self._fs_pending_query = None
+            self.fs_query = q
+            self.fs_page = 1
+            self._fs_start_search(1, redraw=False)
+
+        if not self._fs_nav_queue:
+            return
+        actions = list(self._fs_nav_queue)
+        self._fs_nav_queue.clear()
+
+        picked = False
+        for act in actions:
+            if act == "left":
+                if self.fs_page > 1 and not self.fs_busy:
+                    self._fs_auto_pick = "first"
+                    self._fs_start_search(self.fs_page - 1, redraw=False)
+                return
+            if act == "right":
+                if self.fs_page < self.fs_total_pages and not self.fs_busy:
+                    self._fs_auto_pick = "first"
+                    self._fs_start_search(self.fs_page + 1, redraw=False)
+                return
+            if not self.fs_results:
+                continue
+            if act == "down":
+                if self.fs_sel < 0:
+                    self.fs_sel = 0
+                    picked = True
+                elif self.fs_sel + 1 < len(self.fs_results):
+                    self.fs_sel += 1
+                    picked = True
+                elif self.fs_page < self.fs_total_pages and not self.fs_busy:
+                    self._fs_auto_pick = "first"
+                    self._fs_start_search(self.fs_page + 1, redraw=False)
+                    return
+            elif act == "up":
+                if self.fs_sel <= 0:
+                    if self.fs_page > 1 and not self.fs_busy:
+                        self._fs_auto_pick = "last"
+                        self._fs_start_search(self.fs_page - 1, redraw=False)
+                        return
+                    self.fs_sel = 0
+                    picked = True
+                else:
+                    self.fs_sel -= 1
+                    picked = True
+        if picked and 0 <= self.fs_sel < len(self.fs_results):
+            self._fs_download_and_load(self.fs_results[self.fs_sel], cancel_active=True, redraw=False)
 
     def _fs_open(self, pad_idx=None):
         p = (self.sel_pad if pad_idx is None else int(pad_idx)) & 15
@@ -2378,19 +2418,10 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                 self._toast("Keyboard unavailable — use Tag chips", secs=2.0)
 
     def _fs_on_query_entered(self, text):
-        self.fs_query = (text or "").strip()
-        self.fs_page = 1
-        self._fs_start_search(1)
+        self._fs_pending_query = text if text is not None else ""
 
     def _fs_on_key_entered(self, text):
-        k = (text or "").strip()
-        try:
-            _freesound_save_key(k)
-            self.fs_status = "API key saved — tap Search or a Tag" if k else "API key cleared"
-            self._toast("Freesound key saved" if k else "Freesound key cleared", secs=2.0)
-        except Exception as e:
-            self.fs_status = "Key save error: %s" % str(e)[:36]
-        self._fs_schedule_refresh()
+        self._fs_pending_key = text if text is not None else ""
 
     def _fs_toggle_tag(self, tag):
         if tag in self.fs_tags:
@@ -2413,6 +2444,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
 
     def _fs_poll_jobs(self):
         """Poll non-blocking curl search/download subprocesses (no background threads)."""
+        self._fs_process_nav()
         sjob = self._fs_search_job
         if sjob is not None:
             proc, tmp_path, gen = sjob
@@ -2479,10 +2511,10 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                                 self._fs_auto_pick = None
                                 if ap == "last":
                                     self.fs_sel = len(items) - 1
-                                    self._fs_download_and_load(items[self.fs_sel], cancel_active=True)
+                                    self._fs_download_and_load(items[self.fs_sel], cancel_active=True, redraw=False)
                                 elif ap == "first":
                                     self.fs_sel = 0
-                                    self._fs_download_and_load(items[0], cancel_active=True)
+                                    self._fs_download_and_load(items[0], cancel_active=True, redraw=False)
                                 else:
                                     self.fs_sel = 0
                             else:
@@ -2522,17 +2554,19 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                         pass
                     self.fs_status = "Download failed: %s" % str(e)[:28]
 
-    def _fs_start_search(self, page=1):
+    def _fs_start_search(self, page=1, redraw=True):
         key = _freesound_load_key()
         if not key:
             self.fs_status = "No API key — tap 'Key' to enter token"
             self.fs_busy = False
-            self.refresh_gui()
+            if redraw:
+                self.refresh_gui()
             return
         if not self.fs_query and not self.fs_tags:
             self.fs_status = "Enter search words or pick a Tag"
             self.fs_busy = False
-            self.refresh_gui()
+            if redraw:
+                self.refresh_gui()
             return
         if self._fs_search_job is not None:
             old_p, old_tmp, _ = self._fs_search_job
@@ -2566,7 +2600,8 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         except Exception as e:
             self.fs_busy = False
             self.fs_status = "Search error: %s" % str(e)[:32]
-        self.refresh_gui()
+        if redraw:
+            self.refresh_gui()
 
     def _fs_assign_path(self, pad_idx, full_path, sound_id, name):
         p = int(pad_idx) & 15
@@ -2578,7 +2613,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         self._fs_cleanup_unused()
         self._toast("P%d: %s" % (p + 1, _clean_sample_name(full_path, p)[:18]), secs=1.8)
 
-    def _fs_download_and_load(self, item, cancel_active=False):
+    def _fs_download_and_load(self, item, cancel_active=False, redraw=True):
         if not item or not item.get("url"):
             return
         sid = int(item["id"])
@@ -2604,7 +2639,8 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             self.fs_dl_id = None
         if os.path.isfile(dst) and os.path.getsize(dst) > 0:
             self._fs_assign_path(p, dst, sid, item.get("name"))
-            self.refresh_gui()
+            if redraw:
+                self.refresh_gui()
             return
         self.fs_dl_id = sid
         self.fs_status = "Downloading %s..." % str(item.get("name") or "")[:24]
@@ -2622,7 +2658,8 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         except Exception as e:
             self.fs_dl_id = None
             self.fs_status = "Download failed: %s" % str(e)[:28]
-        self.refresh_gui()
+        if redraw:
+            self.refresh_gui()
 
     def _get_pad_peaks(self, pad_idx, path=None):
         if pad_idx is not None and 0 <= pad_idx < EP_PADS:
