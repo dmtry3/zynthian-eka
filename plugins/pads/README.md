@@ -83,6 +83,20 @@ sudo ./scripts/patch-smcpad.sh --revert && systemctl restart zynthian
 
 > Note: Zynthian software updates overwrite `/zynthian/zynthian-ui/`, so re-run `sudo make patch-smcpad && systemctl restart zynthian` after updating Zynthian.
 
+### Freesound Sample Search (API Key Setup)
+
+Eka Pads includes a built-in **Freesound** browser (accessible from an empty pad's 2×2 grid, `Kit -> Freesound`, or `FS` in the Sample popup) to search by words, quick tags, and duration (`<2s`, `<5s`, `<15s`, `Any`) and download HQ OGG previews directly to a pad. Auditioned samples that are not kept on any pad are automatically removed when switching or closing.
+
+1. Create a free API token at `https://freesound.org/apiv2/apply/`.
+2. Enter the key directly on Zynthian via **Freesound -> `Key`** (touchscreen keyboard), **or** save it over SSH:
+
+```bash
+mkdir -p /zynthian/zynthian-my-data/files/Samples/Freesound
+echo "YOUR_API_KEY" > /zynthian/zynthian-my-data/files/Samples/Freesound/.freesound_api_key
+```
+
+You can also provide it via the `FREESOUND_API_KEY` environment variable. Kept samples are stored in `/zynthian/zynthian-my-data/files/Samples/Freesound/` so Zynthian snapshots and presets always find them offline.
+
 ## Controls
 
 Eleven pages of 4 encoders (pages 1–3 are live MIDI-mappable Play performance controls shown when the `Play` tab is active; pages 4–8 follow the currently selected pad; page 11 follows the active row in the `Pad MIDI Notes` window):

@@ -83,6 +83,20 @@ sudo ./scripts/patch-smcpad.sh --revert && systemctl restart zynthian
 
 > Примечание: при обновлении Zynthian перезаписывает `/zynthian/zynthian-ui/`, поэтому после обновления просто повторите `sudo make patch-smcpad && systemctl restart zynthian`.
 
+### Поиск сэмплов на Freesound (настройка API-ключа)
+
+В Eka Pads встроен браузер **Freesound** (открывается из сетки 2×2 на пустом пэде, кнопки `Kit -> Freesound` или `FS` в попапе сэмпла): поиск по словам, быстрым тегам и длительности (`<2s`, `<5s`, `<15s`, `Any`) с мгновенной загрузкой и прослушиванием HQ OGG превью. Прослушанные, но не оставленные ни на одном пэде файлы автоматически удаляются — мусор не копится.
+
+1. Получите бесплатный API-токен на `https://freesound.org/apiv2/apply/`.
+2. Введите ключ прямо на экране Zynthian через **Freesound -> `Key`** (экранная клавиатура), **или** запишите его по SSH:
+
+```bash
+mkdir -p /zynthian/zynthian-my-data/files/Samples/Freesound
+echo "ТВОЙ_API_КЛЮЧ" > /zynthian/zynthian-my-data/files/Samples/Freesound/.freesound_api_key
+```
+
+Также поддерживается переменная окружения `FREESOUND_API_KEY`. Оставленные на пэдах сэмплы сохраняются в `/zynthian/zynthian-my-data/files/Samples/Freesound/` и надёжно открываются из снапшотов и пресетов Zynthian даже без интернета.
+
 ## Управление
 
 Одиннадцать страниц по 4 энкодера (страницы 1–3 — живые MIDI-маппируемые контроллеры вкладки `Play`, переключаются прямо из верхней полосы `FX | Mute | Perf`; страницы 4–8 автоматически привязаны к выбранному пэду, страница 11 — к выбранному ряду в окне `Pad MIDI Notes`):
