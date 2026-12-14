@@ -193,17 +193,44 @@ def _freesound_sanitize_filename(sound_id, name, ext=".ogg"):
     return "%d_%s%s" % (int(sound_id), clean, ext.lower())
 
 
+FREESOUND_TAG_MAP = {
+    "kick":     ("kick drum", "tag:kick"),
+    "snare":    ("snare drum", "tag:snare"),
+    "hat":      ("hihat", "(tag:hihat OR tag:hi-hat OR tag:hat)"),
+    "clap":     ("clap drum", "tag:clap"),
+    "perc":     ("percussion", "(tag:percussion OR tag:perc)"),
+    "808":      ("808", "tag:808"),
+    "bass":     ("bass", "tag:bass"),
+    "chord":    ("chord", "tag:chord"),
+    "fx":       ("fx", "tag:fx"),
+    "vocal":    ("vocal", "tag:vocal"),
+    "loop":     ("loop", "tag:loop"),
+    "one-shot": ("one-shot", "(tag:one-shot OR tag:oneshot)"),
+}
+
+
 def _freesound_build_url(query, tags, max_dur, page, api_key):
-    q = (query or "").strip()
+    q_user = (query or "").strip()
+    q_parts = [q_user] if q_user else []
     filters = []
     for t in (tags or ()):
-        ts = re.sub(r"[^A-Za-z0-9_\-]", "", str(t).strip().lower())
-        if ts:
-            filters.append("tag:%s" % ts)
+        tl = str(t).strip().lower()
+        mapped = FREESOUND_TAG_MAP.get(tl)
+        if mapped:
+            if not q_user:
+                q_parts.append(mapped[0])
+            filters.append(mapped[1])
+        else:
+            ts = re.sub(r"[^A-Za-z0-9_\-]", "", tl)
+            if ts:
+                if not q_user:
+                    q_parts.append(ts)
+                filters.append("tag:%s" % ts)
     if max_dur is not None:
         filters.append("duration:[0 TO %g]" % float(max_dur))
     params = {
-        "query": q,
+        "query": " ".join(q_parts).strip(),
+        "sort": "score" if q_user else "downloads_desc",
         "fields": "id,name,duration,tags,previews,username",
         "page_size": str(FREESOUND_PAGE_SIZE),
         "page": str(max(1, int(page))),
@@ -2277,6 +2304,8 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             if len(self.fs_tags) >= 3:
                 self.fs_tags.pop(0)
             self.fs_tags.append(tag)
+            if tag == "loop" and self.fs_dur_idx == 1:
+                self.fs_dur_idx = 3  # <15s so loops are not filtered out by <2s one-shot default
         self.fs_page = 1
         if self.fs_query or self.fs_tags:
             self._fs_start_search(1)
