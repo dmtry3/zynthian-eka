@@ -9,6 +9,7 @@ import json
 import logging
 import math
 import os
+import random
 import re
 import struct
 import subprocess
@@ -136,6 +137,8 @@ PAGING_MONITOR_SEC = 0.025
 NPEAKS = 256
 
 FREESOUND_API_URL = "https://freesound.org/apiv2/search/text/"
+FREESOUND_API_BASE = "https://freesound.org/apiv2"
+FREESOUND_FIELDS = "id,name,duration,tags,previews,username,avg_rating,pack"
 FREESOUND_TAGS = (
     "kick", "snare", "hat", "clap", "perc", "808",
     "bass", "chord", "fx", "vocal", "loop", "one-shot",
@@ -146,7 +149,15 @@ FREESOUND_DUR_FILTERS = (
     ("<5s", 5.0),
     ("<15s", 15.0),
 )
+FREESOUND_SORTS = (
+    ("Auto", None),
+    ("Pop", "downloads_desc"),
+    ("Top★", "rating_desc"),
+    ("New", "created_desc"),
+    ("Short", "duration_asc"),
+)
 FREESOUND_PAGE_SIZE = 6
+FREESOUND_RECENT_MAX = 6
 
 
 def _freesound_dir():
@@ -251,7 +262,14 @@ def _freesound_fix_typos(query):
     return " ".join(out), changed
 
 
-def _freesound_build_url(query, tags, max_dur, page, api_key, relaxed=False):
+def _freesound_extract_pack_id(pack_val):
+    if not pack_val:
+        return None
+    m = re.search(r"/packs/(\d+)/?", str(pack_val))
+    return int(m.group(1)) if m else None
+
+
+def _freesound_build_url(query, tags, max_dur, page, api_key, relaxed=False, sort_key=None):
     q_user = (query or "").strip()
     if relaxed and q_user:
         toks = [t for t in re.split(r"\s+", q_user) if t]
@@ -275,10 +293,11 @@ def _freesound_build_url(query, tags, max_dur, page, api_key, relaxed=False):
                     filters.append("tag:%s" % ts)
     if max_dur is not None:
         filters.append("duration:[0 TO %g]" % float(max_dur))
+    sort_val = sort_key if sort_key else ("score" if q_user else "downloads_desc")
     params = {
         "query": " ".join(q_parts).strip(),
-        "sort": "score" if q_user else "downloads_desc",
-        "fields": "id,name,duration,tags,previews,username",
+        "sort": sort_val,
+        "fields": FREESOUND_FIELDS,
         "page_size": str(FREESOUND_PAGE_SIZE),
         "page": str(max(1, int(page))),
         "token": (api_key or "").strip(),
@@ -286,6 +305,115 @@ def _freesound_build_url(query, tags, max_dur, page, api_key, relaxed=False):
     if filters:
         params["filter"] = " ".join(filters)
     return FREESOUND_API_URL + "?" + urllib.parse.urlencode(params)
+
+
+def _freesound_build_similar_url(sound_id, page, api_key):
+    params = {
+        "fields": FREESOUND_FIELDS,
+        "page_size": str(FREESOUND_PAGE_SIZE),
+        "page": str(max(1, int(page))),
+        "token": (api_key or "").strip(),
+    }
+    return "%s/sounds/%d/similar/?%s" % (FREESOUND_API_BASE, int(sound_id), urllib.parse.urlencode(params))
+
+
+def _freesound_build_pack_url(pack_id, page, api_key):
+    params = {
+        "fields": FREESOUND_FIELDS,
+        "page_size": str(FREESOUND_PAGE_SIZE),
+        "page": str(max(1, int(page))),
+        "token": (api_key or "").strip(),
+    }
+    return "%s/packs/%d/sounds/?%s" % (FREESOUND_API_BASE, int(pack_id), urllib.parse.urlencode(params))
+
+
+def _freesound_recent_path():
+    return os.path.join(_freesound_dir(), ".recent.json")
+
+
+def _freesound_load_recent():
+    rp = _freesound_recent_path()
+    try:
+        if os.path.isfile(rp):
+            with open(rp, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, list):
+                return [str(x).strip() for x in data if str(x).strip()][:FREESOUND_RECENT_MAX]
+    except Exception:
+        pass
+    return []
+
+
+def _freesound_save_recent(items):
+    clean = []
+    seen = set()
+    for x in items or ():
+        s = str(x).strip()
+        if s and s.lower() not in seen:
+            seen.add(s.lower())
+            clean.append(s)
+        if len(clean) >= FREESOUND_RECENT_MAX:
+            break
+    try:
+        d = _freesound_dir()
+        os.makedirs(d, exist_ok=True)
+        with open(_freesound_recent_path(), "w", encoding="utf-8") as f:
+            json.dump(clean, f)
+    except Exception:
+        pass
+    return clean
+
+
+def _freesound_list_saved(query=""):
+    fdir = _freesound_dir()
+    if not os.path.isdir(fdir):
+        return []
+    q_words = [w.lower() for w in (query or "").strip().split() if w]
+    rows = []
+    try:
+        for fn in os.listdir(fdir):
+            if fn.startswith(".") or fn.endswith(".part"):
+                continue
+            ext = os.path.splitext(fn)[1].lower()
+            if ext not in (".ogg", ".mp3", ".wav", ".flac"):
+                continue
+            full = os.path.join(fdir, fn)
+            if not os.path.isfile(full):
+                continue
+            try:
+                st = os.stat(full)
+                if st.st_size <= 0:
+                    continue
+                mtime = st.st_mtime
+            except Exception:
+                continue
+            if q_words:
+                fn_l = fn.lower()
+                if not all(w in fn_l for w in q_words):
+                    continue
+            m = re.match(r"^(\d+)_(.+)$", os.path.splitext(fn)[0])
+            if m:
+                sid = int(m.group(1))
+                name = m.group(2).replace("_", " ")
+            else:
+                sid = -(abs(hash(fn)) % 1000000 + 1)
+                name = os.path.splitext(fn)[0].replace("_", " ")
+            rows.append((mtime, {
+                "id": sid,
+                "name": name,
+                "duration": 0.0,
+                "tags": ["saved"],
+                "url": "",
+                "ext": ext,
+                "username": "",
+                "rating": 0.0,
+                "pack_id": None,
+                "local_path": full,
+            }))
+    except Exception:
+        return []
+    rows.sort(key=lambda x: x[0], reverse=True)
+    return [r[1] for r in rows]
 
 
 def note_short(n):
@@ -666,6 +794,10 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         self.fs_query = ""
         self.fs_tags = []
         self.fs_dur_idx = 1         # default <2s (one-shots)
+        self.fs_sort_idx = 0        # 0=Auto, 1=Pop, 2=Top*, 3=New, 4=Short
+        self.fs_mode = "search"     # "search" | "similar" | "pack" | "saved"
+        self.fs_mode_arg = None     # (id, label) for similar/pack
+        self.fs_recent = []         # recent search queries (loaded on open)
         self.fs_page = 1
         self.fs_total_pages = 1
         self.fs_total_count = 0
@@ -677,13 +809,15 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         self.fs_loaded_id = {}      # pad_idx -> sound_id currently loaded via Freesound
         self.fs_sel = -1            # highlighted result row index (for ALT arrow cursor)
         self._fs_auto_pick = None   # None | "first" | "last" after page turn via arrow keys
-        self._fs_nav_queue = []     # thread-safe queue of arrow actions drained on Tk main thread
+        self._fs_nav_queue = []     # thread-safe queue of arrow/back actions drained on Tk main thread
         self._fs_pending_query = None
         self._fs_pending_key = None
         self._fs_fb_level = 0       # 0=exact, 1=wider duration, 2=OR multi-word broad match
         self._fs_eff_query = ""
-        self._fs_search_job = None  # (proc, tmp_path, gen)
+        self._fs_page_cache = {}    # cache_key -> (items, count, total_pages, status_note)
+        self._fs_search_job = None  # (proc, tmp_path, gen, cache_key)
         self._fs_dl_job = None      # (proc, tmp_path, dst_path, pad_idx, sid, sname)
+        self._fs_prefetch_job = None  # (proc, tmp_path, dst_path, sid)
         self._pending_audition = None  # None or (pad_idx, prev_wave_seq, deadline, vel)
         self._scene_hold_after = None
         self.notes_popup = False   # True when 16-pad MIDI note mapping window is open
@@ -2240,11 +2374,11 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             self._pending_audition = (p, self._live_wave_seq, time.monotonic() + 2.5, v)
 
     def _hook_arrow_nav(self):
-        """Intercept Zynthian ALT/arrow CUIA on zyngui_control while Freesound popup is open."""
+        """Intercept Zynthian ALT/arrow & BACK CUIA on zyngui_control while Freesound popup is open."""
         ctl = getattr(self, "zyngui_control", None)
         if ctl is None:
             return
-        for method in ("arrow_up", "arrow_down", "arrow_left", "arrow_right"):
+        for method in ("arrow_up", "arrow_down", "arrow_left", "arrow_right", "back_action"):
             cur = ctl.__dict__.get(method)
             if getattr(cur, "_eka_pads_fs_hook", False):
                 cur._eka_pads_widget = self
@@ -2290,8 +2424,26 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         self._fs_nav_queue.append("right")
         return True
 
+    def back_action(self):
+        if not self.fs_popup:
+            return False
+        self._fs_nav_queue.append("close")
+        return True
+
+    def _fs_go_page(self, page, redraw=True):
+        """Navigate to a page in the active Freesound mode (search / similar / pack / saved)."""
+        pg = max(1, min(self.fs_total_pages, int(page)))
+        if self.fs_mode == "saved":
+            self._fs_load_saved(pg, redraw=redraw)
+        elif self.fs_mode == "similar" and self.fs_mode_arg:
+            self._fs_start_similar({"id": self.fs_mode_arg[0], "name": self.fs_mode_arg[1]}, pg, redraw=redraw)
+        elif self.fs_mode == "pack" and self.fs_mode_arg:
+            self._fs_start_pack({"pack_id": self.fs_mode_arg[0], "name": self.fs_mode_arg[1]}, pg, redraw=redraw)
+        else:
+            self._fs_start_search(pg, redraw=redraw, fallback=self._fs_fb_level)
+
     def _fs_process_nav(self):
-        """Drain queued ALT/arrow navigation and keyboard callbacks safely on Tk main thread."""
+        """Drain queued ALT/arrow/BACK navigation and keyboard callbacks safely on Tk main thread."""
         if self._fs_pending_key is not None:
             k = (self._fs_pending_key or "").strip()
             self._fs_pending_key = None
@@ -2307,7 +2459,10 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             self._fs_pending_query = None
             self.fs_query = q
             self.fs_page = 1
-            self._fs_start_search(1, redraw=False)
+            if self.fs_mode == "saved":
+                self._fs_load_saved(1, redraw=False)
+            else:
+                self._fs_start_search(1, redraw=False)
 
         if not self._fs_nav_queue:
             return
@@ -2316,15 +2471,18 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
 
         picked = False
         for act in actions:
+            if act == "close":
+                self._fs_close()
+                return
             if act == "left":
                 if self.fs_page > 1 and not self.fs_busy:
                     self._fs_auto_pick = "first"
-                    self._fs_start_search(self.fs_page - 1, redraw=False, fallback=self._fs_fb_level)
+                    self._fs_go_page(self.fs_page - 1, redraw=False)
                 return
             if act == "right":
                 if self.fs_page < self.fs_total_pages and not self.fs_busy:
                     self._fs_auto_pick = "first"
-                    self._fs_start_search(self.fs_page + 1, redraw=False, fallback=self._fs_fb_level)
+                    self._fs_go_page(self.fs_page + 1, redraw=False)
                 return
             if not self.fs_results:
                 continue
@@ -2337,13 +2495,13 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                     picked = True
                 elif self.fs_page < self.fs_total_pages and not self.fs_busy:
                     self._fs_auto_pick = "first"
-                    self._fs_start_search(self.fs_page + 1, redraw=False, fallback=self._fs_fb_level)
+                    self._fs_go_page(self.fs_page + 1, redraw=False)
                     return
             elif act == "up":
                 if self.fs_sel <= 0:
                     if self.fs_page > 1 and not self.fs_busy:
                         self._fs_auto_pick = "last"
-                        self._fs_start_search(self.fs_page - 1, redraw=False, fallback=self._fs_fb_level)
+                        self._fs_go_page(self.fs_page - 1, redraw=False)
                         return
                     self.fs_sel = 0
                     picked = True
@@ -2362,14 +2520,31 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         self.fs_orig_samples = {p: self._pad_path(p)}
         self.fs_loaded_id = {}
         self.fs_dl_id = None
+        self.fs_recent = _freesound_load_recent()
         if self.fs_results and not (0 <= self.fs_sel < len(self.fs_results)):
             self.fs_sel = 0
         key = _freesound_load_key()
-        if not key:
-            self.fs_status = "Tap 'Key' to set Freesound API token"
+        if not key and self.fs_mode != "saved":
+            self.fs_status = "Tap 'Key' to set API token, or 'Saved' for offline"
         elif not self.fs_results and not self.fs_busy:
             self.fs_status = "Tap Search or a Tag chip to find sounds"
         self.refresh_gui()
+
+    def _fs_cancel_prefetch(self):
+        pjob = self._fs_prefetch_job
+        if pjob is not None:
+            proc, tmp_path = pjob[0], pjob[1]
+            try:
+                if proc.poll() is None:
+                    proc.kill()
+            except Exception:
+                pass
+            try:
+                if tmp_path and os.path.isfile(tmp_path):
+                    os.unlink(tmp_path)
+            except Exception:
+                pass
+            self._fs_prefetch_job = None
 
     def _fs_cancel_jobs(self):
         for attr in ("_fs_search_job", "_fs_dl_job"):
@@ -2387,6 +2562,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                 except Exception:
                     pass
                 setattr(self, attr, None)
+        self._fs_cancel_prefetch()
         self.fs_busy = False
         self.fs_dl_id = None
 
@@ -2496,7 +2672,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         self._fs_process_nav()
         sjob = self._fs_search_job
         if sjob is not None:
-            proc, tmp_path, gen = sjob
+            proc, tmp_path, gen, cache_key = sjob
             rc = proc.poll()
             if rc is not None:
                 self._fs_search_job = None
@@ -2549,10 +2725,12 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                                     "url": dl_url,
                                     "ext": ext,
                                     "username": str(row.get("username") or ""),
+                                    "rating": float(row.get("avg_rating") or 0.0),
+                                    "pack_id": _freesound_extract_pack_id(row.get("pack")),
                                 })
                             cnt = int(data.get("count") or len(items))
-                            # Smart fallback cascade if exact query returned 0 results on page 1
-                            if not items and self.fs_page == 1:
+                            # Smart fallback cascade if exact search query returned 0 results on page 1
+                            if not items and self.fs_mode == "search" and self.fs_page == 1:
                                 dur_cur = FREESOUND_DUR_FILTERS[self.fs_dur_idx % len(FREESOUND_DUR_FILTERS)][1]
                                 eff_q = self._fs_eff_query or self.fs_query
                                 if self._fs_fb_level == 0 and dur_cur is not None and dur_cur < 10.0:
@@ -2561,34 +2739,23 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                                 if self._fs_fb_level < 2 and eff_q and (len(eff_q.split()) >= 2 or self.fs_tags):
                                     self._fs_start_search(1, redraw=False, fallback=2)
                                     return
-                            self.fs_results = items
-                            self.fs_total_count = cnt
-                            self.fs_total_pages = max(1, (cnt + FREESOUND_PAGE_SIZE - 1) // FREESOUND_PAGE_SIZE)
-                            if items:
-                                note = ""
-                                if self._fs_eff_query and self._fs_eff_query.lower() != self.fs_query.lower():
-                                    note = " (%s)" % self._fs_eff_query
-                                elif self._fs_fb_level >= 2:
-                                    note = " (broad)"
-                                elif self._fs_fb_level == 1:
-                                    note = " (<10s)"
-                                self.fs_status = "%d sounds%s" % (cnt, note)
-                            else:
-                                self.fs_status = "No sounds found"
-                            if items:
-                                ap = self._fs_auto_pick
-                                self._fs_auto_pick = None
-                                if ap == "last":
-                                    self.fs_sel = len(items) - 1
-                                    self._fs_download_and_load(items[self.fs_sel], cancel_active=True, redraw=False)
-                                elif ap == "first":
-                                    self.fs_sel = 0
-                                    self._fs_download_and_load(items[0], cancel_active=True, redraw=False)
-                                else:
-                                    self.fs_sel = 0
-                            else:
-                                self._fs_auto_pick = None
-                                self.fs_sel = -1
+                            total_pages = max(1, (cnt + FREESOUND_PAGE_SIZE - 1) // FREESOUND_PAGE_SIZE)
+                            note = ""
+                            if self.fs_mode == "similar":
+                                note = " similar"
+                            elif self.fs_mode == "pack":
+                                note = " in pack"
+                            elif self._fs_eff_query and self._fs_eff_query.lower() != self.fs_query.lower():
+                                note = " (%s)" % self._fs_eff_query
+                            elif self._fs_fb_level >= 2:
+                                note = " (broad)"
+                            elif self._fs_fb_level == 1:
+                                note = " (<10s)"
+                            if cache_key is not None and items:
+                                if len(self._fs_page_cache) >= 24:
+                                    self._fs_page_cache.pop(next(iter(self._fs_page_cache)))
+                                self._fs_page_cache[cache_key] = (items, cnt, total_pages, note)
+                            self._fs_apply_page_results(items, cnt, total_pages, note)
                         except Exception as e:
                             self.fs_status = "Parse error: %s" % str(e)[:30]
 
@@ -2611,6 +2778,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                         self.fs_session_files.add(dst_path)
                         self._fs_assign_path(pad_idx, dst_path, sid, sname)
                         self.fs_status = "Loaded onto P%d" % (pad_idx + 1)
+                        self._fs_maybe_prefetch()
                     else:
                         if os.path.isfile(tmp_path):
                             os.unlink(tmp_path)
@@ -2623,7 +2791,98 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                         pass
                     self.fs_status = "Download failed: %s" % str(e)[:28]
 
+        pjob = self._fs_prefetch_job
+        if pjob is not None:
+            proc, tmp_path, dst_path, _psid = pjob
+            rc = proc.poll()
+            if rc is not None:
+                self._fs_prefetch_job = None
+                try:
+                    if rc == 0 and os.path.isfile(tmp_path) and os.path.getsize(tmp_path) > 0:
+                        os.replace(tmp_path, dst_path)
+                        self.fs_session_files.add(dst_path)
+                    elif os.path.isfile(tmp_path):
+                        os.unlink(tmp_path)
+                except Exception:
+                    try:
+                        if os.path.isfile(tmp_path):
+                            os.unlink(tmp_path)
+                    except Exception:
+                        pass
+
+    def _fs_apply_page_results(self, items, cnt, total_pages, note=""):
+        self.fs_results = list(items)
+        self.fs_total_count = int(cnt)
+        self.fs_total_pages = max(1, int(total_pages))
+        if items:
+            self.fs_status = "%d sounds%s" % (cnt, note)
+            ap = self._fs_auto_pick
+            self._fs_auto_pick = None
+            if ap == "last":
+                self.fs_sel = len(items) - 1
+                self._fs_download_and_load(items[self.fs_sel], cancel_active=True, redraw=False)
+            elif ap == "first":
+                self.fs_sel = 0
+                self._fs_download_and_load(items[0], cancel_active=True, redraw=False)
+            else:
+                self.fs_sel = 0
+                self._fs_maybe_prefetch()
+        else:
+            self.fs_status = "No sounds found"
+            self._fs_auto_pick = None
+            self.fs_sel = -1
+
+    def _fs_launch_api(self, url, cache_key, status_msg, page, redraw=True):
+        if cache_key is not None and cache_key in self._fs_page_cache:
+            self.fs_page = max(1, int(page))
+            self.fs_busy = False
+            items, cnt, total_pages, note = self._fs_page_cache[cache_key]
+            self._fs_apply_page_results(items, cnt, total_pages, note)
+            if redraw:
+                self.refresh_gui()
+            return
+        if self._fs_search_job is not None:
+            old_p, old_tmp = self._fs_search_job[0], self._fs_search_job[1]
+            try:
+                if old_p.poll() is None:
+                    old_p.kill()
+            except Exception:
+                pass
+            try:
+                if os.path.isfile(old_tmp):
+                    os.unlink(old_tmp)
+            except Exception:
+                pass
+            self._fs_search_job = None
+        self.fs_req_gen += 1
+        gen = self.fs_req_gen
+        self.fs_page = max(1, int(page))
+        self.fs_busy = True
+        self.fs_status = status_msg
+        tmp_path = os.path.join(tempfile.gettempdir(), "eka_fs_search_%d_%d.json" % (os.getpid(), gen))
+        try:
+            proc = subprocess.Popen(
+                ["curl", "-sS", "-L", "--max-time", "12", "-A", "EkaPads-Zynthian/1.0",
+                 "-w", "%{http_code}", "-o", tmp_path, url],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            )
+            self._fs_search_job = (proc, tmp_path, gen, cache_key)
+        except Exception as e:
+            self.fs_busy = False
+            self.fs_status = "Search error: %s" % str(e)[:32]
+        if redraw:
+            self.refresh_gui()
+
+    def _fs_record_recent(self, query):
+        q = (query or "").strip()
+        if not q:
+            return
+        cur = [q] + [x for x in self.fs_recent if x.lower() != q.lower()]
+        self.fs_recent = _freesound_save_recent(cur)
+
     def _fs_start_search(self, page=1, redraw=True, fallback=0):
+        self.fs_mode = "search"
+        self.fs_mode_arg = None
         key = _freesound_load_key()
         if not key:
             self.fs_status = "No API key — tap 'Key' to enter token"
@@ -2637,56 +2896,127 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             if redraw:
                 self.refresh_gui()
             return
-        if self._fs_search_job is not None:
-            old_p, old_tmp, _ = self._fs_search_job
-            try:
-                if old_p.poll() is None:
-                    old_p.kill()
-            except Exception:
-                pass
-            try:
-                if os.path.isfile(old_tmp):
-                    os.unlink(old_tmp)
-            except Exception:
-                pass
-            self._fs_search_job = None
-
-        self.fs_req_gen += 1
-        gen = self.fs_req_gen
-        self.fs_page = max(1, int(page))
-        self.fs_busy = True
+        if page == 1 and fallback == 0 and self.fs_query:
+            self._fs_record_recent(self.fs_query)
         self._fs_fb_level = int(fallback)
         eff_q, fixed = _freesound_fix_typos(self.fs_query)
         self._fs_eff_query = eff_q if fixed else self.fs_query
         if fallback >= 2:
-            self.fs_status = "Broadening search..."
+            st = "Broadening search..."
         elif fallback == 1:
-            self.fs_status = "Searching longer sounds..."
+            st = "Searching longer sounds..."
         elif fixed:
-            self.fs_status = "Searching '%s'..." % eff_q[:24]
+            st = "Searching '%s'..." % eff_q[:24]
         else:
-            self.fs_status = "Searching Freesound..."
+            st = "Searching Freesound..."
         dur_val = FREESOUND_DUR_FILTERS[self.fs_dur_idx % len(FREESOUND_DUR_FILTERS)][1]
         if fallback == 1 and dur_val is not None and dur_val < 10.0:
             dur_val = 10.0
         elif fallback >= 2:
             dur_val = None if (dur_val is None or dur_val >= 10.0) else 15.0
+        sort_key = FREESOUND_SORTS[self.fs_sort_idx % len(FREESOUND_SORTS)][1]
+        pg = max(1, int(page))
         url = _freesound_build_url(
-            self._fs_eff_query, self.fs_tags, dur_val, self.fs_page, key, relaxed=(fallback >= 2)
+            self._fs_eff_query, self.fs_tags, dur_val, pg, key,
+            relaxed=(fallback >= 2), sort_key=sort_key,
         )
-        tmp_path = os.path.join(tempfile.gettempdir(), "eka_fs_search_%d_%d.json" % (os.getpid(), gen))
-        try:
-            proc = subprocess.Popen(
-                ["curl", "-sS", "-L", "--max-time", "12", "-A", "EkaPads-Zynthian/1.0",
-                 "-w", "%{http_code}", "-o", tmp_path, url],
-                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            )
-            self._fs_search_job = (proc, tmp_path, gen)
-        except Exception as e:
-            self.fs_busy = False
-            self.fs_status = "Search error: %s" % str(e)[:32]
+        ck = ("search", self._fs_eff_query.lower(), tuple(self.fs_tags), dur_val, sort_key, self._fs_fb_level, pg)
+        self._fs_launch_api(url, ck, st, pg, redraw=redraw)
+
+    def _fs_start_similar(self, item, page=1, redraw=True):
+        if not item or int(item.get("id") or 0) <= 0:
+            return
+        key = _freesound_load_key()
+        if not key:
+            self.fs_status = "No API key — tap 'Key' to enter token"
+            if redraw:
+                self.refresh_gui()
+            return
+        sid = int(item["id"])
+        sname = str(item.get("name") or "sound")
+        self.fs_mode = "similar"
+        self.fs_mode_arg = (sid, sname)
+        pg = max(1, int(page))
+        url = _freesound_build_similar_url(sid, pg, key)
+        ck = ("similar", sid, pg)
+        self._fs_launch_api(url, ck, "Finding similar to %s..." % sname[:18], pg, redraw=redraw)
+
+    def _fs_start_pack(self, item, page=1, redraw=True):
+        if not item or not item.get("pack_id"):
+            return
+        key = _freesound_load_key()
+        if not key:
+            self.fs_status = "No API key — tap 'Key' to enter token"
+            if redraw:
+                self.refresh_gui()
+            return
+        pid = int(item["pack_id"])
+        sname = str(item.get("name") or "pack")
+        self.fs_mode = "pack"
+        self.fs_mode_arg = (pid, sname)
+        pg = max(1, int(page))
+        url = _freesound_build_pack_url(pid, pg, key)
+        ck = ("pack", pid, pg)
+        self._fs_launch_api(url, ck, "Loading pack #%d..." % pid, pg, redraw=redraw)
+
+    def _fs_load_saved(self, page=1, redraw=True):
+        self._fs_cancel_jobs()
+        self.fs_mode = "saved"
+        self.fs_mode_arg = None
+        all_saved = _freesound_list_saved(self.fs_query)
+        cnt = len(all_saved)
+        total_pages = max(1, (cnt + FREESOUND_PAGE_SIZE - 1) // FREESOUND_PAGE_SIZE)
+        pg = max(1, min(total_pages, int(page)))
+        self.fs_page = pg
+        start = (pg - 1) * FREESOUND_PAGE_SIZE
+        page_items = all_saved[start:start + FREESOUND_PAGE_SIZE]
+        self._fs_apply_page_results(page_items, cnt, total_pages, " saved")
+        if not page_items:
+            self.fs_status = "No saved Freesound files yet"
         if redraw:
             self.refresh_gui()
+
+    def _fs_random_page(self):
+        if self.fs_busy or self.fs_total_pages <= 1:
+            return
+        max_p = min(self.fs_total_pages, 50)
+        cand = [p for p in range(1, max_p + 1) if p != self.fs_page]
+        if not cand:
+            return
+        rp = random.choice(cand)
+        self._fs_auto_pick = "first"
+        self._fs_go_page(rp, redraw=True)
+
+    def _fs_maybe_prefetch(self):
+        """Quietly pre-download the next result row so arrow-down surfing feels instant."""
+        if not self.fs_popup or self.fs_mode == "saved":
+            return
+        if self._fs_dl_job is not None or self._fs_prefetch_job is not None or not self.fs_results:
+            return
+        ni = (self.fs_sel + 1) if self.fs_sel >= 0 else 0
+        if not (0 <= ni < len(self.fs_results)):
+            return
+        item = self.fs_results[ni]
+        dl_url = item.get("url")
+        if not dl_url:
+            return
+        sid = int(item["id"])
+        fdir = _freesound_dir()
+        fname = _freesound_sanitize_filename(sid, item.get("name"), item.get("ext", ".ogg"))
+        dst = os.path.join(fdir, fname)
+        if os.path.isfile(dst) and os.path.getsize(dst) > 0:
+            return
+        tmp = dst + ".pre.part"
+        try:
+            os.makedirs(fdir, exist_ok=True)
+            proc = subprocess.Popen(
+                ["curl", "-sS", "-L", "-f", "--max-time", "20", "-A", "EkaPads-Zynthian/1.0",
+                 "-o", tmp, dl_url],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+            self._fs_prefetch_job = (proc, tmp, dst, sid)
+        except Exception:
+            pass
 
     def _fs_assign_path(self, pad_idx, full_path, sound_id, name):
         p = int(pad_idx) & 15
@@ -2699,10 +3029,18 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         self._toast("P%d: %s" % (p + 1, _clean_sample_name(full_path, p)[:18]), secs=1.8)
 
     def _fs_download_and_load(self, item, cancel_active=False, redraw=True):
-        if not item or not item.get("url"):
+        if not item:
             return
         sid = int(item["id"])
         p = self.fs_pad & 15
+        local_path = item.get("local_path")
+        if local_path and os.path.isfile(local_path) and os.path.getsize(local_path) > 0:
+            self._fs_assign_path(p, local_path, sid, item.get("name"))
+            if redraw:
+                self.refresh_gui()
+            return
+        if not item.get("url"):
+            return
         fdir = _freesound_dir()
         fname = _freesound_sanitize_filename(sid, item.get("name"), item.get("ext", ".ogg"))
         dst = os.path.join(fdir, fname)
@@ -2724,9 +3062,31 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             self.fs_dl_id = None
         if os.path.isfile(dst) and os.path.getsize(dst) > 0:
             self._fs_assign_path(p, dst, sid, item.get("name"))
+            self._fs_maybe_prefetch()
             if redraw:
                 self.refresh_gui()
             return
+        # Promote matching background prefetch to active download instead of restarting
+        if self._fs_prefetch_job is not None:
+            pp, ptmp, pdst, psid = self._fs_prefetch_job
+            self._fs_prefetch_job = None
+            if psid == sid and pdst == dst:
+                self.fs_dl_id = sid
+                self.fs_status = "Downloading %s..." % str(item.get("name") or "")[:24]
+                self._fs_dl_job = (pp, ptmp, pdst, p, sid, item.get("name") or "sound")
+                if redraw:
+                    self.refresh_gui()
+                return
+            try:
+                if pp.poll() is None:
+                    pp.kill()
+            except Exception:
+                pass
+            try:
+                if ptmp and os.path.isfile(ptmp):
+                    os.unlink(ptmp)
+            except Exception:
+                pass
         self.fs_dl_id = sid
         self.fs_status = "Downloading %s..." % str(item.get("name") or "")[:24]
         dl_url = item["url"]
@@ -5906,28 +6266,37 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         ix0, ix1 = px0 + pad_i, px1 - pad_i
         iw = max(120, ix1 - ix0)
 
-        # Header: Freesound | < P# > | Revert | Key | Close
+        # Header: Freesound | < P# > | Revert | Saved | Key | Close
         hdr_h = max(26, fs * 2 + 6)
         c.create_rectangle(px0 + 1, py0 + 1, px1 - 1, py0 + hdr_h, fill=COL_PANEL, outline="")
         c.create_rectangle(px0 + 1, py0 + 1, px1 - 1, py0 + 4, fill="#38d9a9", width=0)
 
-        bw_cl = max(44, int(iw * 0.11))
-        bw_key = max(38, int(iw * 0.095))
-        bw_rev = max(48, int(iw * 0.12))
-        bw_arr = max(24, int(iw * 0.055))
-        bw_pad = max(36, int(iw * 0.085))
+        bw_cl = max(42, int(iw * 0.10))
+        bw_key = max(34, int(iw * 0.08))
+        bw_sav = max(44, int(iw * 0.105))
+        bw_rev = max(44, int(iw * 0.105))
+        bw_arr = max(22, int(iw * 0.05))
+        bw_pad = max(32, int(iw * 0.075))
         bx_cl = ix1 - bw_cl
         bx_key = bx_cl - bw_key - 4
+        bx_sav = bx_key - bw_sav - 4
         has_key = bool(_freesound_load_key())
         can_rev = (p in self.fs_orig_samples and self._pad_path(p) != self.fs_orig_samples[p])
-        bx_rev = bx_key - bw_rev - 4
-        bx_pr = bx_rev - bw_arr - 6
+        bx_rev = bx_sav - bw_rev - 4
+        bx_pr = bx_rev - bw_arr - 5
         bx_pl = bx_pr - bw_pad - 2
         bx_pp = bx_pl - bw_arr - 2
 
-        title_w = max(40.0, bx_pp - ix0 - 8.0)
+        mode_title = "Freesound"
+        if self.fs_mode == "similar":
+            mode_title = "FS: Similar"
+        elif self.fs_mode == "pack":
+            mode_title = "FS: Pack"
+        elif self.fs_mode == "saved":
+            mode_title = "FS: Saved"
+        title_w = max(40.0, bx_pp - ix0 - 6.0)
         c.create_text(ix0 + 2, py0 + hdr_h / 2 + 1, anchor="w",
-                      text=_fit_text_line("Freesound", title_w, fam, fs),
+                      text=_fit_text_line(mode_title, title_w, fam, fs),
                       fill="#63e6be", font=(fam, fs, "bold"))
         self._add_btn(c, bx_pp, py0 + 4, bx_pp + bw_arr, py0 + hdr_h - 3, "<",
                       "#242836", "#e0e4f0", fam, fsmall, "freesound_pad", (p - 1) & 15)
@@ -5940,6 +6309,12 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                       "#ffd43b" if can_rev else "#565a6a",
                       fam, fsmall, "freesound_revert" if can_rev else "freesound_nop", None,
                       outline="#ffd43b" if can_rev else "#323542")
+        in_saved = (self.fs_mode == "saved")
+        self._add_btn(c, bx_sav, py0 + 4, bx_sav + bw_sav, py0 + hdr_h - 3, "Saved",
+                      "#1e3a4a" if in_saved else "#1c1e28",
+                      "#74c0fc" if in_saved else "#a8aebf",
+                      fam, fsmall, "freesound_saved", None,
+                      outline="#4dabf7" if in_saved else "#343746")
         self._add_btn(c, bx_key, py0 + 4, bx_key + bw_key, py0 + hdr_h - 3, "Key",
                       "#1e453b" if has_key else "#4a2424",
                       "#63e6be" if has_key else "#ff8787",
@@ -5948,20 +6323,22 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         self._add_btn(c, bx_cl, py0 + 4, ix1, py0 + hdr_h - 3, "Close",
                       "#2a2a34", "#f0f0f5", fam, fsmall, "freesound_close", None, outline="#444452")
 
-        # Row 1: Search input box + Duration pill + Go + Clear
+        # Row 1: Search input box + Duration pill + Sort pill + Go + Clear
         y = py0 + hdr_h + 6
         s_h = max(24, fs * 2 + 4)
-        bw_go = max(36, int(iw * 0.09))
-        bw_clr = max(36, int(iw * 0.09))
-        bw_dur = max(44, int(iw * 0.11))
+        bw_clr = max(34, int(iw * 0.08))
+        bw_go = max(34, int(iw * 0.08))
+        bw_sort = max(44, int(iw * 0.105))
+        bw_dur = max(40, int(iw * 0.095))
         bx_clr = ix1 - bw_clr
         bx_go = bx_clr - bw_go - 4
-        bx_dur = bx_go - bw_dur - 4
+        bx_sort = bx_go - bw_sort - 4
+        bx_dur = bx_sort - bw_dur - 4
         sx1 = bx_dur - 4
 
         c.create_rectangle(ix0, y, sx1, y + s_h, fill="#12141c",
                            outline=COL_ACCENT if self.fs_query else "#3c4052", width=1)
-        q_txt = self.fs_query if self.fs_query else "Tap to search words..."
+        q_txt = self.fs_query if self.fs_query else ("Filter saved..." if in_saved else "Tap to search words...")
         q_col = "#f0f2f8" if self.fs_query else "#6c7084"
         c.create_text(ix0 + 8, y + s_h / 2, anchor="w",
                       text=_fit_text_line(q_txt, max(30.0, sx1 - ix0 - 14.0), fam, fsmall),
@@ -5974,6 +6351,12 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                       "#1e3447" if dur_on else COL_PANEL,
                       "#74c0fc" if dur_on else "#a0a4b8", fam, fsmall, "freesound_dur", None,
                       outline="#4dabf7" if dur_on else "#3e4050")
+        sort_lbl = FREESOUND_SORTS[self.fs_sort_idx % len(FREESOUND_SORTS)][0]
+        sort_on = (self.fs_sort_idx % len(FREESOUND_SORTS)) != 0
+        self._add_btn(c, bx_sort, y, bx_sort + bw_sort, y + s_h, sort_lbl,
+                      "#2d2445" if sort_on else COL_PANEL,
+                      "#d0bfff" if sort_on else "#a0a4b8", fam, fsmall, "freesound_sort", None,
+                      outline="#b197fc" if sort_on else "#3e4050")
         self._add_btn(c, bx_go, y, bx_go + bw_go, y + s_h, "Go",
                       COL_ACCENT, "#000000", fam, fsmall, "freesound_go", None, outline=COL_ACCENT)
         self._add_btn(c, bx_clr, y, ix1, y + s_h, "Clr",
@@ -6006,10 +6389,33 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
 
         # Results list (up to FREESOUND_PAGE_SIZE rows)
         if not self.fs_results:
-            msg = self.fs_status or ("Tap 'Key' to set Freesound API token" if not has_key else "Tap Search or a Tag chip")
+            msg = self.fs_status or ("Tap 'Key' to set API token, or 'Saved' for offline" if not has_key else "Tap Search or a Tag chip")
             c.create_rectangle(ix0, y, ix1, y + list_h, fill="#13151d", outline="#2b2e3c")
-            c.create_text((ix0 + ix1) / 2, y + list_h / 2, text=msg,
-                          fill="#ffd43b" if not has_key else "#9ea4b8", font=(fam, fsmall))
+            show_rec = (bool(self.fs_recent) and has_key and not self.fs_busy and not in_saved and list_h >= 72)
+            if show_rec:
+                c.create_text((ix0 + ix1) / 2, y + max(16, list_h * 0.24), text=msg,
+                              fill="#9ea4b8", font=(fam, fsmall))
+                c.create_text(ix0 + 10, y + max(34, list_h * 0.44), anchor="w", text="Recent:",
+                              fill="#74c0fc", font=(fam, ftiny, "bold"))
+                rec_cols = 3
+                rec_gap = 6
+                rec_x0 = ix0 + 10
+                rec_w = (iw - 20 - (rec_cols - 1) * rec_gap) / float(rec_cols)
+                rec_h = max(20, min(28, int((list_h * 0.44) / 2) - 4))
+                rec_y0 = y + max(44, list_h * 0.54)
+                for rci, rq in enumerate(self.fs_recent[:6]):
+                    rr = rci // rec_cols
+                    rc_c = rci % rec_cols
+                    rx0 = rec_x0 + rc_c * (rec_w + rec_gap)
+                    ry0 = rec_y0 + rr * (rec_h + 4)
+                    if ry0 + rec_h <= y + list_h - 4:
+                        self._add_btn(c, rx0, ry0, rx0 + rec_w, ry0 + rec_h,
+                                      _fit_text_line(rq, max(24.0, rec_w - 8.0), fam, ftiny),
+                                      "#1d2332", "#a5d8ff", fam, ftiny, "freesound_recent", rq,
+                                      outline="#339af0")
+            else:
+                c.create_text((ix0 + ix1) / 2, y + list_h / 2, text=msg,
+                              fill="#ffd43b" if (not has_key and not in_saved) else "#9ea4b8", font=(fam, fsmall))
         else:
             n_rows = min(FREESOUND_PAGE_SIZE, len(self.fs_results))
             row_gap = 3
@@ -6024,61 +6430,105 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                 is_dl = (self.fs_dl_id == sid)
                 is_cur = (cur_loaded_id == sid)
                 is_sel = (ri == self.fs_sel)
-                fname = _freesound_sanitize_filename(sid, item.get("name"), item.get("ext", ".ogg"))
-                is_cached = os.path.isfile(os.path.join(fdir, fname))
+                lp = item.get("local_path")
+                if lp:
+                    is_cached = os.path.isfile(lp)
+                else:
+                    fname = _freesound_sanitize_filename(sid, item.get("name"), item.get("ext", ".ogg"))
+                    is_cached = os.path.isfile(os.path.join(fdir, fname))
                 bg = "#1e3a32" if is_cur else ("#2a2840" if is_dl else ("#22293a" if is_sel else "#1c1e27"))
                 out_c = "#38d9a9" if is_cur else ("#ffd43b" if is_dl else ("#66d9e8" if is_sel else "#343746"))
                 c.create_rectangle(ix0, ry0, ix1, ry1, fill=bg, outline=out_c, width=2 if (is_sel or is_cur) else 1)
 
-                badge_w = max(46, int(iw * 0.12))
-                dur_w = max(34, int(iw * 0.08))
+                badge_w = max(46, int(iw * 0.115))
+                dur_w = max(32, int(iw * 0.075))
                 bx_b = ix1 - badge_w - 4
                 bx_d = bx_b - dur_w - 4
 
-                # Left: sound name + tags
+                # Left: sound name + rating/pack/tags metadata
+                meta_parts = []
+                rt = float(item.get("rating") or 0.0)
+                if rt > 0.0:
+                    meta_parts.append("★%.1f" % rt)
+                if item.get("pack_id"):
+                    meta_parts.append("[Pack]")
                 tags_s = ", ".join(item.get("tags") or ())
-                dur_s = "%.1fs" % float(item.get("duration") or 0.0)
+                if tags_s:
+                    meta_parts.append(tags_s)
+                meta_line = "  ".join(meta_parts)
+                dur_v = float(item.get("duration") or 0.0)
+                dur_s = ("%.1fs" % dur_v) if dur_v > 0.0 else ""
                 name_w = max(50.0, bx_d - ix0 - 12.0)
                 pref = "▸ " if is_sel else ""
-                if rh >= 28 and tags_s:
+                if rh >= 28 and meta_line:
                     c.create_text(ix0 + 6, ry0 + rh * 0.34, anchor="w",
                                   text=_fit_text_line(pref + item["name"], name_w, fam, fsmall),
                                   fill="#ffffff" if (is_cur or is_sel) else "#edf0f7", font=(fam, fsmall, "bold"))
                     c.create_text(ix0 + 6, ry0 + rh * 0.74, anchor="w",
-                                  text=_fit_text_line(tags_s, name_w, fam, ftiny),
+                                  text=_fit_text_line(meta_line, name_w, fam, ftiny),
                                   fill="#8c92a6", font=(fam, ftiny))
                 else:
-                    disp = ("%s%s  [%s]" % (pref, item["name"], tags_s)) if tags_s else (pref + item["name"])
+                    disp = ("%s%s  [%s]" % (pref, item["name"], meta_line)) if meta_line else (pref + item["name"])
                     c.create_text(ix0 + 6, (ry0 + ry1) * 0.5, anchor="w",
                                   text=_fit_text_line(disp, name_w, fam, fsmall),
                                   fill="#ffffff" if (is_cur or is_sel) else "#edf0f7", font=(fam, fsmall))
 
-                c.create_text(bx_d + dur_w, (ry0 + ry1) * 0.5, anchor="e", text=dur_s,
-                              fill="#9aa0b4", font=(fam, ftiny))
+                if dur_s:
+                    c.create_text(bx_d + dur_w, (ry0 + ry1) * 0.5, anchor="e", text=dur_s,
+                                  fill="#9aa0b4", font=(fam, ftiny))
                 b_txt = "DL..." if is_dl else ("Loaded" if is_cur else ("Cached" if is_cached else "Load"))
                 b_col = "#ffd43b" if is_dl else ("#63e6be" if is_cur else ("#74c0fc" if is_cached else "#cfd4e2"))
                 c.create_text(ix1 - 6, (ry0 + ry1) * 0.5, anchor="e", text=b_txt,
                               fill=b_col, font=(fam, ftiny, "bold"))
                 self.hit_boxes.append((ix0, ry0, ix1, ry1, "freesound_pick", (ri, item)))
 
-        # Footer: status + Prev / Next
-        bw_pg = max(44, int(iw * 0.11))
+        # Footer: status + Sim / Pack / Rnd + Prev / Next
+        bw_pg = max(32, int(iw * 0.085))
+        bw_rnd = max(34, int(iw * 0.08))
+        bw_pck = max(38, int(iw * 0.09))
+        bw_sim = max(34, int(iw * 0.08))
         bx_nx = ix1 - bw_pg
         bx_pv = bx_nx - bw_pg - 4
-        st_w = max(50.0, bx_pv - ix0 - 8.0)
+        bx_rnd = bx_pv - bw_rnd - 4
+        bx_pck = bx_rnd - bw_pck - 4
+        bx_sim = bx_pck - bw_sim - 4
+        st_w = max(40.0, bx_sim - ix0 - 6.0)
         st_txt = self.fs_status
         if self.fs_results and not self.fs_busy and self.fs_dl_id is None:
-            st_txt = "%d sounds  •  Page %d/%d" % (self.fs_total_count, self.fs_page, self.fs_total_pages)
+            st_txt = "%d sounds  •  P%d/%d" % (self.fs_total_count, self.fs_page, self.fs_total_pages)
         c.create_text(ix0 + 2, ftr_y + ftr_h / 2, anchor="w",
                       text=_fit_text_line(st_txt, st_w, fam, ftiny),
                       fill="#74c0fc" if self.fs_busy else "#a0a6ba", font=(fam, ftiny))
+
+        sel_item = self.fs_results[self.fs_sel] if (0 <= self.fs_sel < len(self.fs_results)) else None
+        can_sim = (sel_item is not None and int(sel_item.get("id") or 0) > 0 and has_key and not self.fs_busy)
+        can_pck = (sel_item is not None and bool(sel_item.get("pack_id")) and has_key and not self.fs_busy)
+        can_rnd = (self.fs_total_pages > 1 and not self.fs_busy)
         can_prev = (self.fs_page > 1 and not self.fs_busy)
         can_next = (self.fs_page < self.fs_total_pages and not self.fs_busy)
-        self._add_btn(c, bx_pv, ftr_y, bx_pv + bw_pg, ftr_y + ftr_h, "Prev",
+
+        self._add_btn(c, bx_sim, ftr_y, bx_sim + bw_sim, ftr_y + ftr_h, "Sim",
+                      "#1e3d38" if can_sim else "#181a22",
+                      "#63e6be" if can_sim else "#4e5260",
+                      fam, ftiny, "freesound_similar" if can_sim else "freesound_nop", sel_item,
+                      outline="#38d9a9" if can_sim else "#2b2e3a")
+        self._add_btn(c, bx_pck, ftr_y, bx_pck + bw_pck, ftr_y + ftr_h, "Pack",
+                      "#1e3447" if can_pck else "#181a22",
+                      "#74c0fc" if can_pck else "#4e5260",
+                      fam, ftiny, "freesound_pack" if can_pck else "freesound_nop", sel_item,
+                      outline="#4dabf7" if can_pck else "#2b2e3a")
+        self._add_btn(c, bx_rnd, ftr_y, bx_rnd + bw_rnd, ftr_y + ftr_h, "Rnd",
+                      "#332844" if can_rnd else "#181a22",
+                      "#d0bfff" if can_rnd else "#4e5260",
+                      fam, ftiny, "freesound_random" if can_rnd else "freesound_nop", None,
+                      outline="#b197fc" if can_rnd else "#2b2e3a")
+        lbl_pv = "Prev" if bw_pg >= 44 else "<"
+        lbl_nx = "Next" if bw_pg >= 44 else ">"
+        self._add_btn(c, bx_pv, ftr_y, bx_pv + bw_pg, ftr_y + ftr_h, lbl_pv,
                       COL_PANEL if can_prev else "#181a22",
                       "#e0e4f0" if can_prev else "#4e5260",
                       fam, fsmall, "freesound_page" if can_prev else "freesound_nop", -1)
-        self._add_btn(c, bx_nx, ftr_y, ix1, ftr_y + ftr_h, "Next",
+        self._add_btn(c, bx_nx, ftr_y, ix1, ftr_y + ftr_h, lbl_nx,
                       COL_PANEL if can_next else "#181a22",
                       "#e0e4f0" if can_next else "#4e5260",
                       fam, fsmall, "freesound_page" if can_next else "freesound_nop", 1)
@@ -7142,19 +7592,59 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                     self.refresh_gui()
                 return
 
+            if action == "freesound_sort":
+                self.fs_sort_idx = (self.fs_sort_idx + 1) % len(FREESOUND_SORTS)
+                if self.fs_query or self.fs_tags:
+                    self._fs_start_search(1)
+                else:
+                    self.refresh_gui()
+                return
+
+            if action == "freesound_saved":
+                if self.fs_mode == "saved":
+                    self.fs_mode = "search"
+                    self.fs_mode_arg = None
+                    if self.fs_query or self.fs_tags:
+                        self._fs_start_search(1)
+                    else:
+                        self.fs_results = []
+                        self.fs_total_pages = 1
+                        self.fs_total_count = 0
+                        self.fs_sel = -1
+                        self.fs_status = "Tap Search or a Tag chip to find sounds"
+                        self.refresh_gui()
+                else:
+                    self._fs_load_saved(1)
+                return
+
             if action == "freesound_go":
-                self._fs_start_search(1)
+                if self.fs_mode == "saved":
+                    self._fs_load_saved(1)
+                else:
+                    self._fs_start_search(1)
                 return
 
             if action == "freesound_clear":
+                self._fs_cancel_jobs()
                 self.fs_query = ""
                 self.fs_tags = []
+                self.fs_mode = "search"
+                self.fs_mode_arg = None
                 self.fs_results = []
                 self.fs_page = 1
                 self.fs_total_pages = 1
                 self.fs_total_count = 0
+                self.fs_sel = -1
+                self._fs_page_cache.clear()
                 self.fs_status = "Tap Search or a Tag chip to find sounds"
                 self.refresh_gui()
+                return
+
+            if action == "freesound_recent":
+                self.fs_query = str(arg or "").strip()
+                self.fs_mode = "search"
+                self.fs_mode_arg = None
+                self._fs_start_search(1)
                 return
 
             if action == "freesound_tag":
@@ -7167,8 +7657,20 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                 self._fs_download_and_load(item, cancel_active=True)
                 return
 
+            if action == "freesound_similar":
+                self._fs_start_similar(arg, 1)
+                return
+
+            if action == "freesound_pack":
+                self._fs_start_pack(arg, 1)
+                return
+
+            if action == "freesound_random":
+                self._fs_random_page()
+                return
+
             if action == "freesound_page":
-                self._fs_start_search(max(1, min(self.fs_total_pages, self.fs_page + arg)), fallback=self._fs_fb_level)
+                self._fs_go_page(self.fs_page + arg)
                 return
 
             if action == "folder_pick":
