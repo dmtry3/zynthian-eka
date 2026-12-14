@@ -628,8 +628,11 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         self.fs_dl_id = None
         self.fs_req_gen = 0
         self.fs_loaded_id = {}      # pad_idx -> sound_id currently loaded via Freesound
+        self.fs_sel = -1            # highlighted result row index (for ALT arrow cursor)
+        self._fs_auto_pick = None   # None | "first" | "last" after page turn via arrow keys
         self._fs_search_job = None  # (proc, tmp_path, gen)
         self._fs_dl_job = None      # (proc, tmp_path, dst_path, pad_idx, sid, sname)
+        self._pending_audition = None  # None or (pad_idx, prev_wave_seq, deadline, vel)
         self._scene_hold_after = None
         self.notes_popup = False   # True when 16-pad MIDI note mapping window is open
         self.notes_reset_confirm_until = 0.0
@@ -702,6 +705,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         self.notes_drag_override = None
         self._pending_export_scene = None
         self.copy_from_dst = None
+        self._pending_audition = None
         self._fs_cancel_jobs()
         self._fs_cleanup_unused()
 
@@ -2108,9 +2112,10 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         except ValueError:
             nxt = files[0] if delta >= 0 else files[-1]
         full = os.path.join(folder, nxt)
+        same = (cur == full)
         self._zset("sample%d" % (pad_idx + 1), full)
         self._ensure_peaks(full, pad_idx)
-        self._send_cmd(CMD_TRIG_PAD, b=pad_idx, val=110)
+        self._schedule_audition(pad_idx, 110, immediate=same)
         self._toast("P%d: %s" % (pad_idx + 1, short_sample_name(full, pad_idx)), secs=1.8)
 
     def _scan_kit_folders(self):
@@ -2172,14 +2177,104 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
 
     # ---------- Freesound Browser & Auto-Cleanup Cache ----------
 
+    def _schedule_audition(self, pad_idx, vel=115, immediate=False):
+        """Trigger pad only after LV2 worker swaps the new sample (prevents 5ms cut-off)."""
+        p = int(pad_idx) & 15
+        v = max(1, min(127, int(vel)))
+        if immediate or self._live_wave_seq <= 0:
+            self._pending_audition = None
+            self._send_cmd(CMD_TRIG_PAD, b=p, val=v)
+        else:
+            self._pending_audition = (p, self._live_wave_seq, time.monotonic() + 2.5, v)
+
+    def _hook_arrow_nav(self):
+        """Intercept Zynthian ALT/arrow CUIA on zyngui_control while Freesound popup is open."""
+        ctl = getattr(self, "zyngui_control", None)
+        if ctl is None:
+            return
+        for method in ("arrow_up", "arrow_down", "arrow_left", "arrow_right"):
+            cur = ctl.__dict__.get(method)
+            if getattr(cur, "_eka_pads_fs_hook", False):
+                cur._eka_pads_widget = self
+                continue
+            orig = getattr(ctl, method, None)
+            def _make_wrapper(mname, orig_fn):
+                def _wrapped(*a, **kw):
+                    w = getattr(_wrapped, "_eka_pads_widget", None)
+                    if w is not None and getattr(w, "shown", True) and getattr(w, "fs_popup", False):
+                        fn = getattr(w, mname, None)
+                        if callable(fn) and fn():
+                            return True
+                    return orig_fn(*a, **kw) if callable(orig_fn) else False
+                _wrapped._eka_pads_fs_hook = True
+                _wrapped._eka_pads_widget = self
+                return _wrapped
+            try:
+                setattr(ctl, method, _make_wrapper(method, orig))
+            except Exception:
+                pass
+
+    def arrow_up(self):
+        if not self.fs_popup:
+            return False
+        if not self.fs_results:
+            return True
+        if self.fs_sel <= 0:
+            if self.fs_page > 1 and not self.fs_busy:
+                self._fs_auto_pick = "last"
+                self._fs_start_search(self.fs_page - 1)
+                return True
+            self.fs_sel = 0
+        else:
+            self.fs_sel -= 1
+        self._fs_download_and_load(self.fs_results[self.fs_sel], cancel_active=True)
+        return True
+
+    def arrow_down(self):
+        if not self.fs_popup:
+            return False
+        if not self.fs_results:
+            return True
+        if self.fs_sel < 0:
+            self.fs_sel = 0
+        elif self.fs_sel + 1 < len(self.fs_results):
+            self.fs_sel += 1
+        elif self.fs_page < self.fs_total_pages and not self.fs_busy:
+            self._fs_auto_pick = "first"
+            self._fs_start_search(self.fs_page + 1)
+            return True
+        else:
+            return True
+        self._fs_download_and_load(self.fs_results[self.fs_sel], cancel_active=True)
+        return True
+
+    def arrow_left(self):
+        if not self.fs_popup:
+            return False
+        if self.fs_page > 1 and not self.fs_busy:
+            self._fs_auto_pick = "first"
+            self._fs_start_search(self.fs_page - 1)
+        return True
+
+    def arrow_right(self):
+        if not self.fs_popup:
+            return False
+        if self.fs_page < self.fs_total_pages and not self.fs_busy:
+            self._fs_auto_pick = "first"
+            self._fs_start_search(self.fs_page + 1)
+        return True
+
     def _fs_open(self, pad_idx=None):
         p = (self.sel_pad if pad_idx is None else int(pad_idx)) & 15
+        self._hook_arrow_nav()
         self.fs_popup = True
         self.fs_pad = p
         self._set_local_sel_pad(p)
         self.fs_orig_samples = {p: self._pad_path(p)}
         self.fs_loaded_id = {}
         self.fs_dl_id = None
+        if self.fs_results and not (0 <= self.fs_sel < len(self.fs_results)):
+            self.fs_sel = 0
         key = _freesound_load_key()
         if not key:
             self.fs_status = "Tap 'Key' to set Freesound API token"
@@ -2379,6 +2474,20 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                             self.fs_total_count = cnt
                             self.fs_total_pages = max(1, (cnt + FREESOUND_PAGE_SIZE - 1) // FREESOUND_PAGE_SIZE)
                             self.fs_status = ("%d sounds" % cnt) if items else "No sounds found"
+                            if items:
+                                ap = self._fs_auto_pick
+                                self._fs_auto_pick = None
+                                if ap == "last":
+                                    self.fs_sel = len(items) - 1
+                                    self._fs_download_and_load(items[self.fs_sel], cancel_active=True)
+                                elif ap == "first":
+                                    self.fs_sel = 0
+                                    self._fs_download_and_load(items[0], cancel_active=True)
+                                else:
+                                    self.fs_sel = 0
+                            else:
+                                self._fs_auto_pick = None
+                                self.fs_sel = -1
                         except Exception as e:
                             self.fs_status = "Parse error: %s" % str(e)[:30]
 
@@ -2461,14 +2570,15 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
 
     def _fs_assign_path(self, pad_idx, full_path, sound_id, name):
         p = int(pad_idx) & 15
+        same = (self._pad_path(p) == full_path)
         self._zset("sample%d" % (p + 1), full_path)
         self._ensure_peaks(full_path, p)
-        self._send_cmd(CMD_TRIG_PAD, b=p, val=115)
+        self._schedule_audition(p, 115, immediate=same)
         self.fs_loaded_id[p] = sound_id
         self._fs_cleanup_unused()
         self._toast("P%d: %s" % (p + 1, _clean_sample_name(full_path, p)[:18]), secs=1.8)
 
-    def _fs_download_and_load(self, item):
+    def _fs_download_and_load(self, item, cancel_active=False):
         if not item or not item.get("url"):
             return
         sid = int(item["id"])
@@ -2476,11 +2586,25 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         fdir = _freesound_dir()
         fname = _freesound_sanitize_filename(sid, item.get("name"), item.get("ext", ".ogg"))
         dst = os.path.join(fdir, fname)
+        if self._fs_dl_job is not None:
+            if not cancel_active:
+                return
+            old_p, old_tmp = self._fs_dl_job[0], self._fs_dl_job[1]
+            try:
+                if old_p.poll() is None:
+                    old_p.kill()
+            except Exception:
+                pass
+            try:
+                if os.path.isfile(old_tmp):
+                    os.unlink(old_tmp)
+            except Exception:
+                pass
+            self._fs_dl_job = None
+            self.fs_dl_id = None
         if os.path.isfile(dst) and os.path.getsize(dst) > 0:
             self._fs_assign_path(p, dst, sid, item.get("name"))
             self.refresh_gui()
-            return
-        if self._fs_dl_job is not None:
             return
         self.fs_dl_id = sid
         self.fs_status = "Downloading %s..." % str(item.get("name") or "")[:24]
@@ -3033,6 +3157,15 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         self._follow_page()
         self._read_shm()
         self._ensure_aux_routes()
+
+        if self._pending_audition is not None:
+            ap, prev_wseq, deadline, avel = self._pending_audition
+            now_a = time.monotonic()
+            if self._live_wave_seq > 0 and self._live_wave_seq != prev_wseq:
+                self._pending_audition = None
+                self._send_cmd(CMD_TRIG_PAD, b=ap, val=avel)
+            elif now_a >= deadline:
+                self._pending_audition = None
 
         # Sync seq_mode & learn zctrls whenever plugin updates them (transport / MIDI Learn completion)
         if self.shm_hdr:
@@ -5768,11 +5901,12 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                 sid = item["id"]
                 is_dl = (self.fs_dl_id == sid)
                 is_cur = (cur_loaded_id == sid)
+                is_sel = (ri == self.fs_sel)
                 fname = _freesound_sanitize_filename(sid, item.get("name"), item.get("ext", ".ogg"))
                 is_cached = os.path.isfile(os.path.join(fdir, fname))
-                bg = "#1e3a32" if is_cur else ("#2a2840" if is_dl else "#1c1e27")
-                out_c = "#38d9a9" if is_cur else ("#ffd43b" if is_dl else "#343746")
-                c.create_rectangle(ix0, ry0, ix1, ry1, fill=bg, outline=out_c, width=1)
+                bg = "#1e3a32" if is_cur else ("#2a2840" if is_dl else ("#22293a" if is_sel else "#1c1e27"))
+                out_c = "#38d9a9" if is_cur else ("#ffd43b" if is_dl else ("#66d9e8" if is_sel else "#343746"))
+                c.create_rectangle(ix0, ry0, ix1, ry1, fill=bg, outline=out_c, width=2 if (is_sel or is_cur) else 1)
 
                 badge_w = max(46, int(iw * 0.12))
                 dur_w = max(34, int(iw * 0.08))
@@ -5783,18 +5917,19 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                 tags_s = ", ".join(item.get("tags") or ())
                 dur_s = "%.1fs" % float(item.get("duration") or 0.0)
                 name_w = max(50.0, bx_d - ix0 - 12.0)
+                pref = "▸ " if is_sel else ""
                 if rh >= 28 and tags_s:
                     c.create_text(ix0 + 6, ry0 + rh * 0.34, anchor="w",
-                                  text=_fit_text_line(item["name"], name_w, fam, fsmall),
-                                  fill="#ffffff" if is_cur else "#edf0f7", font=(fam, fsmall, "bold"))
+                                  text=_fit_text_line(pref + item["name"], name_w, fam, fsmall),
+                                  fill="#ffffff" if (is_cur or is_sel) else "#edf0f7", font=(fam, fsmall, "bold"))
                     c.create_text(ix0 + 6, ry0 + rh * 0.74, anchor="w",
                                   text=_fit_text_line(tags_s, name_w, fam, ftiny),
                                   fill="#8c92a6", font=(fam, ftiny))
                 else:
-                    disp = ("%s  [%s]" % (item["name"], tags_s)) if tags_s else item["name"]
+                    disp = ("%s%s  [%s]" % (pref, item["name"], tags_s)) if tags_s else (pref + item["name"])
                     c.create_text(ix0 + 6, (ry0 + ry1) * 0.5, anchor="w",
                                   text=_fit_text_line(disp, name_w, fam, fsmall),
-                                  fill="#ffffff" if is_cur else "#edf0f7", font=(fam, fsmall))
+                                  fill="#ffffff" if (is_cur or is_sel) else "#edf0f7", font=(fam, fsmall))
 
                 c.create_text(bx_d + dur_w, (ry0 + ry1) * 0.5, anchor="e", text=dur_s,
                               fill="#9aa0b4", font=(fam, ftiny))
@@ -5802,7 +5937,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                 b_col = "#ffd43b" if is_dl else ("#63e6be" if is_cur else ("#74c0fc" if is_cached else "#cfd4e2"))
                 c.create_text(ix1 - 6, (ry0 + ry1) * 0.5, anchor="e", text=b_txt,
                               fill=b_col, font=(fam, ftiny, "bold"))
-                self.hit_boxes.append((ix0, ry0, ix1, ry1, "freesound_pick", item))
+                self.hit_boxes.append((ix0, ry0, ix1, ry1, "freesound_pick", (ri, item)))
 
         # Footer: status + Prev / Next
         bw_pg = max(44, int(iw * 0.11))
@@ -6905,7 +7040,9 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                 return
 
             if action == "freesound_pick":
-                self._fs_download_and_load(arg)
+                ri, item = arg
+                self.fs_sel = ri
+                self._fs_download_and_load(item, cancel_active=True)
                 return
 
             if action == "freesound_page":
