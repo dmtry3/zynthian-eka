@@ -2453,11 +2453,13 @@ static void run(LV2_Handle h, uint32_t nframes) {
                   P->last_any_hit_pad = p;
                   P->last_any_hit_vel = vel;
                 }
-                P->last_hit_pad = p;
-                P->hit_seq++;
-                if (P->follow && P->sel_pad != p) {
-                  P->sel_pad = p;
-                  snapshot_prev_controls(P);
+                if (P->follow && !P->core.seq.host_playing) {
+                  P->last_hit_pad = p;
+                  P->hit_seq++;
+                  if (P->sel_pad != p) {
+                    P->sel_pad = p;
+                    snapshot_prev_controls(P);
+                  }
                 }
                 ep_core_trigger(&P->core, p, vel);
                 ep_core_hold_start(&P->core, p, p, vel, 0.0f, 0.0f);

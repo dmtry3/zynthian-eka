@@ -169,20 +169,133 @@ def _encode_pad_mode(base_mode, gate_on):
     return 4 if gate_on else 5
 
 
+_FONT_CACHE = {}
+_WRAP_CACHE = {}
+
+
+def _clean_sample_name(path, pad_idx):
+    if not path or path == "_":
+        return "Pad %d" % (pad_idx + 1)
+    base = os.path.splitext(os.path.basename(path))[0]
+    # Strip leading "01_" numeric prefix for clean pad labels
+    if len(base) > 3 and base[:2].isdigit() and base[2] in ("_", "-", " "):
+        base = base[3:]
+    return base.strip() or ("Pad %d" % (pad_idx + 1))
+
+
 def short_sample_name(path, pad_idx):
     if not path or path == "_":
         return "Pad %d" % (pad_idx + 1)
     cached = _SHORT_NAME_CACHE.get(path)
     if cached is not None:
         return cached
-    base = os.path.splitext(os.path.basename(path))[0]
-    # Strip leading "01_" numeric prefix for clean pad labels
-    if len(base) > 3 and base[:2].isdigit() and base[2] in ("_", "-", " "):
-        base = base[3:]
-    res = base[:10]
+    res = _clean_sample_name(path, pad_idx)[:10]
     if len(_SHORT_NAME_CACHE) > 256:
         _SHORT_NAME_CACHE.clear()
     _SHORT_NAME_CACHE[path] = res
+    return res
+
+
+def _measure_text(text, fam, fsize):
+    if not text:
+        return 0.0
+    key = (fam, int(fsize))
+    fobj = _FONT_CACHE.get(key)
+    if fobj is None:
+        try:
+            fobj = tkinter.font.Font(family=fam, size=int(fsize))
+        except Exception:
+            fobj = False
+        _FONT_CACHE[key] = fobj
+    if fobj:
+        try:
+            return float(fobj.measure(text))
+        except Exception:
+            pass
+    return float(len(text)) * max(5.0, float(fsize) * 0.78)
+
+
+def _fit_text_line(text, max_w, fam, fsize, ellipsis="…"):
+    if not text or _measure_text(text, fam, fsize) <= max_w:
+        return text
+    lo, hi = 1, len(text)
+    best = ellipsis
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        cand = text[:mid].rstrip(" _-") + ellipsis
+        if _measure_text(cand, fam, fsize) <= max_w:
+            best = cand
+            lo = mid + 1
+        else:
+            hi = mid - 1
+    return best
+
+
+def _wrap_pad_label(path, pad_idx, max_w, fam, fsize, max_lines=2):
+    """Wrap sample name into 1..max_lines centered lines that never exceed max_w.
+    Returns (wrapped_text, chosen_font_size)."""
+    mw = max(18, int(max_w))
+    fs_base = max(6, int(fsize))
+    key = (path or "", int(pad_idx), mw, fam, fs_base, int(max_lines))
+    cached = _WRAP_CACHE.get(key)
+    if cached is not None:
+        return cached
+
+    raw = _clean_sample_name(path, pad_idx)
+    if _measure_text(raw, fam, fs_base) <= mw:
+        res = (raw, fs_base)
+    elif max_lines <= 1:
+        res = (_fit_text_line(raw, mw, fam, fs_base), fs_base)
+    else:
+        fs_wrap = max(6, fs_base - 1)
+        if _measure_text(raw, fam, fs_wrap) <= mw:
+            res = (raw, fs_wrap)
+        else:
+            words = raw.replace("_", " ").replace("-", " ").split()
+            if not words:
+                words = [raw]
+            lines = []
+            cur = ""
+            i = 0
+            while i < len(words):
+                w = words[i]
+                if not cur:
+                    if _measure_text(w, fam, fs_wrap) <= mw:
+                        cur = w
+                        i += 1
+                    elif len(lines) < max_lines - 1:
+                        # Split oversized single token across lines
+                        lo, hi, split_k = 1, len(w) - 1, 1
+                        while lo <= hi:
+                            mid = (lo + hi) // 2
+                            if _measure_text(w[:mid], fam, fs_wrap) <= mw:
+                                split_k = mid
+                                lo = mid + 1
+                            else:
+                                hi = mid - 1
+                        lines.append(w[:split_k])
+                        words[i] = w[split_k:]
+                    else:
+                        cur = _fit_text_line(w, mw, fam, fs_wrap)
+                        break
+                else:
+                    cand = cur + " " + w
+                    if _measure_text(cand, fam, fs_wrap) <= mw:
+                        cur = cand
+                        i += 1
+                    elif len(lines) < max_lines - 1:
+                        lines.append(cur)
+                        cur = ""
+                    else:
+                        cur = _fit_text_line(cand, mw, fam, fs_wrap)
+                        break
+            if cur:
+                lines.append(cur)
+            res = ("\n".join(lines[:max_lines]), fs_wrap)
+
+    if len(_WRAP_CACHE) > 512:
+        _WRAP_CACHE.clear()
+    _WRAP_CACHE[key] = res
     return res
 
 
@@ -2898,7 +3011,8 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             elif is_m:
                 sub, sub_col = "MUTE", CHOKE_OFF_SUB
             elif len(gpads) == 1:
-                sub, sub_col = short_sample_name(self._pad_path(gpads[0]), gpads[0])[:8], "#c0c6d8"
+                sub, _ = _wrap_pad_label(self._pad_path(gpads[0]), gpads[0], max(24.0, gx1 - gx0 - 8.0), fam, ftiny, max_lines=1)
+                sub_col = "#c0c6d8"
             elif len(gpads) > 1:
                 sub, sub_col = "%d pads" % len(gpads), "#c0c6d8"
             else:
@@ -3158,9 +3272,12 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                                fill="#69db7c" if is_latched_on else "#ffd43b", width=0,
                                state="normal" if lvl > 0.02 else "hidden")
 
-            name = short_sample_name(self._pad_path(p), p)
-            c.create_text((px0 + px1) / 2, (py0 + py1) / 2 + 1, text=name,
-                          fill="#888888" if mute else "#f0f0f4", font=(fam, fsmall))
+            pad_label, pad_fs = _wrap_pad_label(
+                self._pad_path(p), p, max(20.0, px1 - px0 - 8.0), fam, fsmall, max_lines=2
+            )
+            c.create_text((px0 + px1) / 2, (py0 + py1) / 2 + 1, text=pad_label,
+                          fill="#888888" if mute else "#f0f0f4",
+                          font=(fam, pad_fs), justify="center")
             c.create_text(px0 + 3, py0 + 7, anchor="nw", text=str(p + 1), fill="#9090a0", font=(fam, max(6, fsmall - 1)))
             link_b = (("R%d" if lmode else "L%d") % lpad) if lpad > 0 else ""
             badge = ("S" if solo else "") + ("M" if mute else "") + link_b
@@ -3190,11 +3307,10 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         rw = max(80, rx1 - rx0)
         bh = max(22, fs * 2 + 4)
 
-        # Row 1: Action buttons (< | Load | > | Slice | Mute | Solo | Auto)
+        # Row 1: Action buttons (< | Load | > | Slice | Mute | Solo | Lock)
         pinfo = self.pads_data[self.sel_pad] if self.pads_data else None
         mute = pinfo[13] if pinfo else 0
         solo = pinfo[14] if pinfo else 0
-        follow = self.shm_hdr[4] if self.shm_hdr else int(round(self._zval("follow", 1)))
 
         arrow_w = max(20.0, rw * 0.07)
         rem_w = max(50.0, rw - 2 * arrow_w - 16.0)
@@ -3487,17 +3603,17 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         hdr_h = max(26, fs * 2 + 6)
         c.create_rectangle(px0 + 1, py0 + 1, px1 - 1, py0 + hdr_h, fill=COL_PANEL, outline="")
         c.create_rectangle(px0 + 1, py0 + 1, px1 - 1, py0 + 4, fill=pad_col, width=0)
-        pname = short_sample_name(self._pad_path(p), p)
-        c.create_text(ix0 + 2, py0 + hdr_h / 2 + 1, anchor="w",
-                      text="P%d — %s" % (p + 1, pname),
-                      fill=pad_col, font=(fam, fs, "bold"))
-
         bw_h = max(42, int(iw * 0.115))
         bx_close = ix1 - bw_h
         bx_load = bx_close - bw_h - 4
         bx_play = bx_load - bw_h - 4
         bx_tools = bx_play - bw_h - 8
         bx_sound = bx_tools - bw_h - 2
+        pname = _clean_sample_name(self._pad_path(p), p)
+        hdr_lbl = _fit_text_line("P%d — %s" % (p + 1, pname), max(40.0, bx_sound - ix0 - 8.0), fam, fs)
+        c.create_text(ix0 + 2, py0 + hdr_h / 2 + 1, anchor="w",
+                      text=hdr_lbl,
+                      fill=pad_col, font=(fam, fs, "bold"))
         self._add_btn(c, bx_sound, py0 + 4, bx_sound + bw_h, py0 + hdr_h - 3, "Sound",
                       pad_col if self.sample_popup_tab == 0 else "#1a1c24",
                       "#000000" if self.sample_popup_tab == 0 else "#a0a4b8",
@@ -4879,14 +4995,22 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                       outline=COL_ACCENT)
         y += bh + 10
 
-        # Row 2: Clear Active Scene + Unload Pad Sample + Reset All to Default
-        self._add_btn(c, pad_m, y, pad_m + third, y + bh,
-                      "Clear Scene %s" % SCENE_NAMES[scene & 7], COL_PANEL, "#ff8787", fam, fsmall, "clr_scene", scene)
-        self._add_btn(c, pad_m * 2 + third, y, pad_m * 2 + 2 * third, y + bh,
-                      "Unload Pad %d" % (self.sel_pad + 1), COL_PANEL, "#ffd43b", fam, fsmall, "unload", self.sel_pad)
+        # Row 2: Clear Scene + Unload Pad + MIDI Auto-Follow + Reset All (4-col grid aligned with Row 3)
+        q_w = (w - 5 * pad_m) / 4.0
+        follow = int(self.shm_hdr[4]) if (self.shm_hdr and len(self.shm_hdr) > 4) else int(round(self._zval("follow", 1)))
+        self._add_btn(c, pad_m, y, pad_m + q_w, y + bh,
+                      "Clear Sc %s" % SCENE_NAMES[scene & 7], COL_PANEL, "#ff8787", fam, fsmall, "clr_scene", scene)
+        self._add_btn(c, pad_m * 2 + q_w, y, pad_m * 2 + 2 * q_w, y + bh,
+                      "Unload P%d" % (self.sel_pad + 1), COL_PANEL, "#ffd43b", fam, fsmall, "unload", self.sel_pad)
+        self._add_btn(c, pad_m * 3 + 2 * q_w, y, pad_m * 3 + 3 * q_w, y + bh,
+                      "Follow: On" if follow else "Follow: Off",
+                      "#1e453b" if follow else COL_PANEL,
+                      "#63e6be" if follow else "#9a9aaa", fam, fsmall,
+                      "follow", 0 if follow else 1,
+                      outline="#38d9a9" if follow else "#383844")
         confirming = time.monotonic() < self.reset_confirm_until
-        self._add_btn(c, pad_m * 3 + 2 * third, y, w - pad_m, y + bh,
-                      "Confirm Reset?" if confirming else "Reset All",
+        self._add_btn(c, pad_m * 4 + 3 * q_w, y, w - pad_m, y + bh,
+                      "Confirm?" if confirming else "Reset All",
                       COL_REC if confirming else "#3b1d22",
                       "#ffffff" if confirming else "#ff8787", fam, fsmall, "reset_all", None,
                       outline="#ff6b6b")
@@ -4897,8 +5021,6 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         minvel = int(self.shm_hdr[16]) if (self.shm_hdr and len(self.shm_hdr) > 17) else 0
         xtalk  = int(self.shm_hdr[17]) if (self.shm_hdr and len(self.shm_hdr) > 17) else 0
         glue   = int(round(self.shm_hdr[28])) if (self.shm_hdr and len(self.shm_hdr) >= 30) else int(round(self._zval("bus_glue", 0.0)))
-
-        q_w = (w - 5 * pad_m) / 4.0
         sliders = (
             ("retrig", CMD_SET_RETRIG, retrig, 80, 5,
              "Retrig %dms" % retrig if retrig > 0 else "Retrig Off", "#74c0fc", "#1e3a52"),
@@ -5192,9 +5314,9 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                           fill="#ffffff" if (is_sel or is_ar) else "#e0e0ea",
                           font=(fam, fs if cw >= 86 else fsmall, "bold"))
 
-            # Bottom: short sample name
+            # Bottom: fitted sample name
             if ch >= 48:
-                sname = short_sample_name(self._pad_path(p), p)
+                sname, _ = _wrap_pad_label(self._pad_path(p), p, max(20.0, gx1 - gx0 - 8.0), fam, ftiny, max_lines=1)
                 c.create_text((gx0 + gx1) / 2.0, gy1 - max(9, ftiny + 3),
                               text=sname,
                               fill="#b8c0d4" if is_sel else "#8c90a4",
@@ -5729,7 +5851,12 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                 return
 
             if action == "follow":
-                self._zset("follow", arg)
+                fv = 1 if arg else 0
+                self._zset("follow", fv)
+                if self.shm_hdr and len(self.shm_hdr) > 4:
+                    h = list(self.shm_hdr)
+                    h[4] = fv
+                    self.shm_hdr = tuple(h)
                 self.refresh_gui()
                 return
 
