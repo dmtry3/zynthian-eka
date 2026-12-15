@@ -161,11 +161,17 @@ static inline double soft_sat(double x, double drive, int asym) {
         if (fabs(x) > 1.15) return 1.15 * tanh(x / 1.15);
         return x;
     }
-    double g = 1.0 + drive * 3.2;
-    double bias = asym ? (0.06 * drive) : 0.0;
-    double y = tanh(x * g + bias) - tanh(bias);
-    double norm = 1.0 / tanh(g);
-    return y * norm;
+    /* Unity small-signal gain (derivative == 1.0 at x == 0):
+     * Drive lowers the soft-clipping knee without boosting quiet tails into runaway feedback. */
+    double k = 0.85 + drive * 1.55;
+    double bias = asym ? (0.14 * drive) : 0.0;
+    double tb = tanh(bias);
+    double sech2 = 1.0 - tb * tb;
+    double sat = (tanh(x * k + bias) - tb) / (k * sech2);
+    double amt = clampd(drive / 0.15, 0.0, 1.0);
+    double y = x + amt * (sat - x);
+    if (fabs(y) > 1.15) y = 1.15 * tanh(y / 1.15);
+    return y;
 }
 
 double echo_quantize_ms(double raw_ms, double bpm) {
@@ -258,7 +264,10 @@ int echo_core_init(EchoCore *c, double sr) {
 
     biquad_set_identity(&c->hpf);
     biquad_set_identity(&c->lpf);
-    biquad_set_lpf(&c->bbd_lpf, c->sr, 3600.0, 0.70710678);
+    c->tone_z_l = 0.0;
+    c->tone_z_r = 0.0;
+    c->smooth_hpf_hz = 80.0;
+    c->smooth_lpf_hz = 8500.0;
 
     c->smooth_ms_l = 375.0;
     c->smooth_ms_r = 500.0;
@@ -306,7 +315,7 @@ void echo_core_reset(EchoCore *c) {
     }
     c->hpf.z1_l = c->hpf.z2_l = c->hpf.z1_r = c->hpf.z2_r = 0.0;
     c->lpf.z1_l = c->lpf.z2_l = c->lpf.z1_r = c->lpf.z2_r = 0.0;
-    c->bbd_lpf.z1_l = c->bbd_lpf.z2_l = c->bbd_lpf.z1_r = c->bbd_lpf.z2_r = 0.0;
+    c->tone_z_l = c->tone_z_r = 0.0;
     c->fx_svf.ic1_l = c->fx_svf.ic2_l = c->fx_svf.ic1_r = c->fx_svf.ic2_r = 0.0;
     c->dc_x_l = c->dc_y_l = c->dc_x_r = c->dc_y_r = 0.0;
     c->vel_ms_l = 0.0;
@@ -397,8 +406,17 @@ void echo_core_process(EchoCore *c, const EchoParams *p,
     double target_byp = p->bypass ? 1.0 : 0.0;
     double width = clampd(p->width_pct, 0.0, 100.0) * 0.01;
 
-    double eff_hpf = clampd(p->hpf_hz, 20.0, 1000.0);
-    double eff_lpf = clampd(p->lpf_hz, 500.0, 20000.0);
+    double target_hpf = clampd(p->hpf_hz, 20.0, 1000.0);
+    double target_lpf = clampd(p->lpf_hz, 500.0, 20000.0);
+    double flt_alpha = 1.0 - exp(-blk_dt / 0.015);
+    /* Log-domain smoothing for musical, zipper-free HPF/LPF sweeps */
+    c->smooth_hpf_hz = exp(log(fmax(c->smooth_hpf_hz, 20.0)) + flt_alpha * (log(target_hpf) - log(fmax(c->smooth_hpf_hz, 20.0))));
+    c->smooth_lpf_hz = exp(log(fmax(c->smooth_lpf_hz, 500.0)) + flt_alpha * (log(target_lpf) - log(fmax(c->smooth_lpf_hz, 500.0))));
+    if (fabs(c->smooth_hpf_hz - target_hpf) < 0.25) c->smooth_hpf_hz = target_hpf;
+    if (fabs(c->smooth_lpf_hz - target_lpf) < 1.0)  c->smooth_lpf_hz = target_lpf;
+
+    double eff_hpf = c->smooth_hpf_hz;
+    double eff_lpf = c->smooth_lpf_hz;
     double ffx_blk = c->smooth_ffx * 0.01;
     double loop_hpf_q = 0.70710678;
     double loop_lpf_q = 0.70710678;
@@ -421,6 +439,14 @@ void echo_core_process(EchoCore *c, const EchoParams *p,
     biquad_set_hpf(&c->hpf, c->sr, eff_hpf, loop_hpf_q);
     biquad_set_lpf(&c->lpf, c->sr, eff_lpf, loop_lpf_q);
 
+    /* Gentle 1-pole analog HF roll-off inside loop for Tape (warmth) and BBD (darkness) */
+    double tone_alpha = 1.0;
+    if (mode == ECHO_MODE_TAPE) {
+        tone_alpha = 1.0 - exp(-2.0 * M_PI * 10500.0 / c->sr);
+    } else if (mode == ECHO_MODE_BBD) {
+        tone_alpha = 1.0 - exp(-2.0 * M_PI * 4200.0 / c->sr);
+    }
+
     double drive = clampd(p->drive_pct, 0.0, 100.0) * 0.01;
     if (mode == ECHO_MODE_TAPE) drive = fmax(drive, 0.20);
     if (mode == ECHO_MODE_BBD)  drive = fmax(drive, 0.25);
@@ -429,11 +455,16 @@ void echo_core_process(EchoCore *c, const EchoParams *p,
     double diff_amt = clampd(p->diffuse_pct, 0.0, 100.0) * 0.01;
     if (mode == ECHO_MODE_DIFF) diff_amt = clampd(0.55 + 0.45 * diff_amt, 0.0, 1.0);
     diff_amt = clampd(diff_amt + wash * 0.72 * (1.0 - diff_amt), 0.0, 1.0);
-    double ap_g = 0.62 * diff_amt;
+    static const double ap_stage_g[ECHO_AP_STAGES] = { 0.56, -0.62, 0.58, -0.50 };
+    int use_diff = (diff_amt > 0.015) ? 1 : 0;
 
     double mod_rate = clampd(p->mod_rate_hz, 0.05, 8.0);
     double mod_depth = clampd(p->mod_depth_pct, 0.0, 100.0) * 0.01;
     double mod_ms_max = (mode == ECHO_MODE_TAPE) ? 6.5 : 4.5;
+    /* Cap pitch excursion at high mod_rate so fast modulation stays musical (not sea-sick) */
+    double max_pitch_dev = (mode == ECHO_MODE_TAPE) ? 0.032 : 0.025;
+    double pitch_cap_ms = (max_pitch_dev * 1000.0) / (2.0 * M_PI * mod_rate);
+    double mod_amp_ms = mod_depth * fmin(mod_ms_max, pitch_cap_ms);
     double lfo_inc = 2.0 * M_PI * mod_rate / c->sr;
     double wow_inc = 2.0 * M_PI * (mod_rate * 0.37 + 0.19) / c->sr;
 
@@ -531,8 +562,10 @@ void echo_core_process(EchoCore *c, const EchoParams *p,
             mod_l = 0.7 * mod_l + wow;
             mod_r = 0.7 * mod_r - wow;
         }
-        double d_ms_l = c->smooth_ms_l + mod_l * mod_depth * mod_ms_max;
-        double d_ms_r = c->smooth_ms_r + mod_r * mod_depth * mod_ms_max;
+        double amp_l = fmin(mod_amp_ms, c->smooth_ms_l * 0.35);
+        double amp_r = fmin(mod_amp_ms, c->smooth_ms_r * 0.35);
+        double d_ms_l = c->smooth_ms_l + mod_l * amp_l;
+        double d_ms_r = c->smooth_ms_r + mod_r * amp_r;
         double d_samps_l = clampd(d_ms_l * 0.001 * c->sr, 4.0, max_samps);
         double d_samps_r = clampd(d_ms_r * 0.001 * c->sr, 4.0, max_samps);
 
@@ -547,15 +580,19 @@ void echo_core_process(EchoCore *c, const EchoParams *p,
             double proc_l = tap_l;
             double proc_r = tap_r;
             biquad_process(&c->hpf, &proc_l, &proc_r);
-            biquad_process(&c->lpf, &proc_l, &proc_r);
-            if (mode == ECHO_MODE_BBD) {
-                biquad_process(&c->bbd_lpf, &proc_l, &proc_r);
-            }
-            if (ap_g > 0.01) {
+            if (use_diff) {
                 for (int s = 0; s < ECHO_AP_STAGES; ++s) {
-                    proc_l = allpass_process(&c->ap_l[s], proc_l, ap_g);
-                    proc_r = allpass_process(&c->ap_r[s], proc_r, ap_g);
+                    double g_s = ap_stage_g[s] * diff_amt;
+                    proc_l = allpass_process(&c->ap_l[s], proc_l, g_s);
+                    proc_r = allpass_process(&c->ap_r[s], proc_r, g_s);
                 }
+            }
+            biquad_process(&c->lpf, &proc_l, &proc_r);
+            if (tone_alpha < 0.9999) {
+                c->tone_z_l += tone_alpha * (proc_l - c->tone_z_l);
+                c->tone_z_r += tone_alpha * (proc_r - c->tone_z_r);
+                proc_l = c->tone_z_l;
+                proc_r = c->tone_z_r;
             }
             proc_l = soft_sat(proc_l, drive, mode == ECHO_MODE_TAPE);
             proc_r = soft_sat(proc_r, drive, mode == ECHO_MODE_TAPE);
@@ -567,7 +604,7 @@ void echo_core_process(EchoCore *c, const EchoParams *p,
             /* Keep filter states clean while frozen so unfreezing is click-free */
             c->hpf.z1_l = c->hpf.z2_l = c->hpf.z1_r = c->hpf.z2_r = 0.0;
             c->lpf.z1_l = c->lpf.z2_l = c->lpf.z1_r = c->lpf.z2_r = 0.0;
-            c->bbd_lpf.z1_l = c->bbd_lpf.z2_l = c->bbd_lpf.z1_r = c->bbd_lpf.z2_r = 0.0;
+            c->tone_z_l = c->tone_z_r = 0.0;
         }
 
         /* Gentle DC blocker always active in feedback loop */
@@ -585,12 +622,18 @@ void echo_core_process(EchoCore *c, const EchoParams *p,
             write_r = in_send_r + fb_r * c->smooth_fb;
         } else if (routing == ECHO_ROUTE_PINGPONG) {
             double mono_in = 0.5 * (in_send_l + in_send_r);
-            double pp_lr = 0.70 + 0.30 * c->smooth_fb;
-            write_l = mono_in + fb_r * c->smooth_fb;
+            /* Equal per-bounce decay (sqrt(fb) each hop) for fb >= 16%, smoothly preserving
+             * one gentle L->R stereo bounce at fb == 0% while keeping pp_lr * pp_rl == fb. */
+            double fb_pos = fmax(c->smooth_fb, 0.0);
+            double pp_lr = (fb_pos < 0.16)
+                ? (0.55 + (0.40 - 0.55) * (fb_pos / 0.16))
+                : sqrt(fb_pos);
+            double pp_rl = (pp_lr > 1e-4) ? (fb_pos / pp_lr) : 0.0;
+            write_l = mono_in + fb_r * pp_rl;
             write_r = fb_l * pp_lr;
-        } else { /* ECHO_ROUTE_CROSS */
-            write_l = in_send_l + (0.62 * fb_l + 0.38 * fb_r) * c->smooth_fb;
-            write_r = in_send_r + (0.62 * fb_r + 0.38 * fb_l) * c->smooth_fb;
+        } else { /* ECHO_ROUTE_CROSS: true orthogonal stereo cross-feedback (L <-> R) */
+            write_l = in_send_l + fb_r * c->smooth_fb;
+            write_r = in_send_r + fb_l * c->smooth_fb;
         }
 
         /* Soft safety clamp before writing into delay line */
@@ -612,9 +655,9 @@ void echo_core_process(EchoCore *c, const EchoParams *p,
         }
         c->duck_gain += ctrl_alpha * (duck_target - c->duck_gain);
 
-        /* Stereo width on wet signal */
-        double mid = 0.5 * (tap_l + tap_r);
-        double side = 0.5 * (tap_l - tap_r) * width;
+        /* Stereo width on processed wet signal so the first echo already carries mode, tone, drive, diffusion */
+        double mid = 0.5 * (fb_l + fb_r);
+        double side = 0.5 * (fb_l - fb_r) * width;
         double wet_l = (mid + side) * c->duck_gain;
         double wet_r = (mid - side) * c->duck_gain;
 
@@ -681,8 +724,7 @@ void echo_core_process(EchoCore *c, const EchoParams *p,
     c->hpf.z1_r = flush_denorm(c->hpf.z1_r); c->hpf.z2_r = flush_denorm(c->hpf.z2_r);
     c->lpf.z1_l = flush_denorm(c->lpf.z1_l); c->lpf.z2_l = flush_denorm(c->lpf.z2_l);
     c->lpf.z1_r = flush_denorm(c->lpf.z1_r); c->lpf.z2_r = flush_denorm(c->lpf.z2_r);
-    c->bbd_lpf.z1_l = flush_denorm(c->bbd_lpf.z1_l); c->bbd_lpf.z2_l = flush_denorm(c->bbd_lpf.z2_l);
-    c->bbd_lpf.z1_r = flush_denorm(c->bbd_lpf.z1_r); c->bbd_lpf.z2_r = flush_denorm(c->bbd_lpf.z2_r);
+    c->tone_z_l = flush_denorm(c->tone_z_l); c->tone_z_r = flush_denorm(c->tone_z_r);
     c->fx_svf.ic1_l = flush_denorm(c->fx_svf.ic1_l); c->fx_svf.ic2_l = flush_denorm(c->fx_svf.ic2_l);
     c->fx_svf.ic1_r = flush_denorm(c->fx_svf.ic1_r); c->fx_svf.ic2_r = flush_denorm(c->fx_svf.ic2_r);
     c->dc_x_l = flush_denorm(c->dc_x_l); c->dc_y_l = flush_denorm(c->dc_y_l);

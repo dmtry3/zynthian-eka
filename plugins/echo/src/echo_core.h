@@ -99,8 +99,11 @@ typedef struct {
 
     EchoBiquad hpf;
     EchoBiquad lpf;
-    EchoBiquad bbd_lpf;
     EchoSVF    fx_svf;
+
+    double tone_z_l, tone_z_r;
+    double smooth_hpf_hz;
+    double smooth_lpf_hz;
 
     double dc_x_l, dc_y_l;
     double dc_x_r, dc_y_r;
