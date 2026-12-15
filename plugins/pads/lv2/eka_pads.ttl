@@ -62,7 +62,7 @@
 <http://dmtry3.github.io/zynthian-eka/pads#view_page>  a lv2:Parameter ; lv2:symbol "view_page"  ; rdfs:label "View Page"  ; rdfs:range atom:Int  ; lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 1023 ; pprops:notOnGUI true ; lv2:portProperty pprops:notOnGUI .
 
 <http://dmtry3.github.io/zynthian-eka/pads>
-    a lv2:Plugin , lv2:InstrumentPlugin ;
+    a lv2:Plugin , lv2:InstrumentPlugin , <http://dmtry3.github.io/zynthian-eka/pads#SoundfontPlugin> ;
     doap:name "Eka Pads" ;
     doap:license <https://www.gnu.org/licenses/gpl-3.0.en.html> ;
     lv2:project <http://dmtry3.github.io/zynthian-eka> ;

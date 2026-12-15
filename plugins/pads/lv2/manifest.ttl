@@ -2,8 +2,14 @@
 @prefix pset: <http://lv2plug.in/ns/ext/presets#> .
 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
 
+# Zynthian maps LV2 class label "Soundfont" to MIDI Synth -> Sampler (lv2class2engcat)
+<http://dmtry3.github.io/zynthian-eka/pads#SoundfontPlugin>
+    a rdfs:Class ;
+    rdfs:subClassOf lv2:InstrumentPlugin ;
+    rdfs:label "Soundfont" .
+
 <http://dmtry3.github.io/zynthian-eka/pads>
-    a lv2:Plugin , lv2:InstrumentPlugin ;
+    a lv2:Plugin , lv2:InstrumentPlugin , <http://dmtry3.github.io/zynthian-eka/pads#SoundfontPlugin> ;
     lv2:binary <eka_pads.so> ;
     rdfs:seeAlso <eka_pads.ttl> .
 
