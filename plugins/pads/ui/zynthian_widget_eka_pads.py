@@ -2175,69 +2175,143 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             self._toast("ZynSeq unavailable")
             return
 
+        chan = None
         try:
-            chan = int(self.processor.midi_chan)
+            mc = self.processor.midi_chan
+            if isinstance(mc, int) and 0 <= mc < 16:
+                chan = mc
         except Exception:
+            pass
+        if chan is None:
+            try:
+                ch = zg.chain_manager.get_chain(self.processor.chain_id)
+                mc = getattr(ch, "midi_chan", None)
+                if isinstance(mc, int) and 0 <= mc < 16:
+                    chan = mc
+            except Exception:
+                pass
+        if chan is None:
             chan = 0
 
-        try:
-            zscene, zphrase = zs.scene, zs.phrase
+        def _valid_pat(p):
+            return isinstance(p, int) and 0 < p < 0xFFFFFFFF
+
+        def _cell_pat(sc_idx, ph_idx):
             try:
-                cell_pat = int(lib.getPattern(zscene, zphrase, chan, 0, 0))
+                return int(lib.getPattern(sc_idx, ph_idx, chan, 0, 0))
             except Exception:
-                cell_pat = -1
+                return 0xFFFFFFFF
+
+        def _pat_is_empty(p):
+            if not _valid_pat(p):
+                return True
             try:
-                playing = self._is_zynseq_playing(lib.getPlayState(zscene, zphrase, chan))
+                return bool(zs.is_pattern_empty(p))
+            except Exception:
+                return bool(lib.isPatternEmpty(p))
+
+        try:
+            zscene = int(getattr(zs, "scene", 0))
+            num_phrases = int(getattr(zs, "phrases", 0))
+            cur_phrase = int(getattr(zs, "phrase", 0))
+            if num_phrases > 0:
+                cur_phrase = max(0, min(cur_phrase, num_phrases - 1))
+
+            target_phrase = cur_phrase
+            cell_pat = _cell_pat(zscene, cur_phrase)
+            try:
+                playing = self._is_zynseq_playing(lib.getPlayState(zscene, cur_phrase, chan))
             except Exception:
                 playing = False
 
-            assign = False
-            if playing and cell_pat >= 1:
-                target = cell_pat
+            if playing:
+                target = cell_pat if _valid_pat(cell_pat) else None
+            elif _pat_is_empty(cell_pat):
+                target = cell_pat if _valid_pat(cell_pat) else None
             else:
-                target = None
-                for n in range(1, 1000):
-                    try:
-                        empty = zs.is_pattern_empty(n)
-                    except Exception:
-                        empty = lib.isPatternEmpty(n)
-                    if empty:
-                        target = n
+                found_phrase = None
+                for ph in range(num_phrases):
+                    if _pat_is_empty(_cell_pat(zscene, ph)):
+                        found_phrase = ph
                         break
-                if target is None:
+                if found_phrase is not None:
+                    target_phrase = found_phrase
+                elif hasattr(zs, "insert_phrase"):
+                    zs.insert_phrase(zscene, num_phrases)
+                    target_phrase = num_phrases
+                cell_pat = _cell_pat(zscene, target_phrase)
+                target = cell_pat if _valid_pat(cell_pat) else None
+
+            assign = False
+            if not _valid_pat(target):
+                if hasattr(lib, "createPattern"):
+                    target = int(lib.createPattern())
+                else:
+                    target = None
+                    for n in range(1, 1000):
+                        if _pat_is_empty(n):
+                            target = n
+                            break
+                if not _valid_pat(target):
                     raise RuntimeError("no free pattern")
-                assign = not (cell_pat >= 1)
+                assign = True
+
+            if assign:
+                try:
+                    lib.addPattern(zscene, target_phrase, chan, 0, 0, target, True)
+                except TypeError:
+                    lib.addPattern(zscene, target_phrase, chan, 0, 0, target)
 
             spb = 4
             beats = max(1, total_steps // spb)
             nsteps = beats * spb
-            lib.selectPattern(target)
-            lib.clearPattern(target)
-            lib.setStepsPerBeat(spb)
-            lib.setBeatsInPattern(target, beats)
+            prev_pat = None
+            try:
+                prev_pat = int(lib.getPatternIndex())
+            except Exception:
+                prev_pat = None
 
-            for (pos, note, vel, dur) in events:
-                step = int(pos)
-                off = pos - step
-                if off < 0.02:
-                    off = 0.0
-                elif off > 0.98:
-                    step += 1
-                    off = 0.0
-                lib.addNote(step % nsteps, note, vel, dur, off)
+            try:
+                lib.selectPattern(target)
+                lib.clearPattern(target)
+                lib.setBeatsInPattern(target, beats)
+                lib.setStepsPerBeat(spb)
 
-            if assign:
+                for (pos, note, vel, dur) in events:
+                    step = int(pos)
+                    off = pos - step
+                    if off < 0.02:
+                        off = 0.0
+                    elif off > 0.98:
+                        step += 1
+                        off = 0.0
+                    lib.addNote(step % nsteps, note, vel, dur, off)
+
                 try:
-                    lib.setChannel(zscene, zphrase, chan, 0, chan)
+                    lib.setChannel(zscene, target_phrase, chan, 0, chan)
                 except Exception:
                     pass
-                lib.addPattern(zscene, zphrase, chan, 0, 0, target)
+                try:
+                    lib.updateSequenceInfo()
+                except Exception:
+                    pass
+            finally:
+                if _valid_pat(prev_pat) and prev_pat != target:
+                    try:
+                        lib.selectPattern(prev_pat)
+                    except Exception:
+                        pass
+
+            try:
+                zs.refresh_state()
+            except Exception:
+                pass
 
             bars_f = beats / 4.0
             bars_s = ("%d bar%s" % (int(bars_f), "s" if int(bars_f) != 1 else "")) if (beats % 4 == 0) else ("%d beats" % beats)
             cap_s = " (max)" if capped else ""
-            msg = "ZynSeq Pat %d: %s (%d st)%s" % (target, bars_s, nsteps, cap_s)
-            logging.info("Eka Pads: exported Sc %s -> %s", SCENE_NAMES[scene & 7], msg)
+            msg = "ZynSeq Ph%d Pat %d: %s (%d st)%s" % (target_phrase + 1, target, bars_s, nsteps, cap_s)
+            logging.info("Eka Pads: exported Sc %s -> ch%d %s", SCENE_NAMES[scene & 7], chan, msg)
             self._toast(msg)
         except Exception as e:
             logging.error("Eka Pads: ZynSeq export failed => %s", e)
