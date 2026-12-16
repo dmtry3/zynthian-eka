@@ -1,5 +1,11 @@
 # Changelog — Eka Press
 
+## 0.2.0 — 2026-12-16
+
+- Added **External Sidechain** support: optional stereo LV2 sidechain inputs (`sc_in_l`, `sc_in_r` with `lv2:isSideChain`, `lv2:connectionOptional`, and `pg:sideChainOf`) and clickless `SC Src` (`Int` / `Ext`) switch (`sc_source` in the `Sidechain` group).
+- Added `EXT SC` touch toggle button and `EXT SC` / `EXT SC · LISTEN` badge to the Zynthian widget.
+- Added factory preset `11 Sidechain Duck`.
+
 ## 0.1.3 — 2026-11-26
 
 - Fixed missing live visualization on Zynthian: removed the erroneous `zyngui.current_screen != "control"` and `self.shown` guards from `update()` (Zynthian's control screen is named `chain_control`, so `update()` was returning early before polling monitors or redrawing).

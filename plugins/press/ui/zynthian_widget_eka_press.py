@@ -36,6 +36,7 @@ PARAM_KEYS = (
     "stereo_link",
     "auto_release",
     "sc_listen",
+    "sc_source",
     "drive",
     "auto_makeup",
     "soft_clip",
@@ -53,6 +54,7 @@ COMPRESSOR_MODES = (
 SWITCH_BUTTONS = (
     ("auto_release", "AUTO REL",  "#4dabf7"),
     ("auto_makeup",  "AUTO GAIN", "#63e6be"),
+    ("sc_source",    "EXT SC",    "#ffd43b"),
     ("sc_listen",    "SC LSTN",   "#ffa94d"),
     ("soft_clip",    "SOFT CLIP", "#b197fc"),
 )
@@ -520,11 +522,12 @@ class zynthian_widget_eka_press(zynthian_widget_base.zynthian_widget_base):
             w * 0.5, sy + strip_h * 0.5, text="", fill=LABEL_DIM, font=font_sm,
         )
 
-        # Footer: single row of 5 buttons (4 toggles + 5th mode/bypass button)
+        # Footer: single row of toggle buttons + mode/bypass button
         fy0 = sy + strip_h + 4
         fy1 = h - bot_pad
         gap = 5
-        bw = (w - margin * 2 - gap * 4) / 5.0
+        n_btns = len(SWITCH_BUTTONS) + 1
+        bw = (w - margin * 2 - gap * (n_btns - 1)) / float(n_btns)
 
         sw_rects = []
         sw_txts = []
@@ -537,7 +540,7 @@ class zynthian_widget_eka_press(zynthian_widget_base.zynthian_widget_base):
         items["sw_rects"] = sw_rects
         items["sw_txts"] = sw_txts
 
-        mx_b0 = margin + 4 * (bw + gap)
+        mx_b0 = margin + len(SWITCH_BUTTONS) * (bw + gap)
         mx_b1 = mx_b0 + bw
         items["mode_rect"] = cv.create_rectangle(
             mx_b0, fy0, mx_b1, fy1, fill=COMPRESSOR_MODES[0][1], outline=COMPRESSOR_MODES[0][1], width=2,
@@ -573,6 +576,7 @@ class zynthian_widget_eka_press(zynthian_widget_base.zynthian_widget_base):
         drive = self._param("drive", 0.0)
         auto_rel = self._param("auto_release", 0.0) >= 0.5
         auto_mk = self._param("auto_makeup", 0.0) >= 0.5
+        sc_ext = self._param("sc_source", 0.0) >= 0.5
         sc_lstn = self._param("sc_listen", 0.0) >= 0.5
         sclip = self._param("soft_clip", 1.0) >= 0.5
         bypassed = self._param("bypass", 0.0) >= 0.5
@@ -620,7 +624,7 @@ class zynthian_widget_eka_press(zynthian_widget_base.zynthian_widget_base):
                     self.hold_gr = gr_db
 
         render_key = (w, h, thresh, ratio, mix, atk, rel, knee, mode_idx, hpf, drive,
-                      auto_rel, auto_mk, sc_lstn, sclip, bypassed,
+                      auto_rel, auto_mk, sc_ext, sc_lstn, sclip, bypassed,
                       round(in_db, 1), round(out_db, 1), round(sc_db, 1), round(gr_db, 1),
                       round(self.hold_in, 1), round(self.hold_out, 1), round(self.hold_gr, 1),
                       self._ring_ver)
@@ -803,14 +807,26 @@ class zynthian_widget_eka_press(zynthian_widget_base.zynthian_widget_base):
             self._c_gr_txt = gr_txt_key
             cv.itemconfigure(items["p2_gr_txt"], text=gr_txt, fill=gr_txt_c)
 
-        sc_badge_key = (sc_lstn, sc_badge_c)
+        if sc_ext and sc_lstn:
+            sc_badge_txt = "EXT SC · LISTEN"
+        elif sc_ext:
+            sc_badge_txt = "EXT SC"
+        elif sc_lstn:
+            sc_badge_txt = "SC LISTEN"
+        else:
+            sc_badge_txt = ""
+        sc_badge_key = (sc_badge_txt, sc_badge_c)
         if sc_badge_key != self._c_sc_badge:
             self._c_sc_badge = sc_badge_key
-            cv.itemconfigure(
-                items["p2_sc_txt"],
-                fill=sc_badge_c,
-                state="normal" if sc_lstn else "hidden",
-            )
+            if sc_badge_txt:
+                cv.itemconfigure(
+                    items["p2_sc_txt"],
+                    text=sc_badge_txt,
+                    fill=sc_badge_c,
+                    state="normal",
+                )
+            else:
+                cv.itemconfigure(items["p2_sc_txt"], fill=sc_badge_c, state="hidden")
 
         # 7. Panel 3: Vertical Peak Meters (integer pixel dirty check)
         bar_y0 = g["bar_y0"]
@@ -872,7 +888,7 @@ class zynthian_widget_eka_press(zynthian_widget_base.zynthian_widget_base):
             cv.itemconfigure(items["status_txt"], text=info)
 
         # 9. Footer toggle buttons (only update changed buttons)
-        sw_states = (auto_rel, auto_mk, sc_lstn, sclip)
+        sw_states = (auto_rel, auto_mk, sc_ext, sc_lstn, sclip)
         sw_rects = items["sw_rects"]
         sw_txts = items["sw_txts"]
         for i, (_sym, _lbl, col) in enumerate(SWITCH_BUTTONS):

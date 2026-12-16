@@ -72,3 +72,9 @@
     lv2:appliesTo <http://dmtry3.github.io/zynthian-eka/press> ;
     rdfs:label "10 Brickwall Limiter" ;
     rdfs:seeAlso <presets.ttl> .
+
+<http://dmtry3.github.io/zynthian-eka/press#preset_sidechain_duck>
+    a pset:Preset ;
+    lv2:appliesTo <http://dmtry3.github.io/zynthian-eka/press> ;
+    rdfs:label "11 Sidechain Duck" ;
+    rdfs:seeAlso <presets.ttl> .

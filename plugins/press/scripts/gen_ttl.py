@@ -40,6 +40,9 @@ CONTROL_PORTS = [
     dict(idx=15, sym="sc_listen",    name="SC Lstn",  grp="g_sc",    default=0,     min=0,     max=1,
          props=["lv2:integer", "lv2:toggled", "lv2:enumeration"],
          points=[("Off", 0), ("On", 1)]),
+    dict(idx=27, sym="sc_source",    name="SC Src",   grp="g_sc",    default=0,     min=0,     max=1,
+         props=["lv2:integer", "lv2:toggled", "lv2:enumeration"],
+         points=[("Int", 0), ("Ext", 1)]),
 
     # Page 4: Color
     dict(idx=16, sym="drive",        name="Drive",    grp="g_color", default=0.0,   min=0.0,   max=100.0,  unit="units:pc"),
@@ -95,6 +98,9 @@ PRESETS = [
     ("brickwall_limiter", "10 Brickwall Limiter", dict(
         mode=0, threshold=-4.0, ratio=20.0, attack=0.2, release=70.0,
         knee=0.0, sc_hpf=20.0, makeup=2.0, soft_clip=1)),
+    ("sidechain_duck", "11 Sidechain Duck", dict(
+        mode=2, threshold=-24.0, ratio=8.0, attack=2.0, release=120.0,
+        knee=2.0, sc_hpf=20.0, sc_source=1, soft_clip=1)),
 ]
 
 
@@ -152,19 +158,23 @@ def gen_plugin_ttl():
             f"lv2:index {idx} ; lv2:displayPriority {prio} ."
         )
     lines += [
+        f'<{URI}#g_audio_in> a pg:StereoGroup, pg:InputGroup ; lv2:symbol "in" ; lv2:name "Input" .',
+        f'<{URI}#g_sc_in> a pg:StereoGroup, pg:InputGroup ; lv2:symbol "sidechain" ; lv2:name "Sidechain" ; pg:sideChainOf <{URI}#g_audio_in> .',
         "",
         f"<{URI}>",
         "    a lv2:Plugin, lv2:CompressorPlugin ;",
         '    doap:name "Eka Press" ;',
         "    doap:license <https://spdx.org/licenses/GPL-3.0-or-later.html> ;",
         "    lv2:minorVersion 0 ;",
-        "    lv2:microVersion 1 ;",
+        "    lv2:microVersion 2 ;",
         "    lv2:optionalFeature lv2:hardRTCapable ;",
         "    lv2:port",
-        '    [ a lv2:InputPort,  lv2:AudioPort ; lv2:index 0 ; lv2:symbol "in_l"  ; lv2:name "Input Left" ] ,',
-        '    [ a lv2:InputPort,  lv2:AudioPort ; lv2:index 1 ; lv2:symbol "in_r"  ; lv2:name "Input Right" ] ,',
+        f'    [ a lv2:InputPort,  lv2:AudioPort ; lv2:index 0 ; lv2:symbol "in_l"  ; lv2:name "Input Left"  ; pg:group <{URI}#g_audio_in> ; lv2:designation pg:left ] ,',
+        f'    [ a lv2:InputPort,  lv2:AudioPort ; lv2:index 1 ; lv2:symbol "in_r"  ; lv2:name "Input Right" ; pg:group <{URI}#g_audio_in> ; lv2:designation pg:right ] ,',
         '    [ a lv2:OutputPort, lv2:AudioPort ; lv2:index 2 ; lv2:symbol "out_l" ; lv2:name "Output Left" ] ,',
         '    [ a lv2:OutputPort, lv2:AudioPort ; lv2:index 3 ; lv2:symbol "out_r" ; lv2:name "Output Right" ] ,',
+        f'    [ a lv2:InputPort,  lv2:AudioPort ; lv2:index 25 ; lv2:symbol "sc_in_l" ; lv2:name "Sidechain Left"  ; lv2:portProperty lv2:isSideChain, lv2:connectionOptional ; pg:group <{URI}#g_sc_in> ; lv2:designation pg:left ] ,',
+        f'    [ a lv2:InputPort,  lv2:AudioPort ; lv2:index 26 ; lv2:symbol "sc_in_r" ; lv2:name "Sidechain Right" ; lv2:portProperty lv2:isSideChain, lv2:connectionOptional ; pg:group <{URI}#g_sc_in> ; lv2:designation pg:right ] ,',
     ]
 
     for p in CONTROL_PORTS:

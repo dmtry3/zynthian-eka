@@ -48,12 +48,19 @@ enum {
     /* Utility */
     PORT_BYPASS,
 
+    /* External sidechain (indices 25..27 preserve 0..24 compatibility) */
+    PORT_SC_IN_L,
+    PORT_SC_IN_R,
+    PORT_SC_SOURCE,
+
     PORT_COUNT
 };
 
 typedef struct {
     const float *in_l;
     const float *in_r;
+    const float *sc_in_l;
+    const float *sc_in_r;
     float       *out_l;
     float       *out_r;
 
@@ -116,10 +123,12 @@ static void connect_port(LV2_Handle instance, uint32_t port, void *data) {
     if (!self || port >= PORT_COUNT) return;
 
     switch (port) {
-        case PORT_IN_L:     self->in_l  = (const float *)data; break;
-        case PORT_IN_R:     self->in_r  = (const float *)data; break;
-        case PORT_OUT_L:    self->out_l = (float *)data; break;
-        case PORT_OUT_R:    self->out_r = (float *)data; break;
+        case PORT_IN_L:     self->in_l    = (const float *)data; break;
+        case PORT_IN_R:     self->in_r    = (const float *)data; break;
+        case PORT_SC_IN_L:  self->sc_in_l = (const float *)data; break;
+        case PORT_SC_IN_R:  self->sc_in_r = (const float *)data; break;
+        case PORT_OUT_L:    self->out_l   = (float *)data; break;
+        case PORT_OUT_R:    self->out_r   = (float *)data; break;
         case PORT_IN_PEAK:  self->out_ctrl[0] = (float *)data; break;
         case PORT_OUT_PEAK: self->out_ctrl[1] = (float *)data; break;
         case PORT_SC_PEAK:  self->out_ctrl[2] = (float *)data; break;
@@ -158,6 +167,7 @@ static void run(LV2_Handle instance, uint32_t nframes) {
     p->stereo_link  = read_port(self->ctrl[PORT_STEREO_LINK],  100.0f);
     p->auto_release = read_port(self->ctrl[PORT_AUTO_RELEASE],   0.0f) >= 0.5f ? 1 : 0;
     p->sc_listen    = read_port(self->ctrl[PORT_SC_LISTEN],      0.0f) >= 0.5f ? 1 : 0;
+    p->sc_source    = read_port(self->ctrl[PORT_SC_SOURCE],      0.0f) >= 0.5f ? 1 : 0;
 
     p->drive_pct    = read_port(self->ctrl[PORT_DRIVE],          0.0f);
     p->auto_makeup  = read_port(self->ctrl[PORT_AUTO_MAKEUP],    0.0f) >= 0.5f ? 1 : 0;
@@ -165,7 +175,10 @@ static void run(LV2_Handle instance, uint32_t nframes) {
     p->output_db    = read_port(self->ctrl[PORT_OUTPUT],         0.0f);
     p->bypass       = read_port(self->ctrl[PORT_BYPASS],         0.0f) >= 0.5f ? 1 : 0;
 
-    press_core_process(&self->core, p, self->in_l, self->in_r, self->out_l, self->out_r, nframes);
+    press_core_process_sc(&self->core, p,
+                          self->in_l, self->in_r,
+                          self->sc_in_l, self->sc_in_r,
+                          self->out_l, self->out_r, nframes);
 
     if (self->core.meters.in_peak_db  > self->acc_in_db)  self->acc_in_db  = self->core.meters.in_peak_db;
     if (self->core.meters.out_peak_db > self->acc_out_db) self->acc_out_db = self->core.meters.out_peak_db;

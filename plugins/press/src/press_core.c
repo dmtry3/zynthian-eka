@@ -71,6 +71,7 @@ void press_params_default(PressParams *p) {
     p->stereo_link  = 100.0f;
     p->auto_release = 0;
     p->sc_listen    = 0;
+    p->sc_source    = 0;
 
     p->drive_pct    = 0.0f;
     p->makeup_db    = 0.0f;
@@ -196,6 +197,14 @@ void press_core_process(PressCore *c, const PressParams *p,
                         const float *in_l, const float *in_r,
                         float *out_l, float *out_r,
                         uint32_t nframes) {
+    press_core_process_sc(c, p, in_l, in_r, NULL, NULL, out_l, out_r, nframes);
+}
+
+void press_core_process_sc(PressCore *c, const PressParams *p,
+                           const float *in_l, const float *in_r,
+                           const float *sc_l, const float *sc_r,
+                           float *out_l, float *out_r,
+                           uint32_t nframes) {
     if (!c || !p || !in_l || !in_r || !out_l || !out_r || nframes == 0) return;
 
     const float sr = c->sample_rate;
@@ -210,6 +219,7 @@ void press_core_process(PressCore *c, const PressParams *p,
     const float link     = clampf(p->stereo_link, 0.0f, 100.0f) * 0.01f;
     const int   auto_rel = p->auto_release ? 1 : 0;
     const float sc_lstn_t = p->sc_listen ? 1.0f : 0.0f;
+    const float sc_ext_t  = p->sc_source ? 1.0f : 0.0f;
 
     const float drive_t  = clampf(p->drive_pct, 0.0f, 100.0f) * 0.01f;
     const float mix_t    = clampf(p->mix_pct, 0.0f, 100.0f) * 0.01f;
@@ -319,6 +329,7 @@ void press_core_process(PressCore *c, const PressParams *p,
         c->sm_drive      = drive_t;
         c->sm_fet_color  = fet_color_t;
         c->sm_sc_listen  = sc_lstn_t;
+        c->sm_sc_ext     = sc_ext_t;
         c->sm_hpf_mix    = hpf_mix_t;
         c->sm_sclip      = sclip_t;
         c->sm_bypass     = bypass_t;
@@ -348,6 +359,7 @@ void press_core_process(PressCore *c, const PressParams *p,
         c->sm_drive      += sm_c * (drive_t     - c->sm_drive);
         c->sm_fet_color  += sm_c * (fet_color_t - c->sm_fet_color);
         c->sm_sc_listen  += sm_c * (sc_lstn_t   - c->sm_sc_listen);
+        c->sm_sc_ext     += sm_c * (sc_ext_t    - c->sm_sc_ext);
         c->sm_hpf_mix    += sm_c * (hpf_mix_t   - c->sm_hpf_mix);
         c->sm_sclip      += sm_c * (sclip_t     - c->sm_sclip);
         c->sm_bypass     += sm_c * (bypass_t    - c->sm_bypass);
@@ -360,11 +372,29 @@ void press_core_process(PressCore *c, const PressParams *p,
         float ip = (al > ar) ? al : ar;
         if (ip > in_pk) in_pk = ip;
 
-        /* Sidechain HPF */
-        float fl = biquad_run(&c->hpf_l, xl);
-        float fr = biquad_run(&c->hpf_r, xr);
-        float scl = xl + c->sm_hpf_mix * (fl - xl);
-        float scr = xr + c->sm_hpf_mix * (fr - xr);
+        /* Sidechain source selection (Int / Ext, clickless crossfade) + HPF */
+        float sc_src_l = xl;
+        float sc_src_r = xr;
+        if (c->sm_sc_ext > 1e-4f) {
+            float el = 0.0f;
+            float er = 0.0f;
+            if (sc_l && sc_r) {
+                el = sanitizef(sc_l[i]);
+                er = sanitizef(sc_r[i]);
+            } else if (sc_l) {
+                el = sanitizef(sc_l[i]);
+                er = el;
+            } else if (sc_r) {
+                er = sanitizef(sc_r[i]);
+                el = er;
+            }
+            sc_src_l = xl + c->sm_sc_ext * (el - xl);
+            sc_src_r = xr + c->sm_sc_ext * (er - xr);
+        }
+        float fl = biquad_run(&c->hpf_l, sc_src_l);
+        float fr = biquad_run(&c->hpf_r, sc_src_r);
+        float scl = sc_src_l + c->sm_hpf_mix * (fl - sc_src_l);
+        float scr = sc_src_r + c->sm_hpf_mix * (fr - sc_src_r);
 
         float ascl = fabsf(scl);
         float ascr = fabsf(scr);

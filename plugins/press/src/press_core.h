@@ -29,6 +29,7 @@ typedef struct {
     float stereo_link;    /* 0.0 .. 100.0 % */
     int   auto_release;   /* 0 / 1 */
     int   sc_listen;      /* 0 / 1 */
+    int   sc_source;      /* 0 = internal, 1 = external */
 
     float drive_pct;      /* 0.0 .. 100.0 % */
     float makeup_db;      /* -12.0 .. +24.0 dB */
@@ -91,6 +92,7 @@ typedef struct {
     float sm_drive;
     float sm_fet_color;
     float sm_sc_listen;
+    float sm_sc_ext;
     float sm_hpf_mix;
     float sm_sclip;
     float sm_bypass;
@@ -112,6 +114,13 @@ void press_core_process(PressCore *c, const PressParams *p,
                         const float *in_l, const float *in_r,
                         float *out_l, float *out_r,
                         uint32_t nframes);
+
+/* Process a stereo block with optional external sidechain buffers (sc_l/sc_r may be NULL). */
+void press_core_process_sc(PressCore *c, const PressParams *p,
+                           const float *in_l, const float *in_r,
+                           const float *sc_l, const float *sc_r,
+                           float *out_l, float *out_r,
+                           uint32_t nframes);
 
 #ifdef __cplusplus
 }

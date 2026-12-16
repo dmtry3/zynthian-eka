@@ -17,9 +17,9 @@
   3. `Punch` — быстрый FET-детектор с подчёркнутой атакой и лёгкой гармонической плотностью при глубоком сжатии.
   4. `Glue` — шинный VCA для склейки лупов после *Eka Tape* и общей шины.
 - **Динамика:** `Threshold` (`-60..0 дБ`), `Ratio` (`1:1..20:1`, на `20:1` — режим лимитера `∞:1`), `Attack` (`0.1..100 мс`), `Release` (`10..1500 мс`) + `Auto Release`, квадратичное мягкое колено `Knee` (`0..18 дБ`).
-- **Внутренний сайдчейн:** фильтр `SC HPF` 2-го порядка Баттерворта (`20..500 Гц`, на `20 Гц` обходится), `Stereo Link` (`0..100%`, от независимого Dual Mono до полного Stereo Link) и прослушивание детектора `SC Listen`.
+- **Внутренний и внешний сайдчейн:** опциональный внешний стерео-вход (`Sidechain Left / Right`, `lv2:isSideChain`) с плавным переключателем `SC Src` (`Int / Ext`), фильтр `SC HPF` 2-го порядка Баттерворта (`20..500 Гц`, на `20 Гц` обходится), `Stereo Link` (`0..100%`, от независимого Dual Mono до полного Stereo Link) и прослушивание детектора `SC Listen`.
 - **Окрас и выход:** аналоговый `Drive` (`0..100%`, асимметричное насыщение с DC-блокером и компенсацией уровня), `Makeup` (`-12..+24 дБ`) + `Auto Makeup`, параллельная компрессия `Mix` (`0..100%`), мягкий потолок `Soft Clip` (`-0.3 дБ`) и `Output` (`-24..+12 дБ`).
-- **10 заводских пресетов** (банк *Factory*): `Init`, `Guitar & Mic Leveler`, `Acoustic Sparkle`, `Opto Vocal & Flute`, `Synth Punch`, `Bass Lock`, `Tape Bus Glue`, `NY Parallel Crush`, `Warm Analog Squeeze`, `Brickwall Limiter`.
+- **11 заводских пресетов** (банк *Factory*): `Init`, `Guitar & Mic Leveler`, `Acoustic Sparkle`, `Opto Vocal & Flute`, `Synth Punch`, `Bass Lock`, `Tape Bus Glue`, `NY Parallel Crush`, `Warm Analog Squeeze`, `Brickwall Limiter` и `Sidechain Duck`.
 - **Безопасность в реальном времени:** 0 аллокаций в `run()`, защита от денормалов и NaN, плавное сглаживание параметров без щелчков.
 
 ## Скриншот
@@ -55,7 +55,7 @@ systemctl restart zynthian
 |---|---|---|---|---|
 | **1. Main** | `Thresh` (`-60..0 дБ`) | `Ratio` (`1:1..20:1`) | `Makeup` (`-12..+24 дБ`) | `Mix` (`0..100%`) |
 | **2. Envelope** | `Attack` (`0.1..100 мс`) | `Release` (`10..1500 мс`) | `Knee` (`0..18 дБ`) | `Mode` (`Clean/Opto/Punch/Glue`) |
-| **3. Sidechain** | `SC HPF` (`20..500 Гц`) | `Link` (`0..100%`) | `Auto Rel` (`Off / On`) | `SC Lstn` (`Off / On`) |
+| **3. Sidechain** | `SC HPF` (`20..500 Гц`) | `Link` (`0..100%`) | `Auto Rel` (`Off / On`) | `SC Lstn` (`Off / On`) · `SC Src` (`Int / Ext`) |
 | **4. Color** | `Drive` (`0..100%`) | `AutoGain` (`Off / On`) | `SoftClip` (`Off / On`) | `Output` (`-24..+12 дБ`) |
 
 ## Виджет и жесты
@@ -67,7 +67,7 @@ systemctl restart zynthian
 долгое нажатие кнопки режима отменяется.
 
 - **Кривая сжатия (слева):** свайп по горизонтали меняет `Threshold`, по вертикали — `Ratio`.
-- **Нижний ряд из 5 кнопок:** тап по `AUTO REL`, `AUTO GAIN`, `SC LSTN`, `SOFT CLIP` переключает соответствующий тумблер; тап по 5-й цветной кнопке листает режимы по кругу (`CLEAN → OPTO → PUNCH → GLUE`), а **долгий тап** (0.5 с) включает/выключает плавный **Bypass** (весь виджет становится серым).
+- **Нижний ряд из 6 кнопок:** тап по `AUTO REL`, `AUTO GAIN`, `EXT SC`, `SC LSTN`, `SOFT CLIP` переключает соответствующий тумблер; тап по 6-й цветной кнопке листает режимы по кругу (`CLEAN → OPTO → PUNCH → GLUE`), а **долгий тап** (0.5 с) включает/выключает плавный **Bypass** (весь виджет становится серым).
 
 ## Сборка и тесты в Linux / WSL
 

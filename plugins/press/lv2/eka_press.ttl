@@ -12,19 +12,23 @@
 <http://dmtry3.github.io/zynthian-eka/press#g_sc> a pg:Group ; lv2:symbol "g_sc" ; lv2:name "Sidechain" ; lv2:index 2 ; lv2:displayPriority 30 .
 <http://dmtry3.github.io/zynthian-eka/press#g_color> a pg:Group ; lv2:symbol "g_color" ; lv2:name "Color" ; lv2:index 3 ; lv2:displayPriority 20 .
 <http://dmtry3.github.io/zynthian-eka/press#g_util> a pg:Group ; lv2:symbol "g_util" ; lv2:name "Bypass" ; lv2:index 4 ; lv2:displayPriority 10 .
+<http://dmtry3.github.io/zynthian-eka/press#g_audio_in> a pg:StereoGroup, pg:InputGroup ; lv2:symbol "in" ; lv2:name "Input" .
+<http://dmtry3.github.io/zynthian-eka/press#g_sc_in> a pg:StereoGroup, pg:InputGroup ; lv2:symbol "sidechain" ; lv2:name "Sidechain" ; pg:sideChainOf <http://dmtry3.github.io/zynthian-eka/press#g_audio_in> .
 
 <http://dmtry3.github.io/zynthian-eka/press>
     a lv2:Plugin, lv2:CompressorPlugin ;
     doap:name "Eka Press" ;
     doap:license <https://spdx.org/licenses/GPL-3.0-or-later.html> ;
     lv2:minorVersion 0 ;
-    lv2:microVersion 1 ;
+    lv2:microVersion 2 ;
     lv2:optionalFeature lv2:hardRTCapable ;
     lv2:port
-    [ a lv2:InputPort,  lv2:AudioPort ; lv2:index 0 ; lv2:symbol "in_l"  ; lv2:name "Input Left" ] ,
-    [ a lv2:InputPort,  lv2:AudioPort ; lv2:index 1 ; lv2:symbol "in_r"  ; lv2:name "Input Right" ] ,
+    [ a lv2:InputPort,  lv2:AudioPort ; lv2:index 0 ; lv2:symbol "in_l"  ; lv2:name "Input Left"  ; pg:group <http://dmtry3.github.io/zynthian-eka/press#g_audio_in> ; lv2:designation pg:left ] ,
+    [ a lv2:InputPort,  lv2:AudioPort ; lv2:index 1 ; lv2:symbol "in_r"  ; lv2:name "Input Right" ; pg:group <http://dmtry3.github.io/zynthian-eka/press#g_audio_in> ; lv2:designation pg:right ] ,
     [ a lv2:OutputPort, lv2:AudioPort ; lv2:index 2 ; lv2:symbol "out_l" ; lv2:name "Output Left" ] ,
     [ a lv2:OutputPort, lv2:AudioPort ; lv2:index 3 ; lv2:symbol "out_r" ; lv2:name "Output Right" ] ,
+    [ a lv2:InputPort,  lv2:AudioPort ; lv2:index 25 ; lv2:symbol "sc_in_l" ; lv2:name "Sidechain Left"  ; lv2:portProperty lv2:isSideChain, lv2:connectionOptional ; pg:group <http://dmtry3.github.io/zynthian-eka/press#g_sc_in> ; lv2:designation pg:left ] ,
+    [ a lv2:InputPort,  lv2:AudioPort ; lv2:index 26 ; lv2:symbol "sc_in_r" ; lv2:name "Sidechain Right" ; lv2:portProperty lv2:isSideChain, lv2:connectionOptional ; pg:group <http://dmtry3.github.io/zynthian-eka/press#g_sc_in> ; lv2:designation pg:right ] ,
     [ a lv2:InputPort, lv2:ControlPort ; lv2:index 4 ; lv2:symbol "threshold" ; lv2:name "Thresh" ; pg:group <http://dmtry3.github.io/zynthian-eka/press#g_main> ; lv2:default -18 ; lv2:minimum -60 ; lv2:maximum 0 ; units:unit units:db ] ,
     [ a lv2:InputPort, lv2:ControlPort ; lv2:index 5 ; lv2:symbol "ratio" ; lv2:name "Ratio" ; pg:group <http://dmtry3.github.io/zynthian-eka/press#g_main> ; lv2:default 4 ; lv2:minimum 1 ; lv2:maximum 20 ; lv2:portProperty pprops:logarithmic ] ,
     [ a lv2:InputPort, lv2:ControlPort ; lv2:index 6 ; lv2:symbol "makeup" ; lv2:name "Makeup" ; pg:group <http://dmtry3.github.io/zynthian-eka/press#g_main> ; lv2:default 0 ; lv2:minimum -12 ; lv2:maximum 24 ; units:unit units:db ] ,
@@ -37,6 +41,7 @@
     [ a lv2:InputPort, lv2:ControlPort ; lv2:index 13 ; lv2:symbol "stereo_link" ; lv2:name "Link" ; pg:group <http://dmtry3.github.io/zynthian-eka/press#g_sc> ; lv2:default 100 ; lv2:minimum 0 ; lv2:maximum 100 ; units:unit units:pc ] ,
     [ a lv2:InputPort, lv2:ControlPort ; lv2:index 14 ; lv2:symbol "auto_release" ; lv2:name "Auto Rel" ; pg:group <http://dmtry3.github.io/zynthian-eka/press#g_sc> ; lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 1 ; lv2:portProperty lv2:integer, lv2:toggled, lv2:enumeration ; lv2:scalePoint [ rdfs:label "Off" ; rdf:value 0 ], [ rdfs:label "On" ; rdf:value 1 ] ] ,
     [ a lv2:InputPort, lv2:ControlPort ; lv2:index 15 ; lv2:symbol "sc_listen" ; lv2:name "SC Lstn" ; pg:group <http://dmtry3.github.io/zynthian-eka/press#g_sc> ; lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 1 ; lv2:portProperty lv2:integer, lv2:toggled, lv2:enumeration ; lv2:scalePoint [ rdfs:label "Off" ; rdf:value 0 ], [ rdfs:label "On" ; rdf:value 1 ] ] ,
+    [ a lv2:InputPort, lv2:ControlPort ; lv2:index 27 ; lv2:symbol "sc_source" ; lv2:name "SC Src" ; pg:group <http://dmtry3.github.io/zynthian-eka/press#g_sc> ; lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 1 ; lv2:portProperty lv2:integer, lv2:toggled, lv2:enumeration ; lv2:scalePoint [ rdfs:label "Int" ; rdf:value 0 ], [ rdfs:label "Ext" ; rdf:value 1 ] ] ,
     [ a lv2:InputPort, lv2:ControlPort ; lv2:index 16 ; lv2:symbol "drive" ; lv2:name "Drive" ; pg:group <http://dmtry3.github.io/zynthian-eka/press#g_color> ; lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 100 ; units:unit units:pc ] ,
     [ a lv2:InputPort, lv2:ControlPort ; lv2:index 17 ; lv2:symbol "auto_makeup" ; lv2:name "AutoGain" ; pg:group <http://dmtry3.github.io/zynthian-eka/press#g_color> ; lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 1 ; lv2:portProperty lv2:integer, lv2:toggled, lv2:enumeration ; lv2:scalePoint [ rdfs:label "Off" ; rdf:value 0 ], [ rdfs:label "On" ; rdf:value 1 ] ] ,
     [ a lv2:InputPort, lv2:ControlPort ; lv2:index 18 ; lv2:symbol "soft_clip" ; lv2:name "SoftClip" ; pg:group <http://dmtry3.github.io/zynthian-eka/press#g_color> ; lv2:default 1 ; lv2:minimum 0 ; lv2:maximum 1 ; lv2:portProperty lv2:integer, lv2:toggled, lv2:enumeration ; lv2:scalePoint [ rdfs:label "Off" ; rdf:value 0 ], [ rdfs:label "On" ; rdf:value 1 ] ] ,

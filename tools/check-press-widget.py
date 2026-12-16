@@ -154,6 +154,7 @@ class _Host:
             "stereo_link": _Knob(100.0),
             "auto_release": _Knob(0),
             "sc_listen": _Knob(0),
+            "sc_source": _Knob(0),
             "drive": _Knob(15.0),
             "auto_makeup": _Knob(0),
             "soft_clip": _Knob(1),
@@ -248,10 +249,18 @@ def main():
     assert w.processor.controllers_dict["bypass"].value == 0
     assert w.processor.controllers_dict["mode"].value == 0
 
-    # Toggle AUTO REL
+    # Toggle AUTO REL and EXT SC
     s = w.hit_rects["sw_auto_release"]
     w._handle_press(types.SimpleNamespace(x=(s[0] + s[2]) * 0.5, y=(s[1] + s[3]) * 0.5))
     assert w.processor.controllers_dict["auto_release"].value == 1
+
+    e = w.hit_rects["sw_sc_source"]
+    w._handle_press(types.SimpleNamespace(x=(e[0] + e[2]) * 0.5, y=(e[1] + e[3]) * 0.5))
+    assert w.processor.controllers_dict["sc_source"].value == 1
+    assert cv._by_id[w._items["p2_sc_txt"]][2].get("text") == "EXT SC"
+    assert cv._by_id[w._items["p2_sc_txt"]][2].get("state") == "normal"
+    w._handle_press(types.SimpleNamespace(x=(e[0] + e[2]) * 0.5, y=(e[1] + e[3]) * 0.5))
+    assert w.processor.controllers_dict["sc_source"].value == 0
 
     # Drag on transfer curve + release flush
     gx0, gy0, gx1, gy1 = w.graph_box
@@ -332,7 +341,7 @@ def performance_check():
     cv.reset_stats()
     for mode in range(4):
         ctrls["mode"].value = mode
-        for flags in range(16):
+        for flags in range(1 << len(mod.SWITCH_BUTTONS)):
             for i, (sym, _, _) in enumerate(mod.SWITCH_BUTTONS): ctrls[sym].value = (flags >> i) & 1
             for bypass in (0, 1):
                 ctrls["bypass"].value = bypass
