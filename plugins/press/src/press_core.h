@@ -26,6 +26,8 @@ typedef struct {
     int   mode;           /* PressMode 0..3 */
 
     float sc_hpf_hz;      /* 20.0 .. 500.0 Hz (<= 20.5 => off) */
+    float sc_lpf_hz;      /* 100.0 .. 20000.0 Hz (>= 19900.0 => off) */
+    float sc_gain_db;     /* -12.0 .. +24.0 dB */
     float stereo_link;    /* 0.0 .. 100.0 % */
     int   auto_release;   /* 0 / 1 */
     int   sc_listen;      /* 0 / 1 */
@@ -56,10 +58,13 @@ typedef struct {
     float sample_rate;
     float inv_sr;
 
-    /* Sidechain HPF biquads (L/R) */
+    /* Sidechain HPF & LPF biquads (L/R) */
     PressBiquad hpf_l;
     PressBiquad hpf_r;
     float last_hpf_hz;
+    PressBiquad lpf_l;
+    PressBiquad lpf_r;
+    float last_lpf_hz;
 
     /* Detector RMS state (squared amplitude) */
     float rms_l;
@@ -94,6 +99,8 @@ typedef struct {
     float sm_sc_listen;
     float sm_sc_ext;
     float sm_hpf_mix;
+    float sm_lpf_mix;
+    float sm_sc_gain;
     float sm_sclip;
     float sm_bypass;
     int   sm_init;

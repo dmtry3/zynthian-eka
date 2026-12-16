@@ -51,6 +51,22 @@ static void biquad_set_hpf(PressBiquad *b, float freq_hz, float sr) {
     b->a2 = (1.0f - alpha) * inv_a0;
 }
 
+static void biquad_set_lpf(PressBiquad *b, float freq_hz, float sr) {
+    float f = clampf(freq_hz, 80.0f, sr * 0.45f);
+    float w0 = 2.0f * (float)M_PI * f / sr;
+    float cs = cosf(w0);
+    float sn = sinf(w0);
+    float alpha = sn / 1.41421356237f; /* Butterworth Q = 0.7071 */
+    float a0 = 1.0f + alpha;
+    float inv_a0 = 1.0f / a0;
+
+    b->b0 = ((1.0f - cs) * 0.5f) * inv_a0;
+    b->b1 = (1.0f - cs) * inv_a0;
+    b->b2 = ((1.0f - cs) * 0.5f) * inv_a0;
+    b->a1 = (-2.0f * cs) * inv_a0;
+    b->a2 = (1.0f - alpha) * inv_a0;
+}
+
 static inline float biquad_run(PressBiquad *b, float x) {
     float y = b->b0 * x + b->z1;
     b->z1 = sanitizef(b->b1 * x - b->a1 * y + b->z2);
@@ -68,6 +84,8 @@ void press_params_default(PressParams *p) {
     p->mode         = PRESS_MODE_CLEAN;
 
     p->sc_hpf_hz    = 20.0f;
+    p->sc_lpf_hz    = 20000.0f;
+    p->sc_gain_db   = 0.0f;
     p->stereo_link  = 100.0f;
     p->auto_release = 0;
     p->sc_listen    = 0;
@@ -111,6 +129,8 @@ static inline float peak_hold_step(float x, uint32_t hold_len,
 void press_core_reset(PressCore *c) {
     c->hpf_l.z1 = c->hpf_l.z2 = 0.0f;
     c->hpf_r.z1 = c->hpf_r.z2 = 0.0f;
+    c->lpf_l.z1 = c->lpf_l.z2 = 0.0f;
+    c->lpf_r.z1 = c->lpf_r.z2 = 0.0f;
     c->rms_l = c->rms_r = 0.0f;
     c->hold_val_l = c->hold_next_l = 0.0f;
     c->hold_cnt_l = 0;
@@ -134,6 +154,9 @@ void press_core_init(PressCore *c, float sample_rate) {
     c->last_hpf_hz = 20.0f;
     biquad_set_hpf(&c->hpf_l, 20.0f, c->sample_rate);
     biquad_set_hpf(&c->hpf_r, 20.0f, c->sample_rate);
+    c->last_lpf_hz = 20000.0f;
+    biquad_set_lpf(&c->lpf_l, 20000.0f, c->sample_rate);
+    biquad_set_lpf(&c->lpf_r, 20000.0f, c->sample_rate);
     press_core_reset(c);
 }
 
@@ -216,6 +239,8 @@ void press_core_process_sc(PressCore *c, const PressParams *p,
     const int   mode   = (p->mode >= 0 && p->mode < PRESS_MODE_COUNT) ? p->mode : PRESS_MODE_CLEAN;
 
     const float hpf_hz   = clampf(p->sc_hpf_hz, 20.0f, 500.0f);
+    const float lpf_hz   = clampf(p->sc_lpf_hz, 100.0f, 20000.0f);
+    const float sc_gain_t = db_to_lin(clampf(p->sc_gain_db, -12.0f, 24.0f));
     const float link     = clampf(p->stereo_link, 0.0f, 100.0f) * 0.01f;
     const int   auto_rel = p->auto_release ? 1 : 0;
     const float sc_lstn_t = p->sc_listen ? 1.0f : 0.0f;
@@ -227,13 +252,20 @@ void press_core_process_sc(PressCore *c, const PressParams *p,
     const float out_t    = db_to_lin(clampf(p->output_db, -24.0f, 12.0f));
     const float bypass_t = p->bypass ? 1.0f : 0.0f;
 
-    /* Update sidechain HPF coefficients if changed */
+    /* Update sidechain HPF & LPF coefficients if changed */
     if (fabsf(hpf_hz - c->last_hpf_hz) > 0.25f) {
         c->last_hpf_hz = hpf_hz;
         biquad_set_hpf(&c->hpf_l, hpf_hz, sr);
         biquad_set_hpf(&c->hpf_r, hpf_hz, sr);
     }
     const float hpf_mix_t = (hpf_hz > 20.5f) ? 1.0f : 0.0f;
+
+    if (fabsf(lpf_hz - c->last_lpf_hz) > 1.0f) {
+        c->last_lpf_hz = lpf_hz;
+        biquad_set_lpf(&c->lpf_l, lpf_hz, sr);
+        biquad_set_lpf(&c->lpf_r, lpf_hz, sr);
+    }
+    const float lpf_mix_t = (lpf_hz < 19900.0f) ? 1.0f : 0.0f;
 
     /* Auto makeup: conservative estimate based on threshold & ratio */
     float auto_mk_db = 0.0f;
@@ -331,6 +363,8 @@ void press_core_process_sc(PressCore *c, const PressParams *p,
         c->sm_sc_listen  = sc_lstn_t;
         c->sm_sc_ext     = sc_ext_t;
         c->sm_hpf_mix    = hpf_mix_t;
+        c->sm_lpf_mix    = lpf_mix_t;
+        c->sm_sc_gain    = sc_gain_t;
         c->sm_sclip      = sclip_t;
         c->sm_bypass     = bypass_t;
         c->sm_init       = 1;
@@ -361,6 +395,8 @@ void press_core_process_sc(PressCore *c, const PressParams *p,
         c->sm_sc_listen  += sm_c * (sc_lstn_t   - c->sm_sc_listen);
         c->sm_sc_ext     += sm_c * (sc_ext_t    - c->sm_sc_ext);
         c->sm_hpf_mix    += sm_c * (hpf_mix_t   - c->sm_hpf_mix);
+        c->sm_lpf_mix    += sm_c * (lpf_mix_t   - c->sm_lpf_mix);
+        c->sm_sc_gain    += sm_c * (sc_gain_t   - c->sm_sc_gain);
         c->sm_sclip      += sm_c * (sclip_t     - c->sm_sclip);
         c->sm_bypass     += sm_c * (bypass_t    - c->sm_bypass);
 
@@ -395,6 +431,11 @@ void press_core_process_sc(PressCore *c, const PressParams *p,
         float fr = biquad_run(&c->hpf_r, sc_src_r);
         float scl = sc_src_l + c->sm_hpf_mix * (fl - sc_src_l);
         float scr = sc_src_r + c->sm_hpf_mix * (fr - sc_src_r);
+
+        float ll = biquad_run(&c->lpf_l, scl);
+        float lr = biquad_run(&c->lpf_r, scr);
+        scl = (scl + c->sm_lpf_mix * (ll - scl)) * c->sm_sc_gain;
+        scr = (scr + c->sm_lpf_mix * (lr - scr)) * c->sm_sc_gain;
 
         float ascl = fabsf(scl);
         float ascr = fabsf(scr);

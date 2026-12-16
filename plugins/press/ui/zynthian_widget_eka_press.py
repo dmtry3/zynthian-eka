@@ -22,6 +22,19 @@ CURVE_STEPS = 32
 FLOOR_DB = -60.0
 CEIL_DB = 0.0
 MAX_GR_DB = 24.0
+SC_FREQ_MIN = 20.0
+SC_FREQ_MAX = 20000.0
+SC_LOG_MIN = math.log10(SC_FREQ_MIN)
+SC_LOG_MAX = math.log10(SC_FREQ_MAX)
+SC_DB_MIN = -24.0
+SC_DB_MAX = 24.0
+SC_CURVE_STEPS = 48
+
+SC_FILTER_PRESETS = (
+    ("full",  "FULL",   20.0,  20000.0, 0.0),
+    ("kick",  "KICK",   30.0,  200.0,   0.0),
+    ("nosub", "NO SUB", 120.0, 20000.0, 0.0),
+)
 
 PARAM_KEYS = (
     "threshold",
@@ -33,6 +46,8 @@ PARAM_KEYS = (
     "knee",
     "mode",
     "sc_hpf",
+    "sc_lpf",
+    "sc_gain",
     "stereo_link",
     "auto_release",
     "sc_listen",
@@ -121,6 +136,27 @@ def mode_knee_db(knee_db, mode_idx):
     return knee_db
 
 
+def sc_filter_response_db(freq_hz, hpf_hz, lpf_hz, gain_db):
+    f = max(1.0, float(freq_hz))
+    db = float(gain_db)
+    if hpf_hz > 20.5:
+        r = hpf_hz / f
+        r2 = r * r
+        db -= 10.0 * math.log10(1.0 + r2 * r2)
+    if lpf_hz < 19900.0:
+        r = f / max(20.0, lpf_hz)
+        r2 = r * r
+        db -= 10.0 * math.log10(1.0 + r2 * r2)
+    return db
+
+
+def _fmt_hz(hz):
+    if hz >= 1000.0:
+        v = hz / 1000.0
+        return f"{v:.0f}k" if v >= 10.0 else f"{v:.1f}k"
+    return f"{hz:.0f}Hz"
+
+
 class zynthian_widget_eka_press(zynthian_widget_base.zynthian_widget_base):
     def __init__(self, parent):
         super().__init__(parent)
@@ -134,12 +170,15 @@ class zynthian_widget_eka_press(zynthian_widget_base.zynthian_widget_base):
         self._ring_ver = 0
         self.hold_in = FLOOR_DB
         self.hold_out = FLOOR_DB
+        self.hold_sc = FLOOR_DB
         self.hold_gr = 0.0
         self.hit_rects = {}
         self.active_drag = None
         self._drag_last_ts = 0.0
         self._drag_pending = None
         self.graph_box = (0.0, 0.0, 1.0, 1.0)
+        self.sc_graph_box = (0.0, 0.0, 1.0, 1.0)
+        self._view = "main"
         self._mode_pressed = False
         self._mode_press_ts = 0.0
         self._mode_long_fired = False
@@ -150,6 +189,8 @@ class zynthian_widget_eka_press(zynthian_widget_base.zynthian_widget_base):
         self._geom = None
         self._trace_xs = ()
         self._items = {}
+        self._main_static_ids = ()
+        self._sc_static_ids = ()
         self._reset_caches()
 
         self.widget_canvas = tkinter.Canvas(
@@ -180,6 +221,14 @@ class zynthian_widget_eka_press(zynthian_widget_base.zynthian_widget_base):
         self._c_meters = [None, None, None]
         self._c_trace_audio_flat = None
         self._c_trace_gr_flat = None
+        self._c_view = None
+        self._c_sc_curve = None
+        self._c_sc_hdr = None
+        self._c_sc_meters = [None, None]
+        self._c_sc_thresh = None
+        self._c_sc_vals = None
+        self._c_sc_btns = [None] * 6
+        self._c_view_btn = None
 
     def _read_param_snapshot(self):
         proc = self.processor
@@ -296,6 +345,46 @@ class zynthian_widget_eka_press(zynthian_widget_base.zynthian_widget_base):
         self._mode_long_fired = True
         self._toggle_bypass()
 
+    def _set_view(self, view):
+        if view not in ("main", "sc") or view == self._view:
+            return
+        self._cancel_interaction()
+        self._view = view
+        self.refresh_gui(sample_telemetry=False)
+
+    def _apply_sc_filter(self, sym, freq_hz, gain_db):
+        changed = False
+        if abs(freq_hz - self._param(sym, 20.0 if sym == "sc_hpf" else 20000.0)) > 1e-3:
+            self._write_param(sym, freq_hz)
+            changed = True
+        if abs(gain_db - self._param("sc_gain", 0.0)) > 1e-3:
+            self._write_param("sc_gain", gain_db)
+            changed = True
+        if changed:
+            self.refresh_gui(sample_telemetry=False)
+
+    def _drag_sc_filter(self, px, py, force=False):
+        fx0, fy0, fx1, fy1 = self.sc_graph_box
+        nx = _limit((px - fx0) / max(1.0, fx1 - fx0), 0.0, 1.0)
+        ny = _limit((py - fy0) / max(1.0, fy1 - fy0), 0.0, 1.0)
+        freq = 10.0 ** (SC_LOG_MIN + nx * (SC_LOG_MAX - SC_LOG_MIN))
+        if self.active_drag == "sc_hpf":
+            lpf = self._param("sc_lpf", 20000.0)
+            freq = round(_limit(freq, 20.0, min(500.0, lpf)), 1)
+            sym = "sc_hpf"
+        else:
+            hpf = self._param("sc_hpf", 20.0)
+            freq = round(_limit(freq, max(100.0, hpf), 20000.0), 1)
+            sym = "sc_lpf"
+        gain = round(_limit(SC_DB_MAX - ny * (SC_DB_MAX - SC_DB_MIN), -12.0, 24.0) * 2.0) * 0.5
+        now = time.monotonic()
+        if not force and (now - self._drag_last_ts) < DRAG_THROTTLE_SEC:
+            self._drag_pending = (sym, freq, gain)
+            return
+        self._drag_last_ts = now
+        self._drag_pending = None
+        self._apply_sc_filter(sym, freq, gain)
+
     def _handle_press(self, event):
         px, py = event.x, event.y
         self.active_drag = None
@@ -303,6 +392,52 @@ class zynthian_widget_eka_press(zynthian_widget_base.zynthian_widget_base):
         self._cancel_mode_timer()
         self._mode_pressed = False
         self._mode_long_fired = False
+
+        vbox = self.hit_rects.get("view_toggle")
+        if vbox and vbox[0] <= px <= vbox[2] and vbox[1] <= py <= vbox[3]:
+            self._set_view("sc" if self._view == "main" else "main")
+            return
+
+        if self._view == "sc":
+            box = self.hit_rects.get("sc_btn_src")
+            if box and box[0] <= px <= box[2] and box[1] <= py <= box[3]:
+                cur = 1 if self._param("sc_source", 0.0) >= 0.5 else 0
+                self._write_param("sc_source", 0 if cur else 1)
+                self.refresh_gui(sample_telemetry=False)
+                return
+
+            box = self.hit_rects.get("sc_btn_lstn")
+            if box and box[0] <= px <= box[2] and box[1] <= py <= box[3]:
+                cur = 1 if self._param("sc_listen", 0.0) >= 0.5 else 0
+                self._write_param("sc_listen", 0 if cur else 1)
+                self.refresh_gui(sample_telemetry=False)
+                return
+
+            for slug, _lbl, p_hpf, p_lpf, p_gain in SC_FILTER_PRESETS:
+                box = self.hit_rects.get(f"sc_btn_{slug}")
+                if box and box[0] <= px <= box[2] and box[1] <= py <= box[3]:
+                    self._write_param("sc_hpf", p_hpf)
+                    self._write_param("sc_lpf", p_lpf)
+                    self._write_param("sc_gain", p_gain)
+                    self.refresh_gui(sample_telemetry=False)
+                    return
+
+            box = self.hit_rects.get("sc_btn_back")
+            if box and box[0] <= px <= box[2] and box[1] <= py <= box[3]:
+                self._set_view("main")
+                return
+
+            fx0, fy0, fx1, fy1 = self.sc_graph_box
+            if fx0 <= px <= fx1 and fy0 <= py <= fy1:
+                hpf = _limit(self._param("sc_hpf", 20.0), SC_FREQ_MIN, 500.0)
+                lpf = _limit(self._param("sc_lpf", 20000.0), 100.0, SC_FREQ_MAX)
+                span = max(1.0, fx1 - fx0)
+                hx = fx0 + ((math.log10(hpf) - SC_LOG_MIN) / (SC_LOG_MAX - SC_LOG_MIN)) * span
+                lx = fx0 + ((math.log10(lpf) - SC_LOG_MIN) / (SC_LOG_MAX - SC_LOG_MIN)) * span
+                self.active_drag = "sc_hpf" if abs(px - hx) <= abs(px - lx) else "sc_lpf"
+                self._drag_last_ts = 0.0
+                self._drag_sc_filter(px, py, force=True)
+            return
 
         box = self.hit_rects.get("mode_cycle")
         if box and box[0] <= px <= box[2] and box[1] <= py <= box[3]:
@@ -341,6 +476,8 @@ class zynthian_widget_eka_press(zynthian_widget_base.zynthian_widget_base):
             return
         if self.active_drag == "transfer":
             self._drag_transfer(event.x, event.y, force=False)
+        elif self.active_drag in ("sc_hpf", "sc_lpf"):
+            self._drag_sc_filter(event.x, event.y, force=False)
 
     def _handle_release(self, _event):
         if not self._is_visible():
@@ -350,6 +487,10 @@ class zynthian_widget_eka_press(zynthian_widget_base.zynthian_widget_base):
             thresh, ratio = self._drag_pending
             self._drag_pending = None
             self._apply_transfer(thresh, ratio)
+        elif self.active_drag in ("sc_hpf", "sc_lpf") and self._drag_pending is not None:
+            sym, freq, gain = self._drag_pending
+            self._drag_pending = None
+            self._apply_sc_filter(sym, freq, gain)
         self.active_drag = None
         if self._mode_pressed:
             self._cancel_mode_timer()
@@ -445,47 +586,54 @@ class zynthian_widget_eka_press(zynthian_widget_base.zynthian_widget_base):
 
         items = self._items
 
+        self._main_static_ids = ()
+        self._sc_static_ids = ()
+        main_static = []
+        sc_static = []
+        m_st = "normal" if self._view == "main" else "hidden"
+        s_st = "normal" if self._view == "sc" else "hidden"
+
         # Panel 1: Transfer Curve (static chrome + dynamic items)
-        cv.create_rectangle(gx0, top_y, gx1, bot_y, fill=PANEL_BG, outline=LINE_DIM, width=1)
+        main_static.append(cv.create_rectangle(gx0, top_y, gx1, bot_y, fill=PANEL_BG, outline=LINE_DIM, width=1, state=m_st))
         for tick in (-48, -36, -24, -12):
             f = (tick - FLOOR_DB) / (CEIL_DB - FLOOR_DB)
             vx = int(round(gx0 + f * curve_w))
             hy = int(round(bot_y - f * body_h))
-            cv.create_line(vx, top_y, vx, bot_y, fill=GRID_COL)
-            cv.create_line(gx0, hy, gx1, hy, fill=GRID_COL)
-        cv.create_line(gx0, bot_y, gx1, top_y, fill="#39414d", dash=(3, 3))
+            main_static.append(cv.create_line(vx, top_y, vx, bot_y, fill=GRID_COL, state=m_st))
+            main_static.append(cv.create_line(gx0, hy, gx1, hy, fill=GRID_COL, state=m_st))
+        main_static.append(cv.create_line(gx0, bot_y, gx1, top_y, fill="#39414d", dash=(3, 3), state=m_st))
 
-        items["p1_thresh"] = cv.create_line(gx0, top_y, gx0, bot_y, fill=COMPRESSOR_MODES[0][1], dash=(2, 3))
-        items["p1_curve"] = cv.create_line(gx0, bot_y, gx1, top_y, fill=COMPRESSOR_MODES[0][1], width=2)
+        items["p1_thresh"] = cv.create_line(gx0, top_y, gx0, bot_y, fill=COMPRESSOR_MODES[0][1], dash=(2, 3), state=m_st)
+        items["p1_curve"] = cv.create_line(gx0, bot_y, gx1, top_y, fill=COMPRESSOR_MODES[0][1], width=2, state=m_st)
         items["p1_drop"] = cv.create_line(gx0, bot_y, gx0, bot_y, fill=GR_STROKE, width=2, state="hidden")
         items["p1_dot"] = cv.create_oval(
             gx0 - 4, bot_y - 4, gx0 + 4, bot_y + 4,
-            fill=LABEL_HI, outline=COMPRESSOR_MODES[0][1], width=2,
+            fill=LABEL_HI, outline=COMPRESSOR_MODES[0][1], width=2, state=m_st,
         )
         items["p1_mode_txt"] = cv.create_text(
-            gx0 + 6, top_y + 5, anchor="nw", text="", fill=COMPRESSOR_MODES[0][1], font=font_md,
+            gx0 + 6, top_y + 5, anchor="nw", text="", fill=COMPRESSOR_MODES[0][1], font=font_md, state=m_st,
         )
         items["p1_tr_txt"] = cv.create_text(
-            gx1 - 6, top_y + 6, anchor="ne", text="", fill=LABEL_HI, font=font_sm,
+            gx1 - 6, top_y + 6, anchor="ne", text="", fill=LABEL_HI, font=font_sm, state=m_st,
         )
 
         # Panel 2: Scrolling Timeline
-        cv.create_rectangle(tx0, top_y, tx1, bot_y, fill=PANEL_BG, outline=LINE_DIM, width=1)
+        main_static.append(cv.create_rectangle(tx0, top_y, tx1, bot_y, fill=PANEL_BG, outline=LINE_DIM, width=1, state=m_st))
         for tick in (-48, -36, -24, -12):
             gy = int(round(bot_y - ((tick - FLOOR_DB) / (CEIL_DB - FLOOR_DB)) * body_h))
-            cv.create_line(tx0, gy, tx1, gy, fill=GRID_COL)
-        items["p2_thresh"] = cv.create_line(tx0, bot_y, tx1, bot_y, fill=COMPRESSOR_MODES[0][1], dash=(2, 4))
+            main_static.append(cv.create_line(tx0, gy, tx1, gy, fill=GRID_COL, state=m_st))
+        items["p2_thresh"] = cv.create_line(tx0, bot_y, tx1, bot_y, fill=COMPRESSOR_MODES[0][1], dash=(2, 4), state=m_st)
 
         items["p2_in_poly"] = cv.create_polygon(
             tx0, bot_y, tx1, bot_y, tx1, bot_y, fill=IN_FILL, outline="", state="hidden",
         )
-        items["p2_out_line"] = cv.create_line(tx0, bot_y, tx1, bot_y, fill=OUT_STROKE, width=1.5)
+        items["p2_out_line"] = cv.create_line(tx0, bot_y, tx1, bot_y, fill=OUT_STROKE, width=1.5, state=m_st)
         items["p2_gr_poly"] = cv.create_polygon(
             tx0, top_y, tx1, top_y, tx1, top_y, fill=GR_FILL, outline="", state="hidden",
         )
-        items["p2_gr_line"] = cv.create_line(tx0, top_y, tx1, top_y, fill=GR_STROKE, width=2)
+        items["p2_gr_line"] = cv.create_line(tx0, top_y, tx1, top_y, fill=GR_STROKE, width=2, state=m_st)
         items["p2_gr_txt"] = cv.create_text(
-            tx1 - 8, top_y + 6, anchor="ne", text="GR 0.0 dB", fill=LABEL_DIM, font=font_gr,
+            tx1 - 8, top_y + 6, anchor="ne", text="GR 0.0 dB", fill=LABEL_DIM, font=font_gr, state=m_st,
         )
         items["p2_sc_txt"] = cv.create_text(
             tx0 + 8, top_y + 6, anchor="nw", text="SC LISTEN",
@@ -493,7 +641,7 @@ class zynthian_widget_eka_press(zynthian_widget_base.zynthian_widget_base):
         )
 
         # Panel 3: Vertical Peak Meters
-        cv.create_rectangle(mx0, top_y, mx1, bot_y, fill=PANEL_BG, outline=LINE_DIM, width=1)
+        main_static.append(cv.create_rectangle(mx0, top_y, mx1, bot_y, fill=PANEL_BG, outline=LINE_DIM, width=1, state=m_st))
         titles = ("IN", "GR", "OUT")
         m_titles = []
         m_bars = []
@@ -502,27 +650,115 @@ class zynthian_widget_eka_press(zynthian_widget_base.zynthian_widget_base):
             bx0, bx1 = meter_cols[idx]
             m_titles.append(cv.create_text(
                 (bx0 + bx1) * 0.5, top_y + 9, text=title,
-                fill=GR_STROKE if idx == 1 else LABEL_DIM, font=font_sm,
+                fill=GR_STROKE if idx == 1 else LABEL_DIM, font=font_sm, state=m_st,
             ))
-            cv.create_rectangle(bx0, bar_y0, bx1, bar_y1, fill="#0e1116", outline="")
+            main_static.append(cv.create_rectangle(bx0, bar_y0, bx1, bar_y1, fill="#0e1116", outline="", state=m_st))
             init_y = bar_y0 if idx == 1 else bar_y1
             m_bars.append(cv.create_rectangle(
                 bx0 + 1, init_y, bx1 - 1, init_y,
                 fill=GR_STROKE if idx == 1 else (IN_BAR_COL if idx == 0 else OUT_STROKE),
                 outline="", state="hidden",
             ))
-            m_peaks.append(cv.create_line(bx0, init_y, bx1, init_y, fill=LABEL_HI, width=2))
+            m_peaks.append(cv.create_line(bx0, init_y, bx1, init_y, fill=LABEL_HI, width=2, state=m_st))
         items["m_titles"] = m_titles
         items["m_bars"] = m_bars
         items["m_peaks"] = m_peaks
 
-        # Compact status readout line
-        sy = bot_y + margin
-        items["status_txt"] = cv.create_text(
-            w * 0.5, sy + strip_h * 0.5, text="", fill=LABEL_DIM, font=font_sm,
+        # Sidechain Tab: Pre-Filter EQ Graph (left) + SC/Thresh/GR Detector (right)
+        sc_w = int((w - margin * 3) * 0.68)
+        fx0 = margin
+        fx1 = fx0 + sc_w
+        dx0 = fx1 + margin
+        dx1 = w - margin
+        self.sc_graph_box = (fx0, top_y, fx1, bot_y)
+        sc_det_w = max(84, dx1 - dx0)
+        sc_bar_y0 = top_y + 20
+        sc_bar_y1 = bot_y - 20
+        sc_bar_h = max(40, sc_bar_y1 - sc_bar_y0)
+        sc_col_w = (sc_det_w - mp * 3) / 2.0
+        sc_cols = (
+            (int(round(dx0 + mp)), int(round(dx0 + mp + sc_col_w))),
+            (int(round(dx0 + mp * 2 + sc_col_w)), int(round(dx0 + mp * 2 + sc_col_w * 2))),
+        )
+        self._geom.update({
+            "fx0": fx0, "fx1": fx1, "sc_w": sc_w,
+            "dx0": dx0, "dx1": dx1,
+            "sc_bar_y0": sc_bar_y0, "sc_bar_y1": sc_bar_y1, "sc_bar_h": sc_bar_h,
+            "sc_cols": sc_cols,
+        })
+
+        sc_static.append(cv.create_rectangle(fx0, top_y, fx1, bot_y, fill=PANEL_BG, outline=LINE_DIM, width=1, state=s_st))
+        for f_tick, f_lbl in ((50, "50"), (100, "100"), (250, "250"), (500, "500"),
+                              (1000, "1k"), (2000, "2k"), (5000, "5k"), (10000, "10k")):
+            frac = (math.log10(f_tick) - SC_LOG_MIN) / (SC_LOG_MAX - SC_LOG_MIN)
+            vx = int(round(fx0 + frac * sc_w))
+            sc_static.append(cv.create_line(vx, top_y, vx, bot_y, fill=GRID_COL, state=s_st))
+            sc_static.append(cv.create_text(vx, bot_y - 7, text=f_lbl, fill=LABEL_DIM, font=font_sm, state=s_st))
+        for db_tick in (12, 0, -12):
+            frac = (SC_DB_MAX - db_tick) / (SC_DB_MAX - SC_DB_MIN)
+            hy = int(round(top_y + frac * body_h))
+            sc_static.append(cv.create_line(
+                fx0, hy, fx1, hy,
+                fill="#39414d" if db_tick == 0 else GRID_COL,
+                dash=(3, 3) if db_tick == 0 else (),
+                state=s_st,
+            ))
+
+        items["sc_fill"] = cv.create_polygon(fx0, bot_y, fx1, bot_y, fx1, bot_y, fill=IN_FILL, outline="", state=s_st)
+        items["sc_curve"] = cv.create_line(fx0, top_y, fx1, top_y, fill="#ffd43b", width=2, state=s_st)
+        items["sc_hpf_line"] = cv.create_line(fx0, top_y, fx0, bot_y, fill=IN_BAR_COL, dash=(2, 3), state=s_st)
+        items["sc_lpf_line"] = cv.create_line(fx1, top_y, fx1, bot_y, fill=OUT_STROKE, dash=(2, 3), state=s_st)
+        items["sc_hpf_dot"] = cv.create_oval(fx0 - 5, top_y - 5, fx0 + 5, top_y + 5, fill=LABEL_HI, outline=IN_BAR_COL, width=2, state=s_st)
+        items["sc_lpf_dot"] = cv.create_oval(fx1 - 5, top_y - 5, fx1 + 5, top_y + 5, fill=LABEL_HI, outline=OUT_STROKE, width=2, state=s_st)
+        items["sc_hdr_l"] = cv.create_text(fx0 + 6, top_y + 5, anchor="nw", text="SC FILTER", fill="#ffd43b", font=font_md, state=s_st)
+        items["sc_hdr_r"] = cv.create_text(fx1 - 6, top_y + 6, anchor="ne", text="", fill=LABEL_HI, font=font_sm, state=s_st)
+
+        sc_static.append(cv.create_rectangle(dx0, top_y, dx1, bot_y, fill=PANEL_BG, outline=LINE_DIM, width=1, state=s_st))
+        sc_m_titles = []
+        sc_m_bars = []
+        sc_m_peaks = []
+        sc_val_txts = []
+        for idx, title in enumerate(("SC", "GR")):
+            bx0, bx1 = sc_cols[idx]
+            cx = (bx0 + bx1) * 0.5
+            sc_m_titles.append(cv.create_text(
+                cx, top_y + 10, text=title,
+                fill=SC_BADGE_C if idx == 0 else GR_STROKE, font=font_sm, state=s_st,
+            ))
+            sc_static.append(cv.create_rectangle(bx0, sc_bar_y0, bx1, sc_bar_y1, fill="#0e1116", outline="", state=s_st))
+            init_y = sc_bar_y0 if idx == 1 else sc_bar_y1
+            sc_m_bars.append(cv.create_rectangle(
+                bx0 + 1, init_y, bx1 - 1, init_y,
+                fill=SC_BADGE_C if idx == 0 else GR_STROKE, outline="", state="hidden",
+            ))
+            sc_m_peaks.append(cv.create_line(bx0, init_y, bx1, init_y, fill=LABEL_HI, width=2, state=s_st))
+            sc_val_txts.append(cv.create_text(cx, bot_y - 10, text="", fill=LABEL_DIM, font=font_sm, state=s_st))
+        items["sc_m_titles"] = sc_m_titles
+        items["sc_m_bars"] = sc_m_bars
+        items["sc_m_peaks"] = sc_m_peaks
+        items["sc_val_txts"] = sc_val_txts
+        items["sc_thresh_ln"] = cv.create_line(
+            sc_cols[0][0] - 2, sc_bar_y1, sc_cols[0][1] + 2, sc_bar_y1,
+            fill=COMPRESSOR_MODES[0][1], width=2, dash=(3, 2), state=s_st,
         )
 
-        # Footer: single row of toggle buttons + mode/bypass button
+        # Compact status readout line + view tab button (SC / MAIN)
+        sy = bot_y + margin
+        tab_w = max(58, int(w * 0.10))
+        tab_x1 = w - margin
+        tab_x0 = tab_x1 - tab_w
+        items["status_txt"] = cv.create_text(
+            (margin + tab_x0) * 0.5, sy + strip_h * 0.5, text="", fill=LABEL_DIM, font=font_sm,
+        )
+        items["view_rect"] = cv.create_rectangle(
+            tab_x0, sy - 1, tab_x1, sy + strip_h + 1, fill=BUTTON_BG, outline=LINE_DIM, width=1,
+        )
+        items["view_txt"] = cv.create_text(
+            (tab_x0 + tab_x1) * 0.5, sy + strip_h * 0.5, text="SC ▸", fill=LABEL_HI, font=font_sm,
+        )
+        self.hit_rects["view_toggle"] = (tab_x0, sy - 1, tab_x1, sy + strip_h + 1)
+
+        # Footer: single row of toggle buttons + mode/bypass button (MAIN tab)
         fy0 = sy + strip_h + 4
         fy1 = h - bot_pad
         gap = 5
@@ -534,8 +770,8 @@ class zynthian_widget_eka_press(zynthian_widget_base.zynthian_widget_base):
         for i, (sym, lbl, _col) in enumerate(SWITCH_BUTTONS):
             x0 = margin + i * (bw + gap)
             x1 = x0 + bw
-            sw_rects.append(cv.create_rectangle(x0, fy0, x1, fy1, fill=BUTTON_BG, outline=LINE_DIM, width=1))
-            sw_txts.append(cv.create_text((x0 + x1) * 0.5, (fy0 + fy1) * 0.5, text=lbl, fill=LABEL_DIM, font=font_sm))
+            sw_rects.append(cv.create_rectangle(x0, fy0, x1, fy1, fill=BUTTON_BG, outline=LINE_DIM, width=1, state=m_st))
+            sw_txts.append(cv.create_text((x0 + x1) * 0.5, (fy0 + fy1) * 0.5, text=lbl, fill=LABEL_DIM, font=font_sm, state=m_st))
             self.hit_rects[f"sw_{sym}"] = (x0, fy0, x1, fy1)
         items["sw_rects"] = sw_rects
         items["sw_txts"] = sw_txts
@@ -543,14 +779,93 @@ class zynthian_widget_eka_press(zynthian_widget_base.zynthian_widget_base):
         mx_b0 = margin + len(SWITCH_BUTTONS) * (bw + gap)
         mx_b1 = mx_b0 + bw
         items["mode_rect"] = cv.create_rectangle(
-            mx_b0, fy0, mx_b1, fy1, fill=COMPRESSOR_MODES[0][1], outline=COMPRESSOR_MODES[0][1], width=2,
+            mx_b0, fy0, mx_b1, fy1, fill=COMPRESSOR_MODES[0][1], outline=COMPRESSOR_MODES[0][1], width=2, state=m_st,
         )
         items["mode_txt"] = cv.create_text(
-            (mx_b0 + mx_b1) * 0.5, (fy0 + fy1) * 0.5, text=COMPRESSOR_MODES[0][0], fill="#0b0d10", font=font_md,
+            (mx_b0 + mx_b1) * 0.5, (fy0 + fy1) * 0.5, text=COMPRESSOR_MODES[0][0], fill="#0b0d10", font=font_md, state=m_st,
         )
         self.hit_rects["mode_cycle"] = (mx_b0, fy0, mx_b1, fy1)
 
+        # Footer (SC tab): INT/EXT, SC LSTN, FULL, KICK, NO SUB, MAIN
+        sc_btn_specs = (
+            ("sc_btn_src",   "INT SC"),
+            ("sc_btn_lstn",  "SC LSTN"),
+            ("sc_btn_full",  "FULL"),
+            ("sc_btn_kick",  "KICK"),
+            ("sc_btn_nosub", "NO SUB"),
+            ("sc_btn_back",  "◂ MAIN"),
+        )
+        sc_bw = (w - margin * 2 - gap * (len(sc_btn_specs) - 1)) / float(len(sc_btn_specs))
+        sc_btn_rects = []
+        sc_btn_txts = []
+        for i, (key, lbl) in enumerate(sc_btn_specs):
+            x0 = margin + i * (sc_bw + gap)
+            x1 = x0 + sc_bw
+            sc_btn_rects.append(cv.create_rectangle(x0, fy0, x1, fy1, fill=BUTTON_BG, outline=LINE_DIM, width=1, state=s_st))
+            sc_btn_txts.append(cv.create_text((x0 + x1) * 0.5, (fy0 + fy1) * 0.5, text=lbl, fill=LABEL_DIM, font=font_sm, state=s_st))
+            self.hit_rects[key] = (x0, fy0, x1, fy1)
+        items["sc_btn_rects"] = sc_btn_rects
+        items["sc_btn_txts"] = sc_btn_txts
+
+        self._main_static_ids = tuple(main_static)
+        self._sc_static_ids = tuple(sc_static)
+        self._c_view = self._view
         self._layout_size = (w, h)
+
+    def _apply_view_visibility(self):
+        cv = self.widget_canvas
+        items = self._items
+        is_main = (self._view == "main")
+        m_st = "normal" if is_main else "hidden"
+        s_st = "hidden" if is_main else "normal"
+
+        for iid in self._main_static_ids:
+            cv.itemconfigure(iid, state=m_st)
+        for iid in self._sc_static_ids:
+            cv.itemconfigure(iid, state=s_st)
+
+        main_always = (
+            "p1_thresh", "p1_curve", "p1_dot", "p1_mode_txt", "p1_tr_txt",
+            "p2_thresh", "p2_out_line", "p2_gr_line", "p2_gr_txt",
+            "mode_rect", "mode_txt",
+        )
+        for k in main_always:
+            cv.itemconfigure(items[k], state=m_st)
+        for k in ("m_titles", "m_peaks", "sw_rects", "sw_txts"):
+            for iid in items[k]:
+                cv.itemconfigure(iid, state=m_st)
+        if not is_main:
+            for k in ("p1_drop", "p2_in_poly", "p2_gr_poly", "p2_sc_txt"):
+                cv.itemconfigure(items[k], state="hidden")
+            for iid in items["m_bars"]:
+                cv.itemconfigure(iid, state="hidden")
+
+        sc_always = (
+            "sc_fill", "sc_curve", "sc_hpf_line", "sc_lpf_line",
+            "sc_hpf_dot", "sc_lpf_dot", "sc_hdr_l", "sc_hdr_r", "sc_thresh_ln",
+        )
+        for k in sc_always:
+            cv.itemconfigure(items[k], state=s_st)
+        for k in ("sc_m_titles", "sc_m_peaks", "sc_val_txts", "sc_btn_rects", "sc_btn_txts"):
+            for iid in items[k]:
+                cv.itemconfigure(iid, state=s_st)
+        if is_main:
+            for iid in items["sc_m_bars"]:
+                cv.itemconfigure(iid, state="hidden")
+            self._c_op = None
+            self._c_sc_badge = None
+            self._c_trace_audio_flat = None
+            self._c_trace_gr_flat = None
+            self._c_meters = [None, None, None]
+        else:
+            self._c_sc_curve = None
+            self._c_sc_hdr = None
+            self._c_sc_meters = [None, None]
+            self._c_sc_thresh = None
+            self._c_sc_vals = None
+            self._c_sc_btns = [None] * 6
+        self._c_status = None
+        self._c_view = self._view
 
     def refresh_gui(self, sample_telemetry=True):
         if self.processor is None:
@@ -573,6 +888,9 @@ class zynthian_widget_eka_press(zynthian_widget_base.zynthian_widget_base):
         knee = self._param("knee", 6.0)
         mode_idx = int(_limit(round(self._param("mode", 0.0)), 0, len(COMPRESSOR_MODES) - 1))
         hpf = self._param("sc_hpf", 20.0)
+        lpf = self._param("sc_lpf", 20000.0)
+        sc_gain = self._param("sc_gain", 0.0)
+        link = self._param("stereo_link", 100.0)
         drive = self._param("drive", 0.0)
         auto_rel = self._param("auto_release", 0.0) >= 0.5
         auto_mk = self._param("auto_makeup", 0.0) >= 0.5
@@ -613,6 +931,7 @@ class zynthian_widget_eka_press(zynthian_widget_base.zynthian_widget_base):
 
             self.hold_in = max(in_db, self.hold_in - 1.2)
             self.hold_out = max(out_db, self.hold_out - 1.2)
+            self.hold_sc = max(sc_db, self.hold_sc - 1.2)
             self.hold_gr = 0.0 if bypassed else max(gr_db, self.hold_gr - 0.8)
         else:
             if not bypassed:
@@ -620,16 +939,23 @@ class zynthian_widget_eka_press(zynthian_widget_base.zynthian_widget_base):
                     self.hold_in = in_db
                 if out_db > self.hold_out:
                     self.hold_out = out_db
+                if sc_db > self.hold_sc:
+                    self.hold_sc = sc_db
                 if gr_db > self.hold_gr:
                     self.hold_gr = gr_db
 
-        render_key = (w, h, thresh, ratio, mix, atk, rel, knee, mode_idx, hpf, drive,
+        render_key = (self._view, w, h, thresh, ratio, mix, atk, rel, knee, mode_idx,
+                      hpf, lpf, sc_gain, link, drive,
                       auto_rel, auto_mk, sc_ext, sc_lstn, sclip, bypassed,
                       round(in_db, 1), round(out_db, 1), round(sc_db, 1), round(gr_db, 1),
-                      round(self.hold_in, 1), round(self.hold_out, 1), round(self.hold_gr, 1),
+                      round(self.hold_in, 1), round(self.hold_out, 1),
+                      round(self.hold_sc, 1), round(self.hold_gr, 1),
                       self._ring_ver)
         if render_key == self._render_key:
             return
+
+        if self._view != self._c_view:
+            self._apply_view_visibility()
 
         mode_label, raw_accent = COMPRESSOR_MODES[mode_idx]
         accent = BYP_ACCENT if bypassed else raw_accent
@@ -642,6 +968,7 @@ class zynthian_widget_eka_press(zynthian_widget_base.zynthian_widget_base):
         dim_text_c = BYP_TEXT_DIM if bypassed else LABEL_DIM
         in_bar_c = BYP_STROKE if bypassed else IN_BAR_COL
         sc_badge_c = BYP_STROKE if bypassed else SC_BADGE_C
+        sc_curve_c = BYP_ACCENT if bypassed else "#ffd43b"
         eff_k = mode_knee_db(knee, mode_idx)
 
         top_y = g["top_y"]
@@ -673,6 +1000,51 @@ class zynthian_widget_eka_press(zynthian_widget_base.zynthian_widget_base):
             for idx in range(3):
                 cv.itemconfigure(items["m_peaks"][idx], fill=hi_text_c)
             cv.itemconfigure(items["status_txt"], fill=dim_text_c)
+            # Sidechain tab palette (kept greyscale in bypass even when hidden)
+            cv.itemconfigure(items["sc_fill"], fill=in_fill_c)
+            cv.itemconfigure(items["sc_curve"], fill=sc_curve_c)
+            cv.itemconfigure(items["sc_hpf_line"], fill=in_bar_c)
+            cv.itemconfigure(items["sc_lpf_line"], fill=out_stroke_c)
+            cv.itemconfigure(items["sc_hpf_dot"], fill=hi_text_c, outline=in_bar_c)
+            cv.itemconfigure(items["sc_lpf_dot"], fill=hi_text_c, outline=out_stroke_c)
+            cv.itemconfigure(items["sc_hdr_l"], fill=sc_curve_c)
+            cv.itemconfigure(items["sc_hdr_r"], fill=hi_text_c)
+            cv.itemconfigure(items["sc_m_titles"][0], fill=sc_badge_c)
+            cv.itemconfigure(items["sc_m_titles"][1], fill=gr_stroke_c)
+            cv.itemconfigure(items["sc_m_bars"][0], fill=sc_badge_c)
+            cv.itemconfigure(items["sc_m_bars"][1], fill=gr_stroke_c)
+            cv.itemconfigure(items["sc_m_peaks"][0], fill=hi_text_c)
+            cv.itemconfigure(items["sc_m_peaks"][1], fill=hi_text_c)
+            cv.itemconfigure(items["sc_val_txts"][0], fill=dim_text_c)
+            cv.itemconfigure(items["sc_val_txts"][1], fill=dim_text_c)
+            cv.itemconfigure(items["sc_thresh_ln"], fill=accent)
+
+        # View tab toggle button (always visible)
+        view_btn_key = (self._view, sc_ext, bypassed)
+        if view_btn_key != self._c_view_btn:
+            self._c_view_btn = view_btn_key
+            if self._view == "sc":
+                v_txt = "◂ MAIN"
+                v_fill = BYP_BTN_ON if bypassed else accent
+                v_out = BYP_ACCENT if bypassed else accent
+                v_fg = BYP_BTN_TEXT if bypassed else "#0b0d10"
+            else:
+                v_txt = "SC ▸"
+                v_fill = BUTTON_BG
+                v_out = BYP_STROKE if bypassed else (sc_curve_c if sc_ext else LINE_DIM)
+                v_fg = BYP_TEXT if bypassed else (sc_curve_c if sc_ext else LABEL_HI)
+            cv.itemconfigure(items["view_rect"], fill=v_fill, outline=v_out)
+            cv.itemconfigure(items["view_txt"], text=v_txt, fill=v_fg)
+
+        if self._view == "sc":
+            self._refresh_sc_view(
+                g, items, thresh, hpf, lpf, sc_gain, link,
+                sc_ext, sc_lstn, bypassed, sc_db, gr_db,
+                sc_curve_c, sc_badge_c, gr_stroke_c, hot_c, hi_text_c, dim_text_c,
+                accent, inv_db_span,
+            )
+            self._render_key = render_key
+            return
 
         # 2. Threshold lines (Panel 1 vertical + Panel 2 horizontal)
         tf = _limit((thresh - FLOOR_DB) * inv_db_span, 0.0, 1.0)
@@ -907,7 +1279,7 @@ class zynthian_widget_eka_press(zynthian_widget_base.zynthian_widget_base):
                 cv.itemconfigure(sw_rects[i], fill=btn_fill, outline=btn_out, width=2 if on else 1)
                 cv.itemconfigure(sw_txts[i], fill=btn_txt)
 
-        # 10. 5th Mode / Bypass button
+        # 10. Mode / Bypass button
         mode_btn_key = (mode_idx, bypassed)
         if mode_btn_key != self._c_mode_btn:
             self._c_mode_btn = mode_btn_key
@@ -918,3 +1290,165 @@ class zynthian_widget_eka_press(zynthian_widget_base.zynthian_widget_base):
                 cv.itemconfigure(items["mode_rect"], fill=accent, outline=accent)
                 cv.itemconfigure(items["mode_txt"], text=mode_label, fill="#0b0d10")
         self._render_key = render_key
+
+    def _refresh_sc_view(self, g, items, thresh, hpf, lpf, sc_gain, link,
+                         sc_ext, sc_lstn, bypassed, sc_db, gr_db,
+                         sc_curve_c, sc_badge_c, gr_stroke_c, hot_c,
+                         hi_text_c, dim_text_c, accent, inv_db_span):
+        cv = self.widget_canvas
+        top_y = g["top_y"]
+        bot_y = g["bot_y"]
+        body_h = g["body_h"]
+        fx0 = g["fx0"]
+        fx1 = g["fx1"]
+        sc_w = g["sc_w"]
+        db_span_sc = SC_DB_MAX - SC_DB_MIN
+
+        # 1. Pre-filter EQ response curve + HPF/LPF handles
+        curve_key = (round(hpf, 1), round(lpf, 1), round(sc_gain, 1))
+        if curve_key != self._c_sc_curve:
+            self._c_sc_curve = curve_key
+            pts = []
+            poly = [fx0, bot_y]
+            inv_n = 1.0 / SC_CURVE_STEPS
+            for i in range(SC_CURVE_STEPS + 1):
+                frac = i * inv_n
+                freq = 10.0 ** (SC_LOG_MIN + frac * (SC_LOG_MAX - SC_LOG_MIN))
+                resp = _limit(sc_filter_response_db(freq, hpf, lpf, sc_gain), SC_DB_MIN, SC_DB_MAX)
+                px = int(round(fx0 + frac * sc_w))
+                py = int(round(top_y + ((SC_DB_MAX - resp) / db_span_sc) * body_h))
+                pts.append(px)
+                pts.append(py)
+                poly.append(px)
+                poly.append(py)
+            poly.append(fx1)
+            poly.append(bot_y)
+            cv.coords(items["sc_fill"], *poly)
+            cv.coords(items["sc_curve"], *pts)
+
+            hpf_cl = _limit(hpf, SC_FREQ_MIN, 500.0)
+            lpf_cl = _limit(lpf, 100.0, SC_FREQ_MAX)
+            hx = int(round(fx0 + ((math.log10(hpf_cl) - SC_LOG_MIN) / (SC_LOG_MAX - SC_LOG_MIN)) * sc_w))
+            lx = int(round(fx0 + ((math.log10(lpf_cl) - SC_LOG_MIN) / (SC_LOG_MAX - SC_LOG_MIN)) * sc_w))
+            h_resp = _limit(sc_filter_response_db(hpf_cl, hpf, lpf, sc_gain), SC_DB_MIN, SC_DB_MAX)
+            l_resp = _limit(sc_filter_response_db(lpf_cl, hpf, lpf, sc_gain), SC_DB_MIN, SC_DB_MAX)
+            hy = int(round(top_y + ((SC_DB_MAX - h_resp) / db_span_sc) * body_h))
+            ly = int(round(top_y + ((SC_DB_MAX - l_resp) / db_span_sc) * body_h))
+            cv.coords(items["sc_hpf_line"], hx, top_y, hx, bot_y)
+            cv.coords(items["sc_lpf_line"], lx, top_y, lx, bot_y)
+            cv.coords(items["sc_hpf_dot"], hx - 5, hy - 5, hx + 5, hy + 5)
+            cv.coords(items["sc_lpf_dot"], lx - 5, ly - 5, lx + 5, ly + 5)
+
+        # 2. Graph headers
+        hpf_s = "OFF" if hpf <= 20.5 else _fmt_hz(hpf)
+        lpf_s = "OFF" if lpf >= 19900.0 else _fmt_hz(lpf)
+        hdr_l = f"SC FILTER · {'EXT' if sc_ext else 'INT'}"
+        if bypassed:
+            hdr_l += " (BYP)"
+        hdr_r = f"HPF {hpf_s}  LPF {lpf_s}  {sc_gain:+.1f}dB"
+        hdr_key = (hdr_l, hdr_r, sc_curve_c, hi_text_c)
+        if hdr_key != self._c_sc_hdr:
+            self._c_sc_hdr = hdr_key
+            cv.itemconfigure(items["sc_hdr_l"], text=hdr_l, fill=sc_curve_c)
+            cv.itemconfigure(items["sc_hdr_r"], text=hdr_r, fill=hi_text_c)
+
+        # 3. Detector bars (SC Peak with Threshold marker + GR)
+        sc_bar_y0 = g["sc_bar_y0"]
+        sc_bar_y1 = g["sc_bar_y1"]
+        sc_bar_h = g["sc_bar_h"]
+        sc_cols = g["sc_cols"]
+
+        tf = _limit((thresh - FLOOR_DB) * inv_db_span, 0.0, 1.0)
+        ty = int(round(sc_bar_y1 - tf * sc_bar_h))
+        if ty != self._c_sc_thresh:
+            self._c_sc_thresh = ty
+            cv.coords(items["sc_thresh_ln"], sc_cols[0][0] - 2, ty, sc_cols[0][1] + 2, ty)
+
+        det_specs = (
+            (0, sc_db, self.hold_sc, sc_badge_c,  False),
+            (1, gr_db, self.hold_gr, gr_stroke_c, True),
+        )
+        m_bars = items["sc_m_bars"]
+        m_peaks = items["sc_m_peaks"]
+        for idx, val, pk, col, downward in det_specs:
+            bx0, bx1 = sc_cols[idx]
+            if downward:
+                frac = _limit(val / MAX_GR_DB, 0.0, 1.0)
+                pfrac = _limit(pk / MAX_GR_DB, 0.0, 1.0)
+                fill_c = col
+                vis = frac > 0.005
+                by0 = sc_bar_y0
+                by1 = int(round(sc_bar_y0 + frac * sc_bar_h))
+                py = int(round(sc_bar_y0 + pfrac * sc_bar_h))
+            else:
+                frac = _limit((val - FLOOR_DB) * inv_db_span, 0.0, 1.0)
+                pfrac = _limit((pk - FLOOR_DB) * inv_db_span, 0.0, 1.0)
+                fill_c = hot_c if val > -0.5 else col
+                vis = frac > 0.005
+                by0 = int(round(sc_bar_y1 - frac * sc_bar_h))
+                by1 = sc_bar_y1
+                py = int(round(sc_bar_y1 - pfrac * sc_bar_h))
+
+            m_key = (vis, by0, by1, py, fill_c)
+            prev = self._c_sc_meters[idx]
+            if m_key != prev:
+                self._c_sc_meters[idx] = m_key
+                prev_vis = prev[0] if prev is not None else None
+                prev_fill = prev[4] if prev is not None else None
+                prev_py = prev[3] if prev is not None else None
+                if vis:
+                    if prev is None or by0 != prev[1] or by1 != prev[2]:
+                        cv.coords(m_bars[idx], bx0 + 1, by0, bx1 - 1, by1)
+                    if fill_c != prev_fill or prev_vis is not True:
+                        cv.itemconfigure(m_bars[idx], fill=fill_c, state="normal")
+                else:
+                    if fill_c != prev_fill or prev_vis is not False:
+                        cv.itemconfigure(m_bars[idx], fill=fill_c, state="hidden")
+                if py != prev_py:
+                    cv.coords(m_peaks[idx], bx0, py, bx1, py)
+
+        sc_val_s = "-inf" if sc_db <= FLOOR_DB + 0.1 else f"{sc_db:.0f}dB"
+        gr_val_s = "BYP" if bypassed else (f"-{gr_db:.1f}" if gr_db >= 0.05 else "0.0")
+        vals_key = (sc_val_s, gr_val_s, dim_text_c, gr_stroke_c if gr_db >= 0.5 else dim_text_c)
+        if vals_key != self._c_sc_vals:
+            self._c_sc_vals = vals_key
+            cv.itemconfigure(items["sc_val_txts"][0], text=sc_val_s, fill=dim_text_c)
+            cv.itemconfigure(items["sc_val_txts"][1], text=gr_val_s, fill=vals_key[3])
+
+        # 4. Status strip (SC parameters summary)
+        info = (
+            f"SRC {'EXT' if sc_ext else 'INT'}  HPF {hpf_s}  LPF {lpf_s}  "
+            f"GAIN {sc_gain:+.1f}dB  LINK {link:.0f}%  THR {thresh:.0f}dB"
+        )
+        if info != self._c_status:
+            self._c_status = info
+            cv.itemconfigure(items["status_txt"], text=info)
+
+        # 5. SC Footer buttons
+        is_full = (hpf <= 20.5 and lpf >= 19900.0 and abs(sc_gain) < 0.25)
+        is_kick = (25.0 <= hpf <= 35.0 and 180.0 <= lpf <= 220.0)
+        is_nosub = (110.0 <= hpf <= 130.0 and lpf >= 19900.0)
+        btn_specs = (
+            ("EXT SC" if sc_ext else "INT SC", sc_ext,  "#ffd43b"),
+            ("SC LSTN",                        sc_lstn, "#ffa94d"),
+            ("FULL",                           is_full, "#4dabf7"),
+            ("KICK",                           is_kick, "#ff8787"),
+            ("NO SUB",                         is_nosub,"#63e6be"),
+            ("◂ MAIN",                         True,    accent),
+        )
+        sc_rects = items["sc_btn_rects"]
+        sc_txts = items["sc_btn_txts"]
+        for i, (lbl, on, col) in enumerate(btn_specs):
+            b_key = (lbl, on, bypassed, col)
+            if b_key != self._c_sc_btns[i]:
+                self._c_sc_btns[i] = b_key
+                if bypassed:
+                    fill = BYP_BTN_ON if on else BUTTON_BG
+                    out = BYP_STROKE if on else LINE_DIM
+                    fg = "#16191e" if on else BYP_TEXT_DIM
+                else:
+                    fill = col if on else BUTTON_BG
+                    out = col if on else LINE_DIM
+                    fg = "#0b0d10" if on else LABEL_DIM
+                cv.itemconfigure(sc_rects[i], fill=fill, outline=out, width=2 if on else 1)
+                cv.itemconfigure(sc_txts[i], text=lbl, fill=fg)

@@ -1,5 +1,10 @@
 # Changelog — Eka Press
 
+## 0.2.1 — 2026-12-16
+
+- Added **Sidechain Pre-Filter** (`SC LPF` `100..20000 Hz`, 2nd-order Butterworth) and **`SC Gain`** (`-12..+24 dB`) to DSP and LV2 (`sc_lpf`, `sc_gain` in the `Sidechain` group).
+- Added a dedicated **`SC` tab** in the Zynthian widget (`SC ▸` / `◂ MAIN` toggle) with an interactive log-frequency EQ response graph (touch-drag HPF/LPF and SC Gain), `SC Peak` + `Threshold` + `GR` detector meters, and quick filter presets (`FULL`, `KICK`, `NO SUB`).
+
 ## 0.2.0 — 2026-12-16
 
 - Added **External Sidechain** support: optional stereo LV2 sidechain inputs (`sc_in_l`, `sc_in_r` with `lv2:isSideChain`, `lv2:connectionOptional`, and `pg:sideChainOf`) and clickless `SC Src` (`Int` / `Ext`) switch (`sc_source` in the `Sidechain` group).

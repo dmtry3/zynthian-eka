@@ -48,10 +48,12 @@ enum {
     /* Utility */
     PORT_BYPASS,
 
-    /* External sidechain (indices 25..27 preserve 0..24 compatibility) */
+    /* External sidechain & prefilter (indices 25..29 preserve 0..24 compatibility) */
     PORT_SC_IN_L,
     PORT_SC_IN_R,
     PORT_SC_SOURCE,
+    PORT_SC_LPF,
+    PORT_SC_GAIN,
 
     PORT_COUNT
 };
@@ -164,6 +166,8 @@ static void run(LV2_Handle instance, uint32_t nframes) {
     p->mode         = (int)lroundf(read_port(self->ctrl[PORT_MODE], 0.0f));
 
     p->sc_hpf_hz    = read_port(self->ctrl[PORT_SC_HPF],        20.0f);
+    p->sc_lpf_hz    = read_port(self->ctrl[PORT_SC_LPF],     20000.0f);
+    p->sc_gain_db   = read_port(self->ctrl[PORT_SC_GAIN],        0.0f);
     p->stereo_link  = read_port(self->ctrl[PORT_STEREO_LINK],  100.0f);
     p->auto_release = read_port(self->ctrl[PORT_AUTO_RELEASE],   0.0f) >= 0.5f ? 1 : 0;
     p->sc_listen    = read_port(self->ctrl[PORT_SC_LISTEN],      0.0f) >= 0.5f ? 1 : 0;

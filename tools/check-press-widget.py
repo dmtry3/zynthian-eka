@@ -151,6 +151,8 @@ class _Host:
             "knee": _Knob(6.0),
             "mode": _Knob(0),
             "sc_hpf": _Knob(80.0),
+            "sc_lpf": _Knob(20000.0),
+            "sc_gain": _Knob(0.0),
             "stereo_link": _Knob(100.0),
             "auto_release": _Knob(0),
             "sc_listen": _Knob(0),
@@ -270,6 +272,33 @@ def main():
     w._handle_motion(types.SimpleNamespace(x=gx0 + (gx1 - gx0) * 0.25, y=gy0 + (gy1 - gy0) * 0.25))
     w._handle_release(None)
     assert -48.0 <= w.processor.controllers_dict["threshold"].value <= -42.0
+
+    # Switch to Sidechain tab (zero delete/create), test KICK preset, graph drag, and return to MAIN
+    assert abs(mod.sc_filter_response_db(1000.0, 20.0, 20000.0, 6.0) - 6.0) < 0.05
+    assert mod.sc_filter_response_db(2000.0, 30.0, 200.0, 0.0) < -20.0
+    cv.reset_stats()
+    vt = w.hit_rects["view_toggle"]
+    w._handle_press(types.SimpleNamespace(x=(vt[0] + vt[2]) * 0.5, y=(vt[1] + vt[3]) * 0.5))
+    assert w._view == "sc"
+    assert cv.delete_calls == 0 and cv.create_calls == 0
+
+    kb = w.hit_rects["sc_btn_kick"]
+    w._handle_press(types.SimpleNamespace(x=(kb[0] + kb[2]) * 0.5, y=(kb[1] + kb[3]) * 0.5))
+    assert w.processor.controllers_dict["sc_hpf"].value == 30.0
+    assert w.processor.controllers_dict["sc_lpf"].value == 200.0
+    assert w.processor.controllers_dict["sc_gain"].value == 0.0
+
+    fx0, fy0, fx1, fy1 = w.sc_graph_box
+    w._handle_press(types.SimpleNamespace(x=fx0 + (fx1 - fx0) * 0.75, y=fy0 + (fy1 - fy0) * 0.25))
+    w._handle_release(None)
+    assert w.processor.controllers_dict["sc_lpf"].value > 1000.0
+    assert w.processor.controllers_dict["sc_gain"].value > 5.0
+
+    bb = w.hit_rects["sc_btn_back"]
+    cv.reset_stats()
+    w._handle_press(types.SimpleNamespace(x=(bb[0] + bb[2]) * 0.5, y=(bb[1] + bb[3]) * 0.5))
+    assert w._view == "main"
+    assert cv.delete_calls == 0 and cv.create_calls == 0
 
     # Resize rebuilds cleanly
     cv.reset_stats()
