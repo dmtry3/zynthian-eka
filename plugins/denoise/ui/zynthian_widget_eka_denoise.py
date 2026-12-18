@@ -207,8 +207,8 @@ class zynthian_widget_eka_denoise(zynthian_widget_base.zynthian_widget_base):
         self.hit_rects = {}
 
         pad = max(6, int(min(w, h) * 0.02))
-        hdr_h = max(24, int(h * 0.11))
-        ftr_h = max(34, int(h * 0.15))
+        hdr_h = max(22, int(h * 0.095))
+        ftr_h = max(32, int(h * 0.13))
 
         body_y0 = pad + hdr_h + 4
         body_y1 = max(body_y0 + 40, h - pad - ftr_h - 6)
@@ -224,9 +224,9 @@ class zynthian_widget_eka_denoise(zynthian_widget_base.zynthian_widget_base):
         gx0 = sx1 + gap
         gx1 = pad + total_w
 
-        f_hdr = (zynthian_gui_config.font_family, max(10, int(hdr_h * 0.44)), "bold")
-        f_sm = (zynthian_gui_config.font_family, max(8, int(min(w, h) * 0.032)))
-        f_btn = (zynthian_gui_config.font_family, max(9, int(ftr_h * 0.34)), "bold")
+        f_hdr = ("DejaVu Sans", max(10, int(h * 0.034)), "bold")
+        f_sm = ("DejaVu Sans", max(8, int(h * 0.026)))
+        f_btn = ("DejaVu Sans", max(9, int(h * 0.030)), "bold")
 
         # Header
         self._items["hdr_left"] = c.create_text(
