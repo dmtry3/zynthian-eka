@@ -229,7 +229,11 @@ canvas items with zero idle cost, and cleans up hold timers, momentary FX and pe
 exports on hide/change/destroy. `tools/check-pads-transport.py` tests the native LV2
 publisher, worker peaks, optional ports, instance isolation, State exclusion, RT heap=0
 and the live C->Python `%f` pipe; `tools/check-pads-widget.py` tests retained views,
-idle rendering and lifecycle. All 15 Eka plugins now use standard LV2 monitors/controllers
+idle rendering and lifecycle.
+
+`python3 tools/check-denoise-widget.py` covers Denoise touch toggles (`LEARN`, `MODE`, `LISTEN`,
+`BYPASS`), draggable gate threshold, retained spectrum/profile items, zero idle redraws, resize,
+and visibility guards. All 16 Eka plugins now use standard LV2 monitors/controllers
 with no `/dev/shm` mappings or widget background threads.
 
 ### Host limitation: first user bank

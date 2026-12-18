@@ -2,8 +2,8 @@
 
 **English** · [Русский](README.ru.md)
 
-Fifteen LV2 plugins for [Zynthian](https://zynthian.org), each with its own touch widget: an audio looper, a MIDI
-looper, a generative arpeggiator, a granular sampler, a West Coast synth, a live granular effect, a four-voice pitch harmonizer, a rhythmic multi-effect shaper, a single-band live compressor, a 4-band parametric equalizer, a stereo/polyrhythmic live delay, a 16-pad drum sampler & sequencer, a 3D stereo soundstage & widener, a 6-engine musical-to-extreme "Über-Mod" modulator, and a dual-chain morphing & modulated multi-model filter. They are made to play live on a
+Sixteen LV2 plugins for [Zynthian](https://zynthian.org), each with its own touch widget: an audio looper, a MIDI
+looper, a generative arpeggiator, a granular sampler, a West Coast synth, a live granular effect, a four-voice pitch harmonizer, a rhythmic multi-effect shaper, a single-band live compressor, a 4-band parametric equalizer, a stereo/polyrhythmic live delay, a 16-pad drum sampler & sequencer, a 3D stereo soundstage & widener, a 6-engine musical-to-extreme "Über-Mod" modulator, a dual-chain morphing & modulated multi-model filter, and a spectral noise reducer & gate. They are made to play live on a
 Raspberry Pi 5 and to work together in one setup.
 
 > Tested on: Zynthian **Vangelis** (stable 2610), Raspberry Pi 5, V5 kit, 800x480 touch screen.
@@ -109,9 +109,15 @@ Two independent morphing filter chains (**Filter A** & **Filter B**) with 6 filt
 
 ![Eka Prism](plugins/prism/docs/1-main.png)
 
+### [Eka Denoise](plugins/denoise): spectral noise reducer & gate
+
+Stereo STFT spectral noise reducer (`Learn` stationary noise profile over ~0.6 s or `Adaptive` automatic floor tracking) with a decision-directed Wiener filter (`Reduction`, `Sensitivity`, `Smooth`), a full noise gate (`Thresh`, `Range`, `Attack`, `Release`, `Hold`, `Hysteresis`, `SC HPF`), latency-aligned `Noise` residue monitor and dry/wet `Mix`, click-free `Bypass`, LV2 State profile persistence, a live 16-band spectrum + profile curve & draggable gate widget, and 6 factory presets.
+
+![Eka Denoise](plugins/denoise/docs/1-main.png)
+
 ## A setup
 
-A typical chain: **Pads** drives the beat (with per-pad Aux sends into **Echo** or **Pulse**), **Roll** records the chords, **Bloom** turns them into a moving arpeggio, **Fold** or **Mist** plays it, **Weave-4** adds four-voice harmony to your live instrument (or follows the chords from **Roll**), **Grain Flow** and **Echo** reshape the audio, **Tape** loops the sound together with your instrument, **Q-4** sculpts the tone and clears resonances, and **Press** shapes the live input or glues the mix. Each plugin also works on its own.
+A typical chain: **Denoise** cleans live mic or guitar noise at the input, **Pads** drives the beat (with per-pad Aux sends into **Echo** or **Pulse**), **Roll** records the chords, **Bloom** turns them into a moving arpeggio, **Fold** or **Mist** plays it, **Weave-4** adds four-voice harmony to your live instrument (or follows the chords from **Roll**), **Grain Flow** and **Echo** reshape the audio, **Tape** loops the sound together with your instrument, **Q-4** sculpts the tone and clears resonances, and **Press** shapes the live input or glues the mix. Each plugin also works on its own.
 
 ## Installation
 

@@ -89,6 +89,8 @@ jobs:
         run: python3 tools/check-pads-transport.py
       - name: Check Pads retained widget, idle rendering and lifecycle
         run: python3 tools/check-pads-widget.py
+      - name: Check Denoise widget gestures and idle rendering
+        run: python3 tools/check-denoise-widget.py
       - uses: actions/upload-artifact@v7
         with:
           name: eka-lv2-${{ matrix.arch }}

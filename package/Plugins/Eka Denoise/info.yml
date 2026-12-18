@@ -1,0 +1,12 @@
+title: "Eka Denoise"
+version: "0.1.12"
+icon: "Art/eka_denoise.png"
+author: "dmtry3"
+license: "GPL-3.0-or-later"
+source_url: "https://github.com/dmtry3/zynthian-eka.git"
+size: "114 KB"
+content: "zynthian-plugins/lv2/eka-denoise.lv2"
+description: "Spectral noise reducer &amp; gate.<br/>
+
+Stereo STFT spectral noise reducer (<code>Learn</code> stationary noise profile over ~0.6 s or <code>Adaptive</code> automatic floor tracking) with a decision-directed Wiener filter (<code>Reduction</code>, <code>Sensitivity</code>, <code>Smooth</code>), a full noise gate (<code>Thresh</code>, <code>Range</code>, <code>Attack</code>, <code>Release</code>, <code>Hold</code>, <code>Hysteresis</code>, <code>SC HPF</code>), latency-aligned <code>Noise</code> residue monitor and dry/wet <code>Mix</code>, click-free <code>Bypass</code>, LV2 State profile persistence, a live 16-band spectrum + profile curve &amp; draggable gate widget, and 6 factory presets.
+"
