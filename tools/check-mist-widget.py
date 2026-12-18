@@ -391,8 +391,14 @@ source_path=os.path.join(ROOT,"ui/zynthian_widget_eka_mist.py")
 tree=ast.parse(open(source_path).read())
 check(not any(isinstance(n,ast.Import) and any(x.name in ("threading","soundfile","wave") for x in n.names)
               for n in ast.walk(tree)),"Mist widget has no waveform reader/thread imports")
-check(not any(isinstance(n,ast.Call) and isinstance(n.func,ast.Name) and n.func.id=="open" for n in ast.walk(tree)),
-      "Mist widget does not open files")
+allowed_open_fns={"_freesound_load_key","_freesound_save_key","_freesound_load_recent","_freesound_save_recent","_fs_poll_jobs"}
+bad_opens=[]
+for node in ast.walk(tree):
+    if isinstance(node,(ast.FunctionDef,ast.AsyncFunctionDef)) and node.name not in allowed_open_fns:
+        for child in ast.walk(node):
+            if isinstance(child,ast.Call) and isinstance(child.func,ast.Name) and child.func.id=="open":
+                bad_opens.append(node.name)
+check(not bad_opens,"Mist widget only opens files in Freesound helpers: %s" % bad_opens)
 ctl["wave_page"]=NumCtrl("wave_page",34)
 ctl["sample"].value="monitor-only.wav"
 control.shown=True
@@ -487,6 +493,69 @@ w.monitors=old_frame
 other_proc=Processor()
 w.set_processor(other_proc)
 check(w.monitors is None and not w.peaks and not w._wave_parts,"Mist processor changes cannot reuse another instance's waveform reply")
+
+# Freesound browser tests (isolated temp dir)
+import tempfile, shutil
+fs_tmp=tempfile.mkdtemp(prefix="eka_mist_fs_test_")
+old_my_data=os.environ.get("ZYNTHIAN_MY_DATA_DIR")
+old_fs_key=os.environ.get("FREESOUND_API_KEY")
+try:
+    os.environ["ZYNTHIAN_MY_DATA_DIR"]=fs_tmp
+    os.environ.pop("FREESOUND_API_KEY",None)
+    w.set_processor(proc)
+    w.width,w.height=800,480
+    w.shown=True;control.shown=True
+    open_tab(0)
+    check("fs" in w.wave_boxes,"Wave tab has FS button")
+    orig_sample="/tmp/orig_mist.wav"
+    ctl["sample"].value=orig_sample
+    tap(w.wave_boxes["fs"])
+    check(w.fs_popup,"Tapping FS opens Freesound popup")
+    check(w.fs_orig_sample==orig_sample,"Freesound stores original sample for Revert")
+    # Zero idle Tk calls while Freesound popup is static
+    canvas.calls.clear()
+    for _ in range(5): tick()
+    check(not canvas.calls,"Freesound popup sends no idle Tk calls: %s" % canvas.calls[:5])
+    # Key save/load
+    W._freesound_save_key("test_token_123")
+    check(W._freesound_load_key()=="test_token_123","Freesound API key persists in shared folder")
+    # Typo fix and URL builder
+    fixed_q,changed=W._freesound_fix_typos("ambinet pianoo")
+    check(changed and fixed_q=="ambient piano","Freesound typo fixer corrects audio terms")
+    url=W._freesound_build_url("warm pad",["ambient"],15.0,1,"tok",sort_key="rating_desc")
+    check("duration%3A%5B0+TO+15%5D" in url and "rating_desc" in url,"Freesound URL encodes filter and sort")
+    # Offline Saved mode & selection & Revert
+    fdir=W._freesound_dir()
+    os.makedirs(fdir,exist_ok=True)
+    saved1=os.path.join(fdir,"101_ethereal_pad.ogg")
+    saved2=os.path.join(fdir,"202_glass_drone.ogg")
+    with open(saved1,"wb") as f: f.write(b"OggS1234")
+    with open(saved2,"wb") as f: f.write(b"OggS5678")
+    w._fs_load_saved(1)
+    check(w.fs_mode=="saved" and len(w.fs_results)==2,"Saved mode lists offline Freesound files")
+    w._fs_download_and_load(w.fs_results[0])
+    check(ctl["sample"].value in (saved1,saved2),"Picking a saved Freesound item loads sample controller")
+    # Hardware arrow_down and back_action hooks
+    check(control.arrow_down(),"Hooked arrow_down returns True while Freesound popup is open")
+    tick()
+    check(w.fs_sel==1,"arrow_down advances Freesound selection")
+    w._fs_revert()
+    check(ctl["sample"].value==orig_sample,"Revert restores original sample")
+    # Session file auto-cleanup
+    temp_aud=os.path.join(fdir,"303_unused.ogg")
+    with open(temp_aud,"wb") as f: f.write(b"OggS9999")
+    w.fs_session_files.add(temp_aud)
+    check(control.back_action(),"Hooked back_action closes Freesound popup")
+    tick()
+    check(not w.fs_popup,"Freesound popup closed via back_action")
+    check(not os.path.exists(temp_aud),"Closing Freesound popup cleans up unused session audition files")
+    check(os.path.exists(saved1),"Saved files not downloaded in session are preserved")
+finally:
+    if old_my_data is None: os.environ.pop("ZYNTHIAN_MY_DATA_DIR",None)
+    else: os.environ["ZYNTHIAN_MY_DATA_DIR"]=old_my_data
+    if old_fs_key is not None: os.environ["FREESOUND_API_KEY"]=old_fs_key
+    shutil.rmtree(fs_tmp,ignore_errors=True)
+
 w.destroy()
 
 print("%s: mist widget, %d failed" % ("FAIL" if fails else "OK",fails))
