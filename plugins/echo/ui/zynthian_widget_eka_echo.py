@@ -18,6 +18,7 @@ DRAG_INTERVAL = 0.033
 TRACE_STEPS = 48
 MIN_MS = 5.0
 MAX_MS = 2500.0
+SYNC_REF_BPM = 120.0
 F_MIN = 20.0
 F_MAX = 20000.0
 FLOOR_DB = -60.0
@@ -140,6 +141,20 @@ def nearest_division(ms, bpm):
             best_lbl = lbl
             best_ms = cand
     return best_lbl, best_ms
+
+
+def port_division(raw_ms):
+    """Map time_l/time_r port value (120 BPM reference) to (label, quarter_mult)."""
+    ref_q_ms = 60000.0 / SYNC_REF_BPM
+    log_t = math.log(_clamp(raw_ms, MIN_MS, MAX_MS))
+    best_lbl, best_mult, best_err = "1/4", 1.0, 1e9
+    for lbl, mult in DIVISIONS:
+        err = abs(math.log(ref_q_ms * mult) - log_t)
+        if err < best_err:
+            best_err = err
+            best_lbl = lbl
+            best_mult = mult
+    return best_lbl, best_mult
 
 
 def _fmt_sync_ms(ms, bpm):
@@ -457,8 +472,8 @@ class zynthian_widget_eka_echo(zynthian_widget_base.zynthian_widget_base):
         if not self.processor:
             return
         if st["sync"]:
-            lbl_l, _ = nearest_division(st["time_l"], bpm)
-            lbl_r, _ = nearest_division(st["time_r"], bpm)
+            lbl_l, _ = port_division(st["time_l"])
+            lbl_r, _ = port_division(st["time_r"])
             want = {"time_l": f"Time L {lbl_l}", "time_r": f"Time R {lbl_r}"}
         else:
             want = {"time_l": "Time L", "time_r": "Time R"}
@@ -549,8 +564,16 @@ class zynthian_widget_eka_echo(zynthian_widget_base.zynthian_widget_base):
         wr_db = _clamp(float(monitors.get("wet_r_db", FLOOR_DB)), FLOOR_DB, 12.0)
         dk_db = _clamp(float(monitors.get("duck_db", 0.0)), 0.0, 24.0)
         bpm = _clamp(float(monitors.get("host_bpm", 120.0)), 20.0, 400.0)
-        act_l = _clamp(float(monitors.get("actual_ms_l", st["time_l"])), MIN_MS, MAX_MS)
-        act_r = _clamp(float(monitors.get("actual_ms_r", st["time_r"])), MIN_MS, MAX_MS)
+        def_l = st["time_l"]
+        def_r = st["time_r"]
+        if st["sync"]:
+            _, ml = port_division(def_l)
+            _, mr = port_division(def_r)
+            q_ms = 60000.0 / bpm
+            def_l = _clamp(q_ms * ml, MIN_MS, MAX_MS)
+            def_r = _clamp(q_ms * mr, MIN_MS, MAX_MS)
+        act_l = _clamp(float(monitors.get("actual_ms_l", def_l)), MIN_MS, MAX_MS)
+        act_r = _clamp(float(monitors.get("actual_ms_r", def_r)), MIN_MS, MAX_MS)
 
         self.hold_in = in_db if in_db >= self.hold_in else max(in_db, self.hold_in - 1.2)
         self.hold_out = out_db if out_db >= self.hold_out else max(out_db, self.hold_out - 1.2)
@@ -877,8 +900,8 @@ class zynthian_widget_eka_echo(zynthian_widget_base.zynthian_widget_base):
         self._item("fx_bg", x0, y0, x1, y1, fill=PANEL_BG, outline=LINE_DIM, width=1)
         link_txt = "LINK" if st["time_link"] else "L ONLY"
         if st["sync"]:
-            bl, _ = nearest_division(st["time_l"], bpm)
-            br, _ = nearest_division(st["time_r"], bpm)
+            bl, _ = port_division(st["time_l"])
+            br, _ = port_division(st["time_r"])
             nl = _fmt_sync_ms(act_l, bpm)
             nr = _fmt_sync_ms(act_r, bpm)
             hdr = f"FX · {bl}/{br} → {nl}/{nr} · {link_txt}"
@@ -1031,7 +1054,8 @@ class zynthian_widget_eka_echo(zynthian_widget_base.zynthian_widget_base):
         synced = self._get("sync", 1.0) >= 0.5
         bpm = _clamp(float((self.monitors or {}).get("host_bpm", 120.0)), 20.0, 400.0)
         if synced:
-            _, ms = nearest_division(ms, bpm)
+            _, snapped_ms = nearest_division(ms, bpm)
+            ms = snapped_ms * (bpm / SYNC_REF_BPM)
         sym = "time_l" if which == "L" else "time_r"
         other = "time_r" if which == "L" else "time_l"
         old_ms = max(MIN_MS, self._get(sym, 375.0))
@@ -1042,7 +1066,8 @@ class zynthian_widget_eka_echo(zynthian_widget_base.zynthian_widget_base):
             ratio = link_ratio if link_ratio is not None else (self._get(other, 500.0) / old_ms)
             other_ms = _clamp(new_ms * ratio, MIN_MS, MAX_MS)
             if synced:
-                _, other_ms = nearest_division(other_ms, bpm)
+                _, other_mult = port_division(other_ms)
+                other_ms = (60000.0 / SYNC_REF_BPM) * other_mult
             self._set(other, round(_clamp(other_ms, MIN_MS, MAX_MS), 1))
 
         mid_y = (gy0 + gy1) * 0.5

@@ -175,29 +175,32 @@ static inline double soft_sat(double x, double drive, int asym) {
 }
 
 double echo_quantize_ms(double raw_ms, double bpm) {
-    /* 18 musical note divisions in quarter-note multiples: 1/64 .. 2 bars. */
+    /* 18 musical note divisions in quarter-note multiples: 1/64 .. 1 bar.
+     * Port values time_l/time_r map to a division using the 120 BPM reference
+     * (1/4 = 500 ms, 1/8. = 375 ms, 1 bar = 2000 ms), so changing host BPM
+     * scales the echo tempo while keeping the chosen note division intact. */
     static const double quarters[18] = {
         1.0 / 16.0, 1.0 / 12.0, 3.0 / 32.0, 1.0 / 8.0, 1.0 / 6.0, 3.0 / 16.0,
         1.0 / 4.0,  1.0 / 3.0,  3.0 / 8.0,  1.0 / 2.0, 2.0 / 3.0, 3.0 / 4.0,
         1.0,        4.0 / 3.0,  1.5,        2.0,       3.0,       4.0
     };
-    bpm = clampd(bpm, 20.0, 400.0);
-    double q_ms = 60000.0 / bpm;
+    const double ref_q_ms = 500.0; /* 60000.0 / 120.0 */
     double target = clampd(raw_ms, ECHO_MIN_MS, ECHO_MAX_MS);
     double log_t = log(target);
 
-    double best_ms = target;
+    double best_q = 1.0;
     double best_err = 1e9;
     for (int i = 0; i < 18; ++i) {
-        double cand = q_ms * quarters[i];
-        if (cand < ECHO_MIN_MS || cand > ECHO_MAX_MS) continue;
-        double err = fabs(log(cand) - log_t);
+        double ref_ms = ref_q_ms * quarters[i];
+        double err = fabs(log(ref_ms) - log_t);
         if (err < best_err) {
             best_err = err;
-            best_ms = cand;
+            best_q = quarters[i];
         }
     }
-    return best_ms;
+    bpm = clampd(bpm, 20.0, 400.0);
+    double q_ms = 60000.0 / bpm;
+    return clampd(q_ms * best_q, ECHO_MIN_MS, ECHO_MAX_MS);
 }
 
 void echo_params_default(EchoParams *p) {

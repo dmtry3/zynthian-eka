@@ -165,6 +165,30 @@ def main():
     assert w.zyngui_control.zgui_controllers[0].title == "Time L 1/8."
     assert w.zyngui_control.zgui_controllers[1].title == "Time R 1/4"
 
+    # Changing host BPM (120 -> 60) keeps the same note divisions on encoder titles
+    w.monitors = dict(w.monitors, host_bpm=60.0, actual_ms_l=750.0, actual_ms_r=1000.0)
+    w._next_sample = 0.0
+    w.refresh_gui()
+    assert w.zyngui_control.zgui_controllers[0].title == "Time L 1/8."
+    assert w.zyngui_control.zgui_controllers[1].title == "Time R 1/4"
+
+    # Synced Tap Map drag at 60 BPM writes 120-BPM reference ms to time_l/time_r
+    gx0, gy0, gx1, gy1 = w.tap_box
+    x_quarter_at_60 = w._ms_to_x(1000.0, gx0, gx1)
+    w._on_press(types.SimpleNamespace(x=x_quarter_at_60, y=gy0 + (gy1 - gy0) * 0.2))
+    w._on_release(types.SimpleNamespace(x=x_quarter_at_60, y=gy0 + (gy1 - gy0) * 0.2))
+    assert abs(w.processor.controllers_dict["time_l"].value - 500.0) < 0.5
+    assert w.zyngui_control.zgui_controllers[0].title == "Time L 1/4"
+
+    # Restore 120 BPM state for remaining checks
+    w.processor.controllers_dict["time_l"].value = 375.0
+    w.processor.controllers_dict["time_r"].value = 500.0
+    w.monitors = dict(w.monitors, host_bpm=120.0, actual_ms_l=375.0, actual_ms_r=500.0)
+    w._next_sample = 0.0
+    w.refresh_gui()
+    assert w.zyngui_control.zgui_controllers[0].title == "Time L 1/8."
+    assert w.zyngui_control.zgui_controllers[1].title == "Time R 1/4"
+
     # Toggle Sync OFF -> encoder titles return to plain "Time L" / "Time R"
     w._on_press(_center(w.hit_rects["sync"]))
     assert w.zyngui_control.zgui_controllers[0].title == "Time L"
