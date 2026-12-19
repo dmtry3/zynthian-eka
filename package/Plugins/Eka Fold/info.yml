@@ -6,7 +6,6 @@ license: "GPL-3.0-or-later"
 source_url: "https://github.com/dmtry3/zynthian-eka.git"
 size: "673 KB"
 content: "zynthian-plugins/lv2/eka-fold.lv2"
-description: "Polyphonic West Coast synth.<br/>
-
-A complex oscillator pair with FM, AM and Sync, a wavefolder, a lopass gate on a vactrol model, function generators, a mod matrix, and a string / delay / resonator in every voice. Up to 8 voices.
-"
+description: |
+  Polyphonic West Coast synth.
+  A complex oscillator pair with FM, AM and Sync, a wavefolder, a lopass gate on a vactrol model, function generators, a mod matrix, and a string / delay / resonator in every voice. Up to 8 voices.

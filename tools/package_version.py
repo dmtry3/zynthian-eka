@@ -16,7 +16,6 @@ there; otherwise the size already in info.yml is kept.
 
 import argparse
 import glob
-import html
 import os
 import re
 import shutil
@@ -45,10 +44,8 @@ license: "GPL-3.0-or-later"
 source_url: "https://github.com/{repo}.git"
 size: "{size}"
 content: "zynthian-plugins/lv2/eka-{plugin}.lv2"
-description: "{short}.<br/>
-
-{long}
-"
+description: |
+{description}
 """
 
 
@@ -78,21 +75,12 @@ def installed_size(plugin):
     return f"{kb / 1024:.1f} MB" if kb >= 1024 else f"{kb} KB"
 
 
-def yml_escape(s):
-    return s.replace("\\", "\\\\").replace('"', '\\"')
-
-
-def description_html(text):
-    """Render the README summaries' inline code and emphasis for webconf."""
-    # Keep code spans separate so their contents cannot become HTML markup.
-    parts = re.split(r'(`[^`]+`)', text)
-    for i, part in enumerate(parts):
-        if part.startswith('`') and part.endswith('`'):
-            parts[i] = '<code>' + html.escape(part[1:-1], quote=False) + '</code>'
-        else:
-            escaped = html.escape(part, quote=False)
-            parts[i] = re.sub(r'\*\*(.+?)\*\*', r'<strong>\1</strong>', escaped)
-    return ''.join(parts)
+def description_block(short, para):
+    """Format short and extended Markdown descriptions for a YAML literal block."""
+    lines = [f"  {short}."]
+    if para:
+        lines.append(f"  {para}")
+    return "\n".join(lines)
 
 
 def main():
@@ -135,8 +123,8 @@ def main():
         short = subtitle[0].upper() + subtitle[1:]
         with open(info_path, "w", encoding="utf-8") as f:
             f.write(INFO.format(title=title, version=args.version, icon_line=icon_line, author=args.author,
-                                repo=args.repo, size=size, plugin=plugin, short=yml_escape(description_html(short)),
-                                long=yml_escape(description_html(para))))
+                                repo=args.repo, size=size, plugin=plugin,
+                                description=description_block(short, para)))
         print(f"{title}: {args.version}, {size}{'' if icon_line else ', no icon (no docs/1-*.png)'}")
 
 
