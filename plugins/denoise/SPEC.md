@@ -6,7 +6,7 @@
 - **LV2 URI**: `http://dmtry3.github.io/zynthian-eka/denoise`
 - **Bundle / binary**: `eka-denoise.lv2` / `eka_denoise.so`
 - **Zynthian widget**: `zynthian_widget_eka_denoise.py`
-- **LV2 Category**: `lv2:GatePlugin` (Dynamics in Zynthian)
+- **LV2 Category**: `lv2:UtilityPlugin` (Other in Zynthian)
 - **License**: `GPL-3.0-or-later`
 
 ## 2. I/O

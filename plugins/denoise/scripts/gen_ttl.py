@@ -113,7 +113,7 @@ def gen_plugin() -> str:
     lines += [
         "",
         f"<{URI}>",
-        "    a lv2:Plugin, lv2:GatePlugin ;",
+        "    a lv2:Plugin, lv2:UtilityPlugin ;",
         '    doap:name "Eka Denoise" ;',
         "    doap:license <https://spdx.org/licenses/GPL-3.0-or-later.html> ;",
         "    lv2:minorVersion 0 ;",

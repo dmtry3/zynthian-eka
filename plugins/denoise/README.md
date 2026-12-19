@@ -8,7 +8,7 @@ Made for four encoders: four clean knob pages covering spectral denoising, gate 
 
 - **URI**: `http://dmtry3.github.io/zynthian-eka/denoise`
 - **Bundle**: `eka-denoise.lv2`
-- **Category**: `lv2:GatePlugin` (Dynamics)
+- **Category**: `lv2:UtilityPlugin` (Other)
 
 ## Features
 

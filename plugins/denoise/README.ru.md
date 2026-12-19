@@ -8,7 +8,7 @@
 
 - **URI**: `http://dmtry3.github.io/zynthian-eka/denoise`
 - **Бандл**: `eka-denoise.lv2`
-- **Категория**: `lv2:GatePlugin` (Dynamics)
+- **Категория**: `lv2:UtilityPlugin` (Other)
 
 ## Возможности
 
