@@ -81,6 +81,8 @@ int ep_aux_parse_routes(const char* routes, EpAuxSlotSpec out_slots[4]) {
     out_slots[i].kind = EP_AUX_SLOT_OFF;
     out_slots[i].dst_l[0] = '\0';
     out_slots[i].dst_r[0] = '\0';
+    out_slots[i].bus_l[0] = '\0';
+    out_slots[i].bus_r[0] = '\0';
   }
   if (!routes || !routes[0] || strcmp(routes, "_") == 0) return 0;
 
@@ -88,8 +90,10 @@ int ep_aux_parse_routes(const char* routes, EpAuxSlotSpec out_slots[4]) {
   if (routes[0] == '/') {
     const char* fc = strstr(routes, "/chain:");
     const char* fj = strstr(routes, "/jack:");
+    const char* fs = strstr(routes, "/;");
     const char* found = fc;
     if (fj && (!found || fj < found)) found = fj;
+    if (fs && (!found || fs < found)) found = fs;
     if (found) routes = found + 1;
   }
 
@@ -103,16 +107,32 @@ int ep_aux_parse_routes(const char* routes, EpAuxSlotSpec out_slots[4]) {
       if (at) {
         const char* pstr = at + 1;
         size_t plen = slen - (size_t)(pstr - p);
-        const char* comma = (const char*)memchr(pstr, ',', plen);
+        const char* tilde = (const char*)memchr(pstr, '~', plen);
+        size_t dlen = tilde ? (size_t)(tilde - pstr) : plen;
+        const char* comma = (const char*)memchr(pstr, ',', dlen);
         if (comma) {
           url_decode_slice(pstr, (size_t)(comma - pstr), out_slots[ai].dst_l, EP_AUX_PORT_MAX);
-          url_decode_slice(comma + 1, plen - (size_t)(comma + 1 - pstr),
+          url_decode_slice(comma + 1, dlen - (size_t)(comma + 1 - pstr),
                            out_slots[ai].dst_r, EP_AUX_PORT_MAX);
-        } else {
-          url_decode_slice(pstr, plen, out_slots[ai].dst_l, EP_AUX_PORT_MAX);
+        } else if (dlen > 0) {
+          url_decode_slice(pstr, dlen, out_slots[ai].dst_l, EP_AUX_PORT_MAX);
           snprintf(out_slots[ai].dst_r, EP_AUX_PORT_MAX, "%s", out_slots[ai].dst_l);
         }
-        if (out_slots[ai].dst_l[0] && out_slots[ai].dst_r[0]) {
+        if (tilde) {
+          const char* bstr = tilde + 1;
+          size_t blen = plen - (size_t)(bstr - pstr);
+          const char* bcomma = (const char*)memchr(bstr, ',', blen);
+          if (bcomma) {
+            url_decode_slice(bstr, (size_t)(bcomma - bstr), out_slots[ai].bus_l, EP_AUX_PORT_MAX);
+            url_decode_slice(bcomma + 1, blen - (size_t)(bcomma + 1 - bstr),
+                             out_slots[ai].bus_r, EP_AUX_PORT_MAX);
+          } else if (blen > 0) {
+            url_decode_slice(bstr, blen, out_slots[ai].bus_l, EP_AUX_PORT_MAX);
+            snprintf(out_slots[ai].bus_r, EP_AUX_PORT_MAX, "%s", out_slots[ai].bus_l);
+          }
+        }
+        if ((out_slots[ai].dst_l[0] && out_slots[ai].dst_r[0]) ||
+            (out_slots[ai].bus_l[0] && out_slots[ai].bus_r[0])) {
           out_slots[ai].kind = EP_AUX_SLOT_PORTS;
         } else {
           out_slots[ai].kind = EP_AUX_SLOT_UNRESOLVED;
@@ -312,8 +332,72 @@ static int ensure_port_conn(const JackApi* api, void* jc, const char* src_name,
   return (rc == 0 || rc == 17 /* EEXIST */) ? 1 : 0;
 }
 
+static int resolve_bus_send_port(const JackApi* api, void* jc, const char* bus_port,
+                                 char* out_dst, size_t cap) {
+  if (!bus_port || !bus_port[0]) return 0;
+  void* port = api->port_by_name(jc, bus_port);
+  if (!port) return 0;
+  const char** conns = api->port_get_all_connections(jc, port);
+  if (!conns) return 0;
+  int ok = 0;
+  for (int i = 0; conns[i]; i++) {
+    if (conns[i][0] && api->port_by_name(jc, conns[i])) {
+      snprintf(out_dst, cap, "%s", conns[i]);
+      ok = 1;
+      break;
+    }
+  }
+  jfree_safe(api, (void*)conns);
+  return ok;
+}
+
+/* Fallback when a saved port's jalv instance suffix shifted (e.g. Eka_Echo-02:in_l -> Eka_Echo-01:in_l).
+ * Only matches if there is a unique live input port with the same base client name and port suffix. */
+static int resolve_shifted_instance_port(const JackApi* api, void* jc, const char* want_port,
+                                         char* out_dst, size_t cap) {
+  if (!want_port || !want_port[0]) return 0;
+  const char* colon = strchr(want_port, ':');
+  if (!colon || colon <= want_port + 2) return 0;
+  const char* dash = colon - 1;
+  int digits = 0;
+  while (dash > want_port && isdigit((unsigned char)*dash)) {
+    dash--;
+    digits++;
+  }
+  if (digits == 0 || digits > 3 || *dash != '-' || dash == want_port) return 0;
+  size_t base_len = (size_t)(dash - want_port) + 1; /* includes trailing '-' */
+  const char* port_suf = colon;                     /* includes leading ':' */
+
+  const char** ins = api->get_ports(jc, NULL, JACK_AUDIO_TYPE, JACK_PORT_IS_INPUT);
+  if (!ins) return 0;
+  const char* match = NULL;
+  int count = 0;
+  for (int i = 0; ins[i]; i++) {
+    const char* cand = ins[i];
+    if (strncmp(cand, want_port, base_len) != 0) continue;
+    const char* p = cand + base_len;
+    int d = 0;
+    while (isdigit((unsigned char)*p)) { p++; d++; }
+    if (d == 0 || d > 3) continue;
+    if (strcmp(p, port_suf) == 0) {
+      match = cand;
+      count++;
+      if (count > 1) break;
+    }
+  }
+  int ok = 0;
+  if (count == 1 && match) {
+    snprintf(out_dst, cap, "%s", match);
+    ok = 1;
+  }
+  jfree_safe(api, (void*)ins);
+  return ok;
+}
+
 static int sync_jack_routes(const JackApi* api, void* jc, const char* own_jn,
-                            const EpAuxSlotSpec slots[4], int route_changed) {
+                            const EpAuxSlotSpec slots[4], int route_changed,
+                            char last_dst_l[4][EP_AUX_PORT_MAX],
+                            char last_dst_r[4][EP_AUX_PORT_MAX]) {
   int all_ok = 1;
   for (int ai = 0; ai < 4; ai++) {
     const EpAuxSlotSpec* sl = &slots[ai];
@@ -329,13 +413,39 @@ static int sync_jack_routes(const JackApi* api, void* jc, const char* own_jn,
     if (sl->kind == EP_AUX_SLOT_OFF) {
       ensure_port_conn(api, jc, src_l, NULL, 1);
       ensure_port_conn(api, jc, src_r, NULL, 1);
+      last_dst_l[ai][0] = '\0';
+      last_dst_r[ai][0] = '\0';
       continue;
     }
 
     char dl[EP_AUX_PORT_MAX], dr[EP_AUX_PORT_MAX];
+    dl[0] = '\0';
+    dr[0] = '\0';
     if (sl->kind == EP_AUX_SLOT_PORTS) {
-      snprintf(dl, sizeof dl, "%s", sl->dst_l);
-      snprintf(dr, sizeof dr, "%s", sl->dst_r);
+      int resolved = 0;
+      /* 1. Prefer live Zynthian Mixbus send target (survives FX plugin swaps & renumbering) */
+      if (sl->bus_l[0] && sl->bus_r[0] &&
+          resolve_bus_send_port(api, jc, sl->bus_l, dl, sizeof dl) &&
+          resolve_bus_send_port(api, jc, sl->bus_r, dr, sizeof dr)) {
+        resolved = 1;
+      }
+      /* 2. Direct saved JACK port pair */
+      if (!resolved && sl->dst_l[0] && sl->dst_r[0] &&
+          api->port_by_name(jc, sl->dst_l) && api->port_by_name(jc, sl->dst_r)) {
+        snprintf(dl, sizeof dl, "%s", sl->dst_l);
+        snprintf(dr, sizeof dr, "%s", sl->dst_r);
+        resolved = 1;
+      }
+      /* 3. Unique shifted jalv instance suffix fallback (e.g. -02 -> -01) */
+      if (!resolved && sl->dst_l[0] && sl->dst_r[0] &&
+          resolve_shifted_instance_port(api, jc, sl->dst_l, dl, sizeof dl) &&
+          resolve_shifted_instance_port(api, jc, sl->dst_r, dr, sizeof dr)) {
+        resolved = 1;
+      }
+      if (!resolved) {
+        all_ok = 0;
+        continue;
+      }
     } else {
       if (!resolve_prefix_ports(api, jc, sl->dst_l, dl, sizeof dl, dr, sizeof dr)) {
         all_ok = 0;
@@ -343,9 +453,17 @@ static int sync_jack_routes(const JackApi* api, void* jc, const char* own_jn,
       }
     }
 
-    int ok_l = ensure_port_conn(api, jc, src_l, dl, route_changed);
-    int ok_r = ensure_port_conn(api, jc, src_r, dr, route_changed);
-    if (!ok_l || !ok_r) all_ok = 0;
+    int target_changed = route_changed ||
+                         (last_dst_l[ai][0] && strcmp(last_dst_l[ai], dl) != 0) ||
+                         (last_dst_r[ai][0] && strcmp(last_dst_r[ai], dr) != 0);
+    int ok_l = ensure_port_conn(api, jc, src_l, dl, target_changed);
+    int ok_r = ensure_port_conn(api, jc, src_r, dr, target_changed);
+    if (ok_l && ok_r) {
+      snprintf(last_dst_l[ai], EP_AUX_PORT_MAX, "%s", dl);
+      snprintf(last_dst_r[ai], EP_AUX_PORT_MAX, "%s", dr);
+    } else {
+      all_ok = 0;
+    }
   }
   return all_ok;
 }
@@ -368,6 +486,10 @@ static void* aux_jack_worker(void* arg) {
   int own_jn_checked = 0;
 
   EpAuxSlotSpec slots[4];
+  char last_dst_l[4][EP_AUX_PORT_MAX];
+  char last_dst_r[4][EP_AUX_PORT_MAX];
+  memset(last_dst_l, 0, sizeof last_dst_l);
+  memset(last_dst_r, 0, sizeof last_dst_r);
   ep_aux_parse_routes("", slots);
   uint32_t last_seq = 0;
   int active_cnt = 0;
@@ -438,7 +560,8 @@ static void* aux_jack_worker(void* arg) {
           all_connected = 0;
         } else {
           jfree_safe(&api, (void*)probe);
-          all_connected = sync_jack_routes(&api, jc, own_jn, slots, route_changed);
+          all_connected = sync_jack_routes(&api, jc, own_jn, slots, route_changed,
+                                           last_dst_l, last_dst_r);
           route_changed = 0;
           pending_clear = 0;
         }

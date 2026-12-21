@@ -122,6 +122,8 @@ CHOKE_OFF_SUB = "#8f3840"
 COL_BG = "#16161a"
 COL_PANEL = "#222228"
 COL_PAD = "#2a2a32"
+COL_PAD_EMPTY = "#1b1b21"
+COL_PAD_LOADED = "#343440"
 COL_PAD_SEL = "#364fc7"
 COL_ACCENT = "#4dabf7"
 COL_REC = "#fa5252"
@@ -1865,7 +1867,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
     def _aux_escape(s):
         out = []
         for ch in str(s):
-            if ch in ("%"," ", ";", "@", ",", "="):
+            if ch in ("%", " ", ";", "@", ",", "=", "~"):
                 out.append("%%%02X" % ord(ch))
             else:
                 out.append(ch)
@@ -1889,16 +1891,35 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             i += 1
         return "".join(out)
 
+    def _find_bus_send_ports(self, jclient, dst_l, dst_r):
+        if not jclient or not dst_l or not dst_r:
+            return None
+        try:
+            conns_l = [getattr(c, "name", str(c)) for c in jclient.get_all_connections(dst_l)]
+            conns_r = [getattr(c, "name", str(c)) for c in jclient.get_all_connections(dst_r)]
+        except Exception:
+            return None
+        bl = next((c for c in conns_l if c.lower().startswith("zynmixer") and ":send_" in c.lower()), None)
+        br = next((c for c in conns_r if c.lower().startswith("zynmixer") and ":send_" in c.lower()), None)
+        if bl and br:
+            return (bl, br)
+        return None
+
     def _format_aux_routes(self):
+        jclient = self._get_jclient()
         parts = []
         for t in self.aux_targets:
             if t and t[0] and t[2]:
                 pl, pr = t[2]
-                parts.append("%s@%s,%s" % (
+                seg = "%s@%s,%s" % (
                     self._aux_escape(t[0]),
                     self._aux_escape(pl),
                     self._aux_escape(pr),
-                ))
+                )
+                bus = self._find_bus_send_ports(jclient, pl, pr)
+                if bus:
+                    seg += "~%s,%s" % (self._aux_escape(bus[0]), self._aux_escape(bus[1]))
+                parts.append(seg)
             else:
                 parts.append("")
         return ";".join(parts) if any(parts) else "_"
@@ -1975,7 +1996,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
         raw = val
         # Guard against legacy atom:Path values where lilv prepended a bundle directory
         if raw.startswith("/"):
-            for marker in ("/chain:", "/jack:"):
+            for marker in ("/chain:", "/jack:", "/;"):
                 idx = raw.find(marker)
                 if idx >= 0:
                     raw = raw[idx + 1:]
@@ -1995,6 +2016,8 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             if "@" in seg:
                 tid_enc, p_enc = seg.split("@", 1)
                 tid = self._aux_unescape(tid_enc)
+                if "~" in p_enc:
+                    p_enc = p_enc.split("~", 1)[0]
                 if "," in p_enc:
                     pl_enc, pr_enc = p_enc.split(",", 1)
                     fb_pair = (self._aux_unescape(pl_enc), self._aux_unescape(pr_enc))
@@ -4391,7 +4414,11 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             lpad = int(pinfo[38]) if (pinfo and len(pinfo) > 39) else 0
             lmode = int(pinfo[39]) if (pinfo and len(pinfo) > 39) else 0
 
-            bg = COL_PAD_SEL if is_sel else COL_PAD
+            has_sample = bool(self._pad_path(p))
+            if is_sel:
+                bg = COL_PAD_SEL if has_sample else "#253478"
+            else:
+                bg = COL_PAD_LOADED if has_sample else COL_PAD_EMPTY
             if is_latched_on:
                 bg = "#267a5b" if is_sel else "#1d5c45"
             elif lvl > 0.05:
@@ -4399,7 +4426,7 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             accent = ROW_COLORS[row_hw]
             choke_col = CHOKE_COLORS[choke - 1] if (1 <= choke <= 4) else None
             in_copy_pick = (self.copy_from_dst is not None)
-            has_src_wav = bool(self._pad_path(p)) if in_copy_pick else False
+            has_src_wav = has_sample if in_copy_pick else False
             if in_copy_pick:
                 if p == self.copy_from_dst:
                     outline, out_w = "#ffffff", 2
@@ -4410,17 +4437,22 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                     bg = "#1e1e26"
                     outline, out_w = "#363644", 1
             else:
+                default_out = "#525264" if has_sample else "#272730"
                 outline = (
                     "#ffffff" if is_sel else (
                         "#51cf66" if is_latched_on else (
-                            "#ffd43b" if solo else (choke_col if choke_col else "#3e3e4a")
+                            "#ffd43b" if solo else (choke_col if choke_col else default_out)
                         )
                     )
                 )
                 out_w = 2 if (is_sel or is_latched_on or choke_col) else 1
 
             c.create_rectangle(px0, py0, px1, py1, fill=bg, outline=outline, width=out_w)
-            top_bar_col = "#51cf66" if (is_latched_on and not mute) else (accent if not mute else "#444444")
+            top_bar_col = (
+                "#51cf66" if (is_latched_on and not mute) else (
+                    "#444444" if mute else (accent if has_sample else "#2d2d38")
+                )
+            )
             c.create_rectangle(px0 + 1, py0 + 1, px1 - 1, py0 + 5, fill=top_bar_col, width=0)
             bar_w = max(2, int((px1 - px0 - 4) * min(lvl, 1.0))) if lvl > 0.02 else 2
             c.create_rectangle(px0 + 2, py1 - 4, px0 + 2 + bar_w, py1 - 1,
@@ -4431,9 +4463,11 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
                 self._pad_path(p), p, max(20.0, px1 - px0 - 8.0), fam, fsmall, max_lines=2
             )
             c.create_text((px0 + px1) / 2, (py0 + py1) / 2 + 1, text=pad_label,
-                          fill="#888888" if mute else "#f0f0f4",
+                          fill="#888888" if mute else ("#f5f5fa" if has_sample else "#585868"),
                           font=(fam, pad_fs), justify="center")
-            c.create_text(px0 + 3, py0 + 7, anchor="nw", text=str(p + 1), fill="#9090a0", font=(fam, max(6, fsmall - 1)))
+            c.create_text(px0 + 3, py0 + 7, anchor="nw", text=str(p + 1),
+                          fill="#a8a8ba" if has_sample else "#505060",
+                          font=(fam, max(6, fsmall - 1)))
             link_b = (("R%d" if lmode else "L%d") % lpad) if lpad > 0 else ""
             badge = ("S" if solo else "") + ("M" if mute else "") + link_b
             c.create_text(px1 - 3, py0 + 7, anchor="ne", text=badge,
@@ -5572,23 +5606,24 @@ class zynthian_widget_eka_pads(zynthian_widget_base.zynthian_widget_base):
             is_sel = (p == self.sel_pad)
             accent = ROW_COLORS[(p // 4) & 3]
 
+            has_sample = bool(self._pad_path(p))
             if mute:
                 bg = "#3b1d22" if not is_sel else "#5c2630"
             elif is_sel:
-                bg = COL_PAD_SEL
+                bg = COL_PAD_SEL if has_sample else "#253478"
             elif lvl > 0.06:
                 bg = "#3b4866"
             elif has_steps:
                 bg = "#253445"
             else:
-                bg = COL_PANEL
+                bg = COL_PAD_LOADED if has_sample else COL_PAD_EMPTY
 
-            out_c = "#ffffff" if is_sel else ("#ffd43b" if solo else ("#fa5252" if mute else "#3a3a44"))
+            out_c = "#ffffff" if is_sel else ("#ffd43b" if solo else ("#fa5252" if mute else ("#4a4a5a" if has_sample else "#272730")))
             c.create_rectangle(px0, py0, px1, py0 + strip_h, fill=bg, outline=out_c, width=2 if is_sel else 1)
             c.create_rectangle(px0 + 1, py0 + 1, px1 - 1, py0 + 4,
-                               fill="#555560" if mute else accent, width=0)
+                               fill="#555560" if mute else (accent if has_sample else "#2d2d38"), width=0)
             lbl = "M" if mute else ("S" if solo else str(p + 1))
-            fg = "#ff8787" if mute else ("#ffd43b" if solo else ("#ffffff" if (is_sel or has_steps) else "#787888"))
+            fg = "#ff8787" if mute else ("#ffd43b" if solo else ("#ffffff" if (is_sel or has_steps) else ("#c0c0d0" if has_sample else "#555564")))
             c.create_text((px0 + px1) / 2, py0 + strip_h / 2 + 2, text=lbl,
                           fill=fg, font=(fam, max(6, fsmall - 1), "bold" if (is_sel or mute or solo) else "normal"))
             self.hit_boxes.append((px0, py0, px1, py0 + strip_h, "seq_sel_pad", p))

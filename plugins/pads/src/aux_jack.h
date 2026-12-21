@@ -16,6 +16,8 @@ typedef struct {
   EpAuxSlotKind kind;
   char dst_l[EP_AUX_PORT_MAX];
   char dst_r[EP_AUX_PORT_MAX];
+  char bus_l[EP_AUX_PORT_MAX]; /* optional stable Mixbus send port (e.g. zynmixer_chan:send_02a) */
+  char bus_r[EP_AUX_PORT_MAX];
 } EpAuxSlotSpec;
 
 typedef struct EpAuxJack EpAuxJack;
