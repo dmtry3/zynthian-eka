@@ -2647,7 +2647,7 @@
     lv2:symbol "pool_mb" ;
     rdfs:label "Memory Pool MB" ;
     rdfs:range atom:Int ;
-    lv2:default 2048 ; lv2:minimum 256 ; lv2:maximum 4096 ;
+    lv2:default 512 ; lv2:minimum 256 ; lv2:maximum 4096 ;
     pprops:notOnGUI true ;
     lv2:portProperty pprops:notOnGUI .
 

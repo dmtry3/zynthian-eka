@@ -131,7 +131,7 @@ class Looper {
   ~Looper();
   Looper(const Looper&) = delete;
   Looper& operator=(const Looper&) = delete;
-  // Не RT. pool_bytes — размер пула (по ТЗ 2 ГБ).
+  // Не RT. pool_bytes — размер пула (по умолчанию 512 МБ).
   bool init(double sample_rate, size_t pool_bytes);
   bool ok() const { return pool_.ok(); }
 

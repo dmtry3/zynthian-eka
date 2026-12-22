@@ -45,7 +45,7 @@ namespace {
 
 using namespace alp;
 
-constexpr int kPoolMbDefault = 2048;  // пул при загрузке: 2 ГБ по ТЗ; настройка pool_mb меняет его на ходу
+constexpr int kPoolMbDefault = 512;  // пул при загрузке: 512 МБ; настройка pool_mb меняет его на ходу
 
 // Порядок совпадает с lv2:index в eka_tape.ttl.
 // Входные контроллеры идут первыми (0..17): Zynthian нумерует LV2-параметры сразу после
@@ -895,7 +895,7 @@ void report_params(Plugin* pl) {
   lv2_atom_forge_pop(&pl->forge, &frame);
 }
 
-// Плагин с пулом pool_mb (instantiate — 2 ГБ по ТЗ; тесты — меньше).
+// Плагин с пулом pool_mb (instantiate — 512 МБ; тесты — меньше).
 void save_worker(Plugin* pl);  // поток сохранения сессий (раздел state ниже)
 void stop_saver(Plugin* pl);
 

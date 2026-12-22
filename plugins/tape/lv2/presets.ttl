@@ -198,7 +198,7 @@
         <http://dmtry3.github.io/zynthian-eka/tape#hold_ms> 500 ;
         <http://dmtry3.github.io/zynthian-eka/tape#reset_ms> 1000 ;
         <http://dmtry3.github.io/zynthian-eka/tape#latency> 0 ;
-        <http://dmtry3.github.io/zynthian-eka/tape#pool_mb> 2048 ;
+        <http://dmtry3.github.io/zynthian-eka/tape#pool_mb> 512 ;
         <http://dmtry3.github.io/zynthian-eka/tape#count_in> 0 ;
         <http://dmtry3.github.io/zynthian-eka/tape#rec_thresh> 0 ;
         <http://dmtry3.github.io/zynthian-eka/tape#pit1> 0.0 ;

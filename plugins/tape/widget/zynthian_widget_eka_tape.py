@@ -260,7 +260,7 @@ SETTING_DEFAULTS = {"rec_order": 0, "mode": 1, "mute_q": 2, "part_q": 3, "tempo_
                     "spd_glide": 150, "fade_out": 200, "fade_in": 200, "rev_time": 50,
                     "len1": 0, "len2": 0, "len3": 0, "len4": 0, "len5": 0, "len6": 0, "limiter": 1, "grid": 1,
                     "latency": 0, "hold_ms": 500, "reset_ms": 1000,
-                    "pool_mb": 2048, "count_in": 0, "rec_thresh": 0, "dub_decay": 100}
+                    "pool_mb": 512, "count_in": 0, "rec_thresh": 0, "dub_decay": 100}
 
 
 def mix(c1, c2, f):
