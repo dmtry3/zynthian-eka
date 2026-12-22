@@ -64,24 +64,9 @@ systemctl restart zynthian
 Удаление: `sudo make uninstall-pads` из корня монорепозитория.
 При первой установке обновите список LV2-плагинов и включите плагин в webconf.
 
-### Дополнительный патч: M-VAVE SMC-PAD по USB
+### Опциональный драйвер контроллера: M-VAVE SMC-PAD
 
-**M-VAVE SMC-PAD** / **SMC-PAD Pocket** собран на чипе SINCO и по USB отдаёт порт `SINCO IN 2` — точно такой же, как клавиатура **SINCO SMK25**. При подключении Zynthian автоматически загружает драйвер `zyngine/ctrldev/zynthian_ctrldev_sinco_smk25.py`, который отправляет SysEx-пресет SMK25 и сбивает раскладку пэдов SMC-PAD.
-
-Дополнительный скрипт-патч отключает автозагрузку этого драйвера (`autoload_flag = False`; при необходимости его всё равно можно включить вручную в меню Zynthian):
-
-```bash
-cd /root/zynthian-eka/plugins/pads && sudo make patch-smcpad && systemctl restart zynthian
-```
-
-Проверка статуса и откат патча:
-
-```bash
-./scripts/patch-smcpad.sh --status
-sudo ./scripts/patch-smcpad.sh --revert && systemctl restart zynthian
-```
-
-> Примечание: при обновлении Zynthian перезаписывает `/zynthian/zynthian-ui/`, поэтому после обновления просто повторите `sudo make patch-smcpad && systemctl restart zynthian`.
+Отдельный `ctrldev`-драйвер для Zynthian (RGB-подсветка пэдов, транспорт) и патч для отключения автозагрузки `SINCO SMK25` по USB для **M-VAVE SMC-PAD** / **SMC-PAD Pocket** вынесены в отдельный репозиторий `zynthian-smcpad`.
 
 ### Поиск сэмплов на Freesound (настройка API-ключа)
 

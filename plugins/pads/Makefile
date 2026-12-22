@@ -1,5 +1,5 @@
 # Thin wrapper: build, install, uninstall and tests are in scripts/.
-.PHONY: all install uninstall test clean patch-smcpad
+.PHONY: all install uninstall test clean
 
 all:
 	./scripts/build.sh
@@ -9,9 +9,6 @@ install:
 
 uninstall:
 	./scripts/uninstall.sh
-
-patch-smcpad:
-	./scripts/patch-smcpad.sh
 
 test:
 	./scripts/test.sh
