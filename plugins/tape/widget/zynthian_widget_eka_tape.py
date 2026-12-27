@@ -1296,15 +1296,22 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
             self._ensure_default_midi_map(processor)
 
     def _ensure_default_midi_map(self, processor):
-        """Применить MIDI-маппинг футсвитча по умолчанию (канал 12, глобально),
-        если у контроллеров ещё нет привязок и CC не занят."""
+        """Применить MIDI-маппинг футсвитча по умолчанию (канал 12, chain mapping),
+        если у контроллеров ещё нет привязок и CC не занят в этой цепочке или глобально."""
         if processor in self._midi_mapped_procs:
             return
         zg = getattr(self, "zyngui", None)
         cm = getattr(zg, "chain_manager", None) if zg else None
         ctrls = getattr(processor, "controllers_dict", None)
-        if cm is None or not ctrls or not hasattr(cm, "add_midi_binding"):
-            logging.info("Eka Tape default MIDI map skipped: cm=%s ctrls=%d", cm is not None, len(ctrls) if ctrls else 0)
+        chain_id = getattr(processor, "chain_id", None)
+        if chain_id is None:
+            chain = getattr(processor, "chain", None)
+            chain_id = getattr(chain, "chain_id", None)
+        if cm is None or not ctrls or chain_id is None or not hasattr(cm, "add_midi_binding"):
+            logging.info(
+                "Eka Tape default MIDI map skipped: cm=%s ctrls=%d chain=%s",
+                cm is not None, len(ctrls) if ctrls else 0, chain_id,
+            )
             return
         self._midi_mapped_procs.add(processor)
         step_zmip = None
@@ -1321,10 +1328,10 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
                 if not zctrls:
                     continue
                 try:
-                    cc, chan, zmip, _cid = unpack(key)
+                    cc, chan, zmip, cid = unpack(key)
                     if step_zmip is not None and zmip == step_zmip:
                         continue
-                    if chan in (DEFAULT_MIDI_CHAN, 0xff):
+                    if cid in (chain_id, 0xff) and chan in (DEFAULT_MIDI_CHAN, 0xff):
                         used_cc.add(cc)
                 except Exception:
                     pass
@@ -1350,16 +1357,16 @@ class zynthian_widget_eka_tape(zynthian_widget_base.zynthian_widget_base):
                         continue
                 if step_zmip is not None and step_zmip > 0:
                     for zmip in range(step_zmip):
-                        cm.add_midi_binding(zctrl, cc, DEFAULT_MIDI_CHAN, zmip=zmip, chain_id=None)
+                        cm.add_midi_binding(zctrl, cc, DEFAULT_MIDI_CHAN, zmip=zmip, chain_id=chain_id)
                 else:
-                    cm.add_midi_binding(zctrl, cc, DEFAULT_MIDI_CHAN, zmip=None, chain_id=None)
+                    cm.add_midi_binding(zctrl, cc, DEFAULT_MIDI_CHAN, zmip=None, chain_id=chain_id)
                 used_cc.add(cc)
                 added += 1
             except Exception as e:
                 logging.warning("Eka Tape default MIDI map %s (CC %d) failed: %s", sym, cc, e)
         logging.info(
-            "Eka Tape default MIDI map: proc=%s added=%d busy=%d bound=%d",
-            getattr(processor, "id", "?"), added, skipped_busy, skipped_bound,
+            "Eka Tape default MIDI map: proc=%s chain=%s added=%d busy=%d bound=%d",
+            getattr(processor, "id", "?"), chain_id, added, skipped_busy, skipped_bound,
         )
         if added:
             self._refresh_midi_bind_labels()
